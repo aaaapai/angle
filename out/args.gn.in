@@ -4,11 +4,15 @@
 #    本文件不是 GN 语法！由 scripts/gen_args.sh 读取合并后，
 #    输出扁平 key=value 的 out/<out-dir>/args.gn 交给 GN。
 #
-#  section 优先级（后者覆盖前者同名 key）：
-#      platform-*  >  mode-*  >  arch-*  >  base
+#  section 优先级（高 → 低，同名 key 高优先级生效）：
+#      platform-<X>-<ARCH>  >  platform-<X>-<MODE>  >  platform-<X>
+#      >  mode-<X>  >  arch-<X>  >  base
 #
-#  即：同名 key 出现在多个 section 时，优先级高的生效
-#     （platform 里可以覆盖 mode / arch / base 的同名 key）
+#  platform 段可以覆盖同一平台下 mode / arch / base 的同名 key；
+#  platform-<X>-<ARCH> 与 platform-<X>-<MODE> 是 platform 内部的进一步细分：
+#    - <ARCH>：按架构区分，例如 iOS 真机(arm64) 与模拟器(x64)；
+#    - <MODE>：按构建模式区分，例如 iOS fastdebug 打开 Vulkan 验证层。
+#  这两个 section 都可以不存在，匹配不到只是不生效，不影响其它 section。
 #
 #  polly：mode-release 的 cflags 里放 #@POLLY@ 占位符，
 #         由 gen_args.sh 在 release 且非 iOS 时替换为插件参数，
@@ -53,6 +57,10 @@ angle_ir = false
 angle_standalone = false
 angle_enable_explicit_context = true
 
+# 后端默认值（全平台共用，platform-* 段可覆盖）：
+#   Vulkan / GL / GLSL / ESSL 开启；Metal / MSL / D3D11 / Null / WebGPU /
+#   OpenCL / SwiftShader 关闭。iOS 在 platform-ios 段进一步关掉 GL，
+#   只保留 Vulkan(MoltenVK)。
 angle_enable_vulkan = true
 angle_enable_vulkan_validation_layers = false
 angle_enable_vulkan_shared_ring_buffer_cmd_alloc = true
@@ -62,7 +70,7 @@ angle_enable_wgpu = false
 angle_enable_cl = false
 angle_enable_swiftshader = false
 
-# 后端默认值：GL 开启，Metal 关闭（iOS 在 platform-ios 覆盖）
+# GL 默认开启（iOS 在 platform-ios 段关闭）；Metal/MSL 默认关闭。
 angle_enable_gl = true
 angle_enable_glsl = true
 angle_enable_essl = true
@@ -295,11 +303,23 @@ ios_deployment_target = "12.0"
 # 关掉它会让 bundled libc++abi 在缺少 -nostdinc++ / -isystem 的情况下继续参与编译，
 # 从而落到 Xcode SDK 的旧 cxxabi.h 上（__ptrauth_cxxabi_* 等宏缺失，编译失败）。
 
-# 本分支仅构建 MoltenVK 后端（ANGLE 的 Vulkan 后端，运行时经 MoltenVK 落到 Metal）。
+# 本段只对 iOS 生效（真机 + 模拟器，release/debug/fastdebug 都一样）。
+# Android/Linux 不受影响：它们走各自的 platform-android / platform-linux + base。
+#
+# iOS 只构建 MoltenVK 后端（ANGLE 的 Vulkan 后端，运行时经 MoltenVK 落到 Metal）。
 # 其余后端全部关闭：Metal / MSL / 原生 GL / GL desktop / D3D11 / Null / WebGPU /
 # OpenCL / SwiftShader。
 # GLSL/ESSL 翻译器不能关：Vulkan 后端用它们作为输入生成 SPIR-V。
-# 运行时需要把 MoltenVK（libMoltenVK.dylib 或 MoltenVK.framework）放进 App 的 Frameworks 目录。
+#
+# 运行时（App 侧）：
+#   - iOS 上是 ANGLE_SHARED_LIBVULKAN 构建，由 volk 在进程内按名字 dlopen
+#     libvulkan.dylib / libvulkan.1.dylib，都找不到时回退 libMoltenVK.dylib；
+#   - 所以 App 至少要把 MoltenVK（libMoltenVK.dylib，或能被上述名字解析到的
+#     MoltenVK.framework）放进 Frameworks 并签名；
+#   - 需要 Vulkan 验证层时还必须提供真正的 loader（层是 loader 的功能，
+#     见 platform-ios-fastdebug 段）；
+#   - 默认显示类型就是 Vulkan，Metal 已不参与编译：缺 MoltenVK 时 EGL 显示
+#     创建会直接失败，不会回退 Metal。
 angle_enable_vulkan = true
 angle_enable_vulkan_validation_layers = false
 angle_enable_vulkan_api_dump_layer = false
@@ -334,11 +354,14 @@ angle_extra_ldflags = [
 ]
 
 # ==SECTION:platform-ios-fastdebug==
-# fastdebug 打开 Vulkan 验证层。platform-ios 默认把它关掉（发布构建必须关闭），
+# 只对 iOS 的 fastdebug 生效（arm64 真机 + x86_64 模拟器），优先级高于 platform-ios。
+# fastdebug 默认打开 Vulkan 验证层，但 platform-ios 为了发布构建把它压成关闭，
 # 这里按 mode 覆盖回来。运行时的前提：
-#   1. App 进程里要有 Vulkan loader（libvulkan）——只有 MoltenVK 这个 ICD 是不够的，
-#      验证层是 loader 的功能；
-#   2. VkLayer_khronos_validation 的 dylib + json manifest 要放进 App bundle 并签名；
+#   1. App 进程里要有真正的 Vulkan loader（libvulkan）——只有 MoltenVK 这个 ICD
+#      是不够的，验证层是 loader 的功能（volk 直接加载 MoltenVK 时没有层机制）；
+#   2. VkLayer_khronos_validation 的 dylib + json manifest 要放进 App bundle 并签名，
+#      且要落在 loader 能搜到的位置（ANGLE 只把相对的 angledata 追加进 VK_LAYER_PATH，
+#      所以用包内 angledata/ 或 App 自行设置搜索路径；见 actions 里上传的产物）；
 #   3. 找不到层时 ANGLE 以 YesIfAvailable 语义静默跳过，不会报错。
 # API dump 层不在 iOS 上启用：其 GN 默认值带 !is_apple。
 angle_enable_vulkan_validation_layers = true
