@@ -251,6 +251,7 @@ void* find_branch_label(void* func_start) {
     const size_t page = page_size();
     const auto page_start = reinterpret_cast<void*>(
         reinterpret_cast<uintptr_t>(func_start) & ~(static_cast<uintptr_t>(page) - 1));
+    // 与 nsbypass 一致：先把 dlopen 所在页改成 RX。
     mprotect(page_start, page, PROT_READ | PROT_EXEC);
 
     auto* words = static_cast<uint32_t*>(func_start);
@@ -296,7 +297,7 @@ bool patch_elf_soname(int patchfd, int realfd, uint16_t patchid) {
         Elf64_Shdr* hdr = &shdr[i];
         if (hdr->sh_type != SHT_DYNAMIC) continue;
 
-        char*            strtab     = static_cast<char*>(target) + shdr[hdr->sh_link].sh_offset;
+        char*            strtab      = static_cast<char*>(target) + shdr[hdr->sh_link].sh_offset;
         auto*            dyn_entries = reinterpret_cast<Elf64_Dyn*>(static_cast<char*>(target) + hdr->sh_offset);
         const Elf64_Xword count      = hdr->sh_size / hdr->sh_entsize;
 
@@ -342,18 +343,73 @@ NamespaceState gNs;
         permitted_when_isolated_path, parent, caller);
 }
 
+// 用 __loader_dlopen 加载一个在 system namespace 里可见的库。
+// caller_addr 传 &dlopen，让 linker 用 libdl.so 所在 namespace（system/default）
+// 去解析，从而绕过 driver_helper 自身受限的 namespace。
+DlHandle loader_dlopen_from_system(loader_dlopen_t loader_dlopen,
+                                   std::string_view name,
+                                   int flags)
+{
+    std::string n{name};
+    dlog(">>> __loader_dlopen(\"{}\", {:#x}, &dlopen)", n, flags);
+    void* h = loader_dlopen(n.c_str(), flags,
+                            reinterpret_cast<const void*>(&dlopen));
+    dlog("<<< __loader_dlopen(\"{}\") = {}", n, hexp(h));
+    if (!h) dlog("    dlerror: {}", last_dlerror());
+    return DlHandle{h};
+}
+
+DlHandle load_ld_android(loader_dlopen_t loader_dlopen) {
+    // 与 nsbypass 一致：用短名 + &dlopen 作为 caller 在 system namespace 里找。
+    if (auto h = loader_dlopen_from_system(loader_dlopen, "ld-android.so", RTLD_LAZY)) {
+        return h;
+    }
+
+    // 部分设备不把 ld-android.so 暴露为短名可解析，退回到显式路径。
+    static const char* kCandidates[] = {
+        "/apex/com.android.runtime/lib64/ld-android.so",
+        "/apex/com.android.runtime/lib64/bionic/ld-android.so",
+        "/system/lib64/ld-android.so",
+        "/apex/com.android.runtime/lib/ld-android.so",
+        "/apex/com.android.runtime/lib/bionic/ld-android.so",
+        "/system/lib/ld-android.so",
+    };
+    for (const char* path : kCandidates) {
+        if (auto h = loader_dlopen_from_system(loader_dlopen, path, RTLD_LAZY)) {
+            dlog("[ns] loaded ld-android via explicit path: {}", path);
+            return h;
+        }
+    }
+    dlog("[ns] all ld-android.so candidates failed");
+    return {};
+}
+
 bool linker_ns_load(std::string_view lib_search_path) {
     dlog("[ns] creating driver namespace, extra search = \"{}\"", lib_search_path);
 
-    auto loader_dlopen = reinterpret_cast<loader_dlopen_t>(find_branch_label(reinterpret_cast<void*>(&dlopen)));
+    auto loader_dlopen = reinterpret_cast<loader_dlopen_t>(
+        find_branch_label(reinterpret_cast<void*>(&dlopen)));
     if (!loader_dlopen) {
         dlog("[ns] could not locate dlopen's BL target");
         return false;
     }
     dlog("[ns] __loader_dlopen at {}", hexp(reinterpret_cast<void*>(loader_dlopen)));
-    mprotect(reinterpret_cast<void*>(loader_dlopen), page_size(), PROT_READ | PROT_WRITE | PROT_EXEC);
 
-    auto ld_android = xdlopen("ld-android.so", RTLD_LAZY);
+    // ⚠ 关键：与原版 nsbypass 一致，把 __loader_dlopen 所在页改成 RWX。
+    //    find_branch_label 只对 dlopen 所在页做了 RX，而 Bionic 的 dlopen
+    //    只是一个跳到 __loader_dlopen 的短 stub，两者通常不在同一页。
+    //    若该页原本是 RWX（某些加固 / lazy binding 依赖写权限），仅做 RX
+    //    可能破坏 __loader_dlopen 内部的写操作。
+    if (mprotect(reinterpret_cast<void*>(loader_dlopen), page_size(),
+                 PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+        dlog("[ns] mprotect(loader_dlopen, RWX) failed, errno={}", errno);
+        // 与原版一样不因此中止：多数设备该页本来就是 RX，调用仍可成功。
+    }
+
+    // 通过 __loader_dlopen 在 system namespace 里加载 ld-android.so。
+    // 之前直接 ::dlopen 会在 driver_helper 自身受限的 namespace 里查找，
+    // 那里看不到 ld-android.so，所以 always "not found"。
+    auto ld_android = load_ld_android(loader_dlopen);
     if (!ld_android) return false;
 
     auto create_ns = reinterpret_cast<ld_android_create_namespace_t>(
