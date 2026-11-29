@@ -55,13 +55,13 @@ vars = {
   'checkout_angle_partition_alloc': False,
 
   # Version of Chromium our Chromium-based DEPS are mirrored from.
-  'chromium_revision': '34416de14961ab3d7859162ec54d1aa724bb11a4',
+  'chromium_revision': '301811a92638d5dffb78f5072368f7375d509a9f',
   # We never want to checkout chromium,
   # but need a dummy DEPS entry for the autoroller
   'dummy_checkout_chromium': False,
 
   # Current revision of VK-GL-CTS (a.k.a dEQP).
-  'vk_gl_cts_revision': '5bb4c7e83acea0fc73e3333625e4f20542e584d0',
+  'vk_gl_cts_revision': '05ca62dcffe1353d8e058a6a9d759e3fa1007449',
 
   # Current revision of googletest.
   'googletest_revision': 'a46a6012a133c7c0929fdae55b321c2fe65f3c5f',
@@ -84,16 +84,16 @@ vars = {
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling catapult
   # and whatever else without interference from each other.
-  'catapult_revision': '32b6a07a88867079aed441f835a0842d64429134',
+  'catapult_revision': '79450e441f94d1a976bb83f7e043fd89afacd5f3',
 
   # the commit queue can handle CLs rolling Fuchsia sdk
   # and whatever else without interference from each other.
-  'fuchsia_version': 'version:34.20261029.4.1',
+  'fuchsia_version': 'version:34.20261123.5.1',
 
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling luci-go
   # and whatever else without interference from each other.
-  'luci_go': 'git_revision:d84a4344b08a25658c6a7cd656f52252efaff7c1',
+  'luci_go': 'git_revision:e91c778d73cde10d6d995c3cb003616b9d57fc78',
 
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling android_sdk_build-tools_version
@@ -152,7 +152,7 @@ vars = {
 
    # Make Dawn skip its standalone dependencies
   'dawn_standalone': False,
-  'dawn_revision': 'a83897a02e49609b802d622528bae370fe0e9778',
+  'dawn_revision': '0fcc604ef839dc3681bc7e6d49c97856b739d99b',
 
   # All of the restricted traces (large).
   'checkout_angle_restricted_traces': 'checkout_angle_internal',
@@ -169,6 +169,7 @@ vars = {
   'checkout_angle_restricted_trace_88_fortunes_casino_slot': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_ace_racer': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_afk_arena': 'checkout_extra_traces',
+  'checkout_angle_restricted_trace_age_of_empires': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_age_of_origins_z': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_agent_a': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_alices_dream_merge_3d': 'checkout_extra_traces',
@@ -213,7 +214,7 @@ vars = {
   'checkout_angle_restricted_trace_blockman_go': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_blood_strike': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_botworld_adventure': 'checkout_extra_traces',
-  'checkout_angle_restricted_trace_bowmasters': 'checkout_angle_restricted_traces',
+  'checkout_angle_restricted_trace_bowmasters': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_brain_test_tricky_puzzles': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_brawl_stars': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_brawlhalla': 'checkout_extra_traces',
@@ -248,7 +249,7 @@ vars = {
   'checkout_angle_restricted_trace_cod_mobile': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_coin_master': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_color_block_combo_blast': 'checkout_extra_traces',
-  'checkout_angle_restricted_trace_coloring_and_learn': 'checkout_angle_restricted_traces',
+  'checkout_angle_restricted_trace_coloring_and_learn': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_command_and_conquer_rivals': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_cookie_run_kingdom': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_cookie_run_oven_break': 'checkout_extra_traces',
@@ -280,12 +281,13 @@ vars = {
   'checkout_angle_restricted_trace_dragon_mania_legends': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_dragon_raja': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_driver_overhead_2': 'checkout_angle_restricted_traces',
-  'checkout_angle_restricted_trace_dude_theft_wars': 'checkout_angle_restricted_traces',
+  'checkout_angle_restricted_trace_dude_theft_wars': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_durak_online': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_efootball_pes_2021': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_egypt_1500': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_eight_ball_pool': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_empires_and_puzzles': 'checkout_extra_traces',
+  'checkout_angle_restricted_trace_ensemble_stars_music': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_epic_seven': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_eve_echoes': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_evony_the_kings_return': 'checkout_extra_traces',
@@ -302,7 +304,7 @@ vars = {
   'checkout_angle_restricted_trace_fishdom': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_five_nights_at_freddys': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_football_league_2025': 'checkout_extra_traces',
-  'checkout_angle_restricted_trace_forge_of_empires': 'checkout_angle_restricted_traces',
+  'checkout_angle_restricted_trace_forge_of_empires': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_fps_strike_ops': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_frag_pro_shooter': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_free_fire': 'checkout_extra_traces',
@@ -315,8 +317,10 @@ vars = {
   'checkout_angle_restricted_trace_garena_rov_abyssal_rift': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_genshin_impact': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_geometry_dash': 'checkout_extra_traces',
+  'checkout_angle_restricted_trace_glee_girl': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_goddess_of_victory_nikke': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_going_balls': 'checkout_extra_traces',
+  'checkout_angle_restricted_trace_golf_clash': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_golf_rival': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_google_maps': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_gossip_harbor': 'checkout_extra_traces',
@@ -336,7 +340,7 @@ vars = {
   'checkout_angle_restricted_trace_homescapes': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_honkai_impact_3rd': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_honkai_star_rail': 'checkout_angle_restricted_traces',
-  'checkout_angle_restricted_trace_house_of_fun_casino_slots': 'checkout_angle_restricted_traces',
+  'checkout_angle_restricted_trace_house_of_fun_casino_slots': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_hungry_shark_evolution': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_hunter_assassin': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_huuuge_casino': 'checkout_extra_traces',
@@ -353,6 +357,7 @@ vars = {
   'checkout_angle_restricted_trace_isekai_slow_life': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_jackpot_party': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_jackpot_world': 'checkout_extra_traces',
+  'checkout_angle_restricted_trace_jackpotland': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_jetpack_joyride': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_jewels_blast': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_junes_journey': 'checkout_extra_traces',
@@ -387,6 +392,7 @@ vars = {
   'checkout_angle_restricted_trace_love_and_deepspace': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_ludo_king': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_lumino_city': 'checkout_extra_traces',
+  'checkout_angle_restricted_trace_mafia_city': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_magic_rush_heroes': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_magic_tiles_3': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_magicabin': 'checkout_angle_restricted_traces',
@@ -560,6 +566,7 @@ vars = {
   'checkout_angle_restricted_trace_tessellation': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_the_battle_cats': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_the_gardens_between': 'checkout_extra_traces',
+  'checkout_angle_restricted_trace_the_grand_mafia': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_the_sims_mobile': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_the_witcher_monster_slayer': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_thief_puzzle': 'checkout_extra_traces',
@@ -591,6 +598,7 @@ vars = {
   'checkout_angle_restricted_trace_war_planet_online': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_warcraft_rumble': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_warhammer_40000_freeblade': 'checkout_extra_traces',
+  'checkout_angle_restricted_trace_warpath_ace_shooter': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_wayward_souls': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_whatsapp': 'checkout_extra_traces',
   'checkout_angle_restricted_trace_whiteout_survival': 'checkout_extra_traces',
@@ -629,12 +637,12 @@ vars = {
 deps = {
 
   'build': {
-    'url': Var('chromium_git') + '/chromium/src/build.git@822ac39e5e92a4774f22666306c5beb40626cf20',
+    'url': Var('chromium_git') + '/chromium/src/build.git@58f58cca3ed5017c6d99504143bcdf61e29de828',
     'condition': 'not build_with_chromium',
   },
 
   'buildtools': {
-    'url': Var('chromium_git') + '/chromium/src/buildtools.git@c65dc4e8c262156a4a6f8731952711386d7067f3',
+    'url': Var('chromium_git') + '/chromium/src/buildtools.git@12617342e24aa09b1bac98a898cdab7643192a93',
     'condition': 'not build_with_chromium',
   },
 
@@ -647,7 +655,7 @@ deps = {
     'packages': [
       {
         'package': 'gn/gn/linux-${{arch}}',
-        'version': 'git_revision:ddc6c4ae595393d43b38e62f2e2baa7661af716f',
+        'version': 'git_revision:0e41dcd9b564dc1b48a4bc10e4a88eeb8724eea7',
       }
     ],
     'dep_type': 'cipd',
@@ -658,7 +666,7 @@ deps = {
     'packages': [
       {
         'package': 'gn/gn/mac-${{arch}}',
-        'version': 'git_revision:ddc6c4ae595393d43b38e62f2e2baa7661af716f',
+        'version': 'git_revision:0e41dcd9b564dc1b48a4bc10e4a88eeb8724eea7',
       }
     ],
     'dep_type': 'cipd',
@@ -669,7 +677,7 @@ deps = {
     'packages': [
       {
         'package': 'gn/gn/windows-amd64',
-        'version': 'git_revision:ddc6c4ae595393d43b38e62f2e2baa7661af716f',
+        'version': 'git_revision:0e41dcd9b564dc1b48a4bc10e4a88eeb8724eea7',
       }
     ],
     'dep_type': 'cipd',
@@ -677,17 +685,17 @@ deps = {
   },
 
   'testing': {
-    'url': '{chromium_git}/chromium/src/testing@72f0165f0b425b7d3a86ebcaa74aeac3356bda3c',
+    'url': '{chromium_git}/chromium/src/testing@8044cac8b39e077bddc8f1f94c21b3a5b541430c',
     'condition': 'not build_with_chromium',
   },
 
   'third_party/abseil-cpp': {
-    'url': Var('chromium_git') + '/chromium/src/third_party/abseil-cpp@3559b136630cbc489859380e4e5dab1c868cb4c7',
+    'url': Var('chromium_git') + '/chromium/src/third_party/abseil-cpp@0ae72b8d8f558a4e711d087951c107033ddfcc45',
     'condition': 'not build_with_chromium',
   },
 
   'third_party/android_build_tools': {
-    'url': Var('chromium_git') + '/chromium/src/third_party/android_build_tools@917d8b0dcd88bf784f554f842070019d952ea235',
+    'url': Var('chromium_git') + '/chromium/src/third_party/android_build_tools@7975eae473b446a7c9c7fe9c0be1161661d50801',
     'condition': 'checkout_android and not build_with_chromium',
   },
 
@@ -719,7 +727,7 @@ deps = {
       'packages': [
           {
               'package': 'chromium/third_party/android_build_tools/aapt2/${{platform}}',
-              'version': 'version:2@9.6.0-alpha01-16666295',
+              'version': 'version:2@9.6.0-alpha05-16953823',
           },
       ],
       'condition': 'checkout_android and not build_with_chromium and '
@@ -745,7 +753,7 @@ deps = {
       'packages': [
           {
                'package': 'chromium/third_party/android_build_tools/error_prone',
-               'version': 'oWjg39r3W-IdPWuwNTEW4HnCnQJcbIY5PXtfHjHwdmcC',
+               'version': 'qPssAE6qXsdYOYRAfOZxcH1oxvqj5WmSbLRCeCNTXQ4C',
           },
       ],
       'condition': 'checkout_android and not build_with_chromium',
@@ -767,7 +775,7 @@ deps = {
       'packages': [
           {
                'package': 'chromium/third_party/android_build_tools/lint',
-               'version': 'X7o5kHCvuj1v-vaK8OmYiGCSobVfy2yy9eHpWKIkBJkC',
+               'version': 'EMvaA_bqOEaSua9qeImqZ5KdniW5lXml-v0yjDoiIJ0C',
           },
       ],
       'condition': 'checkout_android and not build_with_chromium',
@@ -778,7 +786,7 @@ deps = {
       'packages': [
           {
                'package': 'chromium/third_party/android_build_tools/manifest_merger',
-               'version': 'PbzJDouck_KSB5OWj3uChmyaHvGs-uZkVx8fEU1izLEC',
+               'version': 'hRhDlqIUkkCI_dkXXn7IZaK4Y9zI7ryZ7KAuRQ6sEkgC',
           },
       ],
       'condition': 'checkout_android and not build_with_chromium',
@@ -797,7 +805,7 @@ deps = {
   },
 
   'third_party/android_deps': {
-    'url': Var('chromium_git') + '/chromium/src/third_party/android_deps@724445bd0efc476d61b5f1839f91de18cfcdfc3a',
+    'url': Var('chromium_git') + '/chromium/src/third_party/android_deps@0864990d6ab0174e20ad73e9d115e1a7304efd64',
     'condition': 'checkout_android and not build_with_chromium',
   },
 
@@ -820,7 +828,7 @@ deps = {
   },
 
   'third_party/android_sdk': {
-    'url': Var('chromium_git') + '/chromium/src/third_party/android_sdk@c4d16bfe5cf8720e6dba6f571110deb14a51d6cf',
+    'url': Var('chromium_git') + '/chromium/src/third_party/android_sdk@55a1c2644e23f56bce8f62b1ca70f133a6548589',
     'condition': 'checkout_android and not build_with_chromium',
   },
 
@@ -900,7 +908,7 @@ deps = {
   },
 
   'third_party/depot_tools': {
-    'url': Var('chromium_git') + '/chromium/tools/depot_tools.git@e923de63bfc631d5a09ef5324635d008d50dc0ca',
+    'url': Var('chromium_git') + '/chromium/tools/depot_tools.git@2e69d2953ddf4a4c671c701773991ff68475db00',
     'condition': 'not build_with_chromium',
   },
 
@@ -974,171 +982,171 @@ deps = {
     'condition': 'not build_with_chromium',
     'objects': [
       {
-        'object_name': 'Linux_x64/clang-android-runtime-library-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': 'd81b3b0fa28fd111ab754746a9dbc8387c7e85545dda549c48688926b4178856',
-        'size_bytes': 6175736,
-        'generation': 1795077394858870,
+        'object_name': 'Linux_x64/clang-android-runtime-library-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '12d723081e648d3969ec52694b4399f9427f0da3c0f9c51cf3be4a4a1c7b1434',
+        'size_bytes': 6201540,
+        'generation': 1795640737947651,
         'condition': 'checkout_android and non_git_source',
       },
       {
-        'object_name': 'Linux_x64/clang-linux-runtime-library-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': 'aa09a24753ad55acd25198c32625d29cb427e40518c89ce13ad10126291570f2',
-        'size_bytes': 3156080,
-        'generation': 1795077410315948,
+        'object_name': 'Linux_x64/clang-linux-runtime-library-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '5a3b6bb72020b49ddc92326b1207f5afb45593e161a5cf56e2fba08c9a791e74',
+        'size_bytes': 3160260,
+        'generation': 1795640742562852,
         'condition': 'checkout_linux and not host_os == "linux"',
       },
       {
-        'object_name': 'Linux_x64/clang-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '9734886d2b685a9a9955b7aeef27ace62a248dfbec7c69b6752ccbcd10818d62',
-        'size_bytes': 59074524,
-        'generation': 1795077385731793,
+        'object_name': 'Linux_x64/clang-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '65708ffb274d0666fbbdca62d16ed17e3e089cd617557807e03f2b31cdb14fa0',
+        'size_bytes': 59684908,
+        'generation': 1795640735326104,
         'condition': '(host_os == "linux" or checkout_android) and non_git_source',
       },
       {
-        'object_name': 'Linux_x64/clang-tidy-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '453c1cbde629b28dadc936e64e457ae49d52c2721f44958647849fe64ddd3754',
-        'size_bytes': 15227056,
-        'generation': 1795077386170453,
+        'object_name': 'Linux_x64/clang-tidy-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '57ef751b286a05594285135168478d4d84f945b7781d65adacdff7e7fc1a8ff1',
+        'size_bytes': 15400252,
+        'generation': 1795640735422252,
         'condition': 'host_os == "linux" and non_git_source and checkout_clang_tidy',
       },
       {
-        'object_name': 'Linux_x64/clangd-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '4c6b6b57b23d41ccd199e2c4acb57c07eb36ab61cadddfda8997d2c932e3c9de',
-        'size_bytes': 15572932,
-        'generation': 1795077386567916,
+        'object_name': 'Linux_x64/clangd-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': 'c6c29d6055e0417625339498a5ed1bb5fe52c98d43a8f02c95e988cf19da5d74',
+        'size_bytes': 15762444,
+        'generation': 1795640735437382,
         'condition': 'host_os == "linux" and non_git_source',
       },
       {
-        'object_name': 'Linux_x64/llvm-code-coverage-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '5f19525b89849f56ea9cdcb705760aa9f3859e8e150650cf54b92225ecb4f065',
-        'size_bytes': 2434116,
-        'generation': 1795077387187939,
+        'object_name': 'Linux_x64/llvm-code-coverage-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': 'db39927fd7ad38f0896a52ee32ed73616b25f54dc5e8f66688ed256eca06fe60',
+        'size_bytes': 2451160,
+        'generation': 1795640735530279,
         'condition': 'host_os == "linux" and non_git_source and checkout_clang_coverage_tools',
       },
       {
-        'object_name': 'Linux_x64/llvmobjdump-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': 'db2ac150d52e0240ee85a91a611d216d2a8e55d24395fbaa3c1882dbc5e9b7e0',
-        'size_bytes': 6027544,
-        'generation': 1795077386727866,
+        'object_name': 'Linux_x64/llvmobjdump-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '8cb0e1f3445ee4417a75c041249e0c3bced53b0dccc3ff9b48ddcccd358f6ad3',
+        'size_bytes': 6054508,
+        'generation': 1795640735473868,
         'condition': '((checkout_linux or checkout_mac or checkout_android) and host_os == "linux") and non_git_source',
       },
       {
-        'object_name': 'Mac/clang-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '4e8c6307abdd2e795710a6404d9f06faed211d3e2fb700e3c5d4fa517a54307f',
-        'size_bytes': 55558872,
-        'generation': 1795077412778370,
+        'object_name': 'Mac/clang-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': 'ecbf823b86e196df99b72fc5e91cb97b0a35d458848ae12ff1457b3d1d8dae52',
+        'size_bytes': 55629124,
+        'generation': 1795640743919326,
         'condition': 'host_os == "mac" and host_cpu == "x64"',
       },
       {
-        'object_name': 'Mac/clang-mac-runtime-library-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '3d255b8d8005d73f74aa9871166a2b7d6d41d83efc20852ec37843ee4fa98579',
-        'size_bytes': 1286576,
-        'generation': 1795077439811405,
+        'object_name': 'Mac/clang-mac-runtime-library-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '35bfb7ac229724e2ef5e22a6a9517da11bfe0454396b75846651c54bf7dbc744',
+        'size_bytes': 1284544,
+        'generation': 1795640751266252,
         'condition': 'checkout_mac and not host_os == "mac"',
       },
       {
-        'object_name': 'Mac/clang-tidy-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': 'efb266bf4fbb80926eabeef23d739a2726c1f13c35f60253f5cb57f88ee2a603',
-        'size_bytes': 14475884,
-        'generation': 1795077413153225,
+        'object_name': 'Mac/clang-tidy-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': 'a73724b73caf67947e7a5d1dfc9303ad96780e98612a5ce1b43e7c2453b60bf0',
+        'size_bytes': 14547176,
+        'generation': 1795640744039988,
         'condition': 'host_os == "mac" and host_cpu == "x64" and checkout_clang_tidy',
       },
       {
-        'object_name': 'Mac/clangd-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': 'ca046b064454ffb36f475cf5ad8eb695e33a790184d12d8949502515f8da8b71',
-        'size_bytes': 15579348,
-        'generation': 1795077413409046,
+        'object_name': 'Mac/clangd-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': 'efdeb9bae50729fc6652334f605f69eb0d34a53520771d47d43b92f391345157',
+        'size_bytes': 15637236,
+        'generation': 1795640744085979,
         'condition': 'host_os == "mac" and host_cpu == "x64"',
       },
       {
-        'object_name': 'Mac/llvm-code-coverage-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': 'd6913cf8041ecdd8651d9712d45c240e92eda29ab3d08425e959472bb33daed6',
-        'size_bytes': 2315264,
-        'generation': 1795077414426026,
+        'object_name': 'Mac/llvm-code-coverage-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '444a6cc1e45eec5fbbd9302906b8621d5f2d23a810cc178f93d89b776ac44428',
+        'size_bytes': 2324768,
+        'generation': 1795640744381467,
         'condition': 'host_os == "mac" and host_cpu == "x64" and checkout_clang_coverage_tools',
       },
       {
-        'object_name': 'Mac/llvmobjdump-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '7a2b405a93c06a4ec4f9b6e1ce3fa0b810fa6b4ca8eb32a5f4876c72cceac2bd',
-        'size_bytes': 5595176,
-        'generation': 1795077413601333,
+        'object_name': 'Mac/llvmobjdump-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '8f6b9b4dd4c0feee0a01e0410e9999a351d31a6b15b090e329c8029dba921ef9',
+        'size_bytes': 5626392,
+        'generation': 1795640744171324,
         'condition': 'host_os == "mac" and host_cpu == "x64"',
       },
       {
-        'object_name': 'Mac_arm64/clang-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '610bcafcc958226870f64dcb2a5c6b4bbc74b47fe21b7452392ce6ddbfd446f2',
-        'size_bytes': 45651360,
-        'generation': 1795077441969550,
+        'object_name': 'Mac_arm64/clang-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '772d4f10a254cad33ede3f1e4443f3b7f7acc6cb942c2f914dcd4781342319a4',
+        'size_bytes': 45652660,
+        'generation': 1795640752551134,
         'condition': 'host_os == "mac" and host_cpu == "arm64"',
       },
       {
-        'object_name': 'Mac_arm64/clang-tidy-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '2cc9a2ec13b1cc6307c6cd12dae51da44ee0810ff0feb86d83756a553ffd4d70',
-        'size_bytes': 12343768,
-        'generation': 1795077442685969,
+        'object_name': 'Mac_arm64/clang-tidy-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': 'b32ccd659ea49902ffcdf96ee57698e7f52e6c345323fd6dd371ff9a46c1d68a',
+        'size_bytes': 12414752,
+        'generation': 1795640752736186,
         'condition': 'host_os == "mac" and host_cpu == "arm64" and checkout_clang_tidy',
       },
       {
-        'object_name': 'Mac_arm64/clangd-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '3e0d01b7cd857b2e3235db4dc7a9b765549c437c142a9b60518f0a5813385899',
-        'size_bytes': 12334728,
-        'generation': 1795077443150328,
+        'object_name': 'Mac_arm64/clangd-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '8be17c6c3aa6e447999be849f30353fbb8f12a0800842601671038ac3f686dfb',
+        'size_bytes': 12420712,
+        'generation': 1795640752946650,
         'condition': 'host_os == "mac" and host_cpu == "arm64"',
       },
       {
-        'object_name': 'Mac_arm64/llvm-code-coverage-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': 'c6f3b777f7886a17202b6c85b45e0ff60a0a0079cf52fb3778b35a40e208acaf',
-        'size_bytes': 1902832,
-        'generation': 1795077444058937,
+        'object_name': 'Mac_arm64/llvm-code-coverage-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '23e511965d1cb0763128169c421e72f8a3164a85ceb81f0a0f146b499e5cdc43',
+        'size_bytes': 1910320,
+        'generation': 1795640753077543,
         'condition': 'host_os == "mac" and host_cpu == "arm64" and checkout_clang_coverage_tools',
       },
       {
-        'object_name': 'Mac_arm64/llvmobjdump-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '31fac4f2d0980ed2a0be8b93775f2dc73b2cda23a22d02c49aa9473407674b23',
-        'size_bytes': 5286684,
-        'generation': 1795077443267267,
+        'object_name': 'Mac_arm64/llvmobjdump-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': 'ad8cb0a56204fce45efb94755fbb83583974dacbcb2fa0c4a8aa055facecb6d6',
+        'size_bytes': 5318704,
+        'generation': 1795640752935417,
         'condition': 'host_os == "mac" and host_cpu == "arm64"',
       },
       {
-        'object_name': 'Win/clang-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '1733d589a7f2a4c90adc75de4cfe70b2b5d5efeaab9612fff8cf3aa52bd72316',
-        'size_bytes': 53388304,
-        'generation': 1795077473207821,
+        'object_name': 'Win/clang-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '2f0aaa8ed11fbba395e5fc2b9a235a92821012047991a107ca85e82f2eea5a81',
+        'size_bytes': 53491412,
+        'generation': 1795640761681803,
         'condition': 'host_os == "win"',
       },
       {
-        'object_name': 'Win/clang-tidy-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '1d2031f4e497405687e60ee3f9d645559f3825ad561c98ba206012b7194dbf9a',
-        'size_bytes': 15509992,
-        'generation': 1795077473600171,
+        'object_name': 'Win/clang-tidy-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': 'fe50bafb7140505469d75a0c416210a69a6a81313740bc7d93b34a26b4269f85',
+        'size_bytes': 15628240,
+        'generation': 1795640761856433,
         'condition': 'host_os == "win" and checkout_clang_tidy',
       },
       {
-        'object_name': 'Win/clang-win-runtime-library-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': 'c3baf36073ade51766059262f59e37cc2902277011397575cd062a0c3b32351c',
-        'size_bytes': 2715044,
-        'generation': 1795077497711042,
+        'object_name': 'Win/clang-win-runtime-library-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': 'f3bb9b9482b9db918fb492681ab7b170de186bc5565c439e56a0733d89e0302d',
+        'size_bytes': 2722160,
+        'generation': 1795640768914577,
         'condition': 'checkout_win and not host_os == "win"',
       },
       {
-        'object_name': 'Win/clangd-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': 'b14653b09f70b9d6eb59f47316722d174f65d70ea985b4ec9a8680d50fbfd1e3',
-        'size_bytes': 15976736,
-        'generation': 1795077473750305,
+        'object_name': 'Win/clangd-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '66566251012a604a3e539b5e1cc506e2a8931422fb686ea7b14d115df1dc7617',
+        'size_bytes': 16104428,
+        'generation': 1795640761900826,
        'condition': 'host_os == "win"',
       },
       {
-        'object_name': 'Win/llvm-code-coverage-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '882b8cfddc2fff52c3ecf1931856ce878f5084145f49f58ce111ef38b88ef5d1',
-        'size_bytes': 2618852,
-        'generation': 1795077474551895,
+        'object_name': 'Win/llvm-code-coverage-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': 'bd079fab99bf54c56b735b7bb366509ed3d4b9b8f23daaa1252fc8f0aacdf844',
+        'size_bytes': 2620660,
+        'generation': 1795640762057533,
         'condition': 'host_os == "win" and checkout_clang_coverage_tools',
       },
       {
-        'object_name': 'Win/llvmobjdump-llvmorg-24-init-17044-gc3223914-63.tar.xz',
-        'sha256sum': '7cceb60d56c0d6a81ca4049b3c749894a52e7d4a4bbd996ceb20ec9b866eba23',
-        'size_bytes': 6134320,
-        'generation': 1795077473912326,
+        'object_name': 'Win/llvmobjdump-llvmorg-24-init-22088-g7ba4f04e-3.tar.xz',
+        'sha256sum': '7733ee2a80e7ceaefb017602ff2f568d6a7e7a686aa0b12f3489cb3c7d1a2ec4',
+        'size_bytes': 6164872,
+        'generation': 1795640761889685,
         'condition': '(checkout_linux or checkout_mac or checkout_android) and host_os == "win"',
       },
     ]
@@ -1148,7 +1156,7 @@ deps = {
       'packages': [
           {
               'package': 'chromium/third_party/jdk/${{platform}}',
-              'version': 'version:2@jdk-25.0.5.1+2.4b2a0125e8.cr0',
+              'version': 'version:2@jdk-25.0.5.1+2.6bb066204d.cr0',
           },
       ],
       'condition': 'checkout_android and not build_with_chromium and non_git_source and '
@@ -1168,17 +1176,17 @@ deps = {
    },
 
   'third_party/libc++/src': {
-    'url': Var('chromium_git') + '/external/github.com/llvm/llvm-project/libcxx.git@64f64c14ae2f4653af875bd172462a4c5e6afe18',
+    'url': Var('chromium_git') + '/external/github.com/llvm/llvm-project/libcxx.git@1d12812aca7d55c276bcf35c1d94707493a17588',
     'condition': 'not build_with_chromium',
   },
 
   'third_party/libc++abi/src': {
-    'url': Var('chromium_git') + '/external/github.com/llvm/llvm-project/libcxxabi.git@8e42446dd61148a66220123297964bd3856e7cf9',
+    'url': Var('chromium_git') + '/external/github.com/llvm/llvm-project/libcxxabi.git@247ab3a16909851298b72c250c6b2ede98e7b00c',
     'condition': 'not build_with_chromium',
   },
 
   'third_party/llvm-libc/src': {
-    'url': Var('chromium_git') + '/external/github.com/llvm/llvm-project/libc.git@d82434a7978e1ffd8bd8cd67b1ced746544dce6f',
+    'url': Var('chromium_git') + '/external/github.com/llvm/llvm-project/libc.git@9f914b40ed6ee85206fc628493e23d1284ebedf5',
     'condition': 'not build_with_chromium',
   },
 
@@ -1259,7 +1267,7 @@ deps = {
       'packages': [
           {
               'package': 'chromium/third_party/r8',
-              'version': 'Rq20KakoysMf7EM9-XMfjX7bqfwxNbcbPb8xx09gvrwC',
+              'version': '3FUohgJYzGiB2MkligEsD1GU0KdIv7PYHR6nCif8SXkC',
           },
       ],
       'condition': 'checkout_android and not build_with_chromium',
@@ -1295,7 +1303,7 @@ deps = {
   },
 
   'third_party/rust': {
-    'url': Var('chromium_git') + '/chromium/src/third_party/rust@789cbc6f5a775407786365920ea63fac6e7e5f33',
+    'url': Var('chromium_git') + '/chromium/src/third_party/rust@147c52e552e54a6d950a918c6245c04459f562bc',
     'condition': 'not build_with_chromium',
   },
 
@@ -1316,7 +1324,7 @@ deps = {
   },
 
   'third_party/SwiftShader': {
-    'url': Var('swiftshader_git') + '/SwiftShader@708e9e77773860bbb2ad9bb2d61b451de4b84e31',
+    'url': Var('swiftshader_git') + '/SwiftShader@391ec386e00f0918de2aff8841419bda24cdbf71',
     'condition': 'not build_with_chromium',
   },
 
@@ -1324,7 +1332,7 @@ deps = {
       'packages': [
           {
               'package': 'chromium/third_party/turbine',
-              'version': 'UqRyDqmggbpbxy1tCOmNSYzZSVOWOS8MFB38dcxD3UAC',
+              'version': 'XdSZzrLz3-c3bZ2c-AKIo9NkyLDuN3sOiu33_eJVcpwC',
           },
       ],
       'condition': 'checkout_android and not build_with_chromium',
@@ -1336,17 +1344,17 @@ deps = {
   },
 
   'third_party/vulkan-deps': {
-    'url': Var('chromium_git') + '/vulkan-deps@b65df05e0af1d71177e0c56d6ccaf3e536ebe27d',
+    'url': Var('chromium_git') + '/vulkan-deps@04e415af6663e0eee34646e4d87ebe00b019dddf',
     'condition': 'not build_with_chromium',
   },
 
   'third_party/glslang/src': {
-    'url': '{chromium_git}/external/github.com/KhronosGroup/glslang@5d525ee305af66b9e2434178358b9d7f789cfd6f',
+    'url': '{chromium_git}/external/github.com/KhronosGroup/glslang@291d83913ac47c8103daf7138d16bc8072efdce3',
     'condition': 'not build_with_chromium',
   },
 
   'third_party/lunarg-vulkantools/src': {
-    'url': '{chromium_git}/external/github.com/LunarG/VulkanTools@8afcda85258fc6497a9304c9abbed42b1ddd0478',
+    'url': '{chromium_git}/external/github.com/LunarG/VulkanTools@328bbcab55f742075528906f1260606a28f9bcfa',
     'condition': 'not build_with_chromium',
   },
 
@@ -1356,12 +1364,12 @@ deps = {
   },
 
   'third_party/spirv-headers/src': {
-    'url': '{chromium_git}/external/github.com/KhronosGroup/SPIRV-Headers@50184103b19027f5c7080060712d6a9470cf59ee',
+    'url': '{chromium_git}/external/github.com/KhronosGroup/SPIRV-Headers@f6f78c717057ac7f5f3ea021f3f962aaf9d4da7e',
     'condition': 'not build_with_chromium',
   },
 
   'third_party/spirv-tools/src': {
-    'url': '{chromium_git}/external/github.com/KhronosGroup/SPIRV-Tools@8903ea3e94370b9341cfe7c95a8274b3ae783b1b',
+    'url': '{chromium_git}/external/github.com/KhronosGroup/SPIRV-Tools@b1d2dc272aee6e6c9454d202fe88cbcbbeaab72c',
     'condition': 'not build_with_chromium',
   },
 
@@ -1371,22 +1379,22 @@ deps = {
   },
 
   'third_party/vulkan-loader/src': {
-    'url': '{chromium_git}/external/github.com/KhronosGroup/Vulkan-Loader@bdeb6dc40fe4330a7dda0aa630a5b80c65c5f8f3',
+    'url': '{chromium_git}/external/github.com/KhronosGroup/Vulkan-Loader@7d76ff3c3eac272ed37f606e13915b3bd288c30b',
     'condition': 'not build_with_chromium',
   },
 
   'third_party/vulkan-tools/src': {
-    'url': '{chromium_git}/external/github.com/KhronosGroup/Vulkan-Tools@8162e26e3eee803f586851ddfdd86647a8d1c7d5',
+    'url': '{chromium_git}/external/github.com/KhronosGroup/Vulkan-Tools@01d98ef3721bf2a3bf5a1b09ba24b43eb2232fa8',
     'condition': 'not build_with_chromium',
   },
 
   'third_party/vulkan-utility-libraries/src': {
-    'url': '{chromium_git}/external/github.com/KhronosGroup/Vulkan-Utility-Libraries@9f11befc94670d692521529fad93429655dd4083',
+    'url': '{chromium_git}/external/github.com/KhronosGroup/Vulkan-Utility-Libraries@92ff93e94cbf0244336720ed98cbfdc2c84d5350',
     'condition': 'not build_with_chromium',
   },
 
   'third_party/vulkan-validation-layers/src': {
-    'url': '{chromium_git}/external/github.com/KhronosGroup/Vulkan-ValidationLayers@6ca326f85cd2563308e91b9839127387c00a170a',
+    'url': '{chromium_git}/external/github.com/KhronosGroup/Vulkan-ValidationLayers@1400072b781d770a4592d3781a7659859abc1193',
     'condition': 'not build_with_chromium',
   },
 
@@ -1403,12 +1411,12 @@ deps = {
 
   # Wayland protocols that add functionality not available in the core protocol.
   'third_party/wayland-protocols/src': {
-      'url': Var('chromium_git') + '/external/anongit.freedesktop.org/git/wayland/wayland-protocols.git' + '@' + 'ee78491a237eaff9389a0ccf8680521d074407d3',
+      'url': Var('chromium_git') + '/external/anongit.freedesktop.org/git/wayland/wayland-protocols.git' + '@' + '3eab2dccf4bfdd85c16d312a6c8c8fbc2a6e73a8',
       'condition': 'not build_with_chromium and host_os == "linux"'
   },
 
   'third_party/zlib': {
-    'url': Var('chromium_git') + '/chromium/src/third_party/zlib@401d1853956d408bfd327ee5e54c1c7b67086f87',
+    'url': Var('chromium_git') + '/chromium/src/third_party/zlib@d3dca4b5a736756273972a460d6c249bc5aa006b',
     'condition': 'not build_with_chromium',
   },
 
@@ -1418,12 +1426,12 @@ deps = {
   },
 
   'tools/android': {
-    'url': Var('chromium_git') + '/chromium/src/tools/android@317ac5eb0cd34df0e0234dcb869427ba04b8b037',
+    'url': Var('chromium_git') + '/chromium/src/tools/android@1e8380b8e2015ddcd959ef2a956cd1b2301a257b',
     'condition': 'checkout_android and not build_with_chromium',
   },
 
   'tools/clang': {
-    'url': Var('chromium_git') + '/chromium/src/tools/clang.git@017061a9393f789b944366bfc2fc9721183d1d8f',
+    'url': Var('chromium_git') + '/chromium/src/tools/clang.git@6a879cd741b8ef93f5db20790d57686e8c9ffe1a',
     # Needed on Mac in order to get the hashes for dsymutil.
     # Needed on other platforms since //build/config/config/BUILD.gn depends on
     # //tools/clang/scripts/update.py.
@@ -1465,7 +1473,7 @@ deps = {
   },
 
   'tools/perf': {
-    'url': Var('chromium_git') + '/chromium/src/tools/perf@7bc029449c2fe57b7f66c436208aede9eb53d002',
+    'url': Var('chromium_git') + '/chromium/src/tools/perf@8a7981294d00f665a16bd0873faa9cdf77faf493',
     'condition': 'not build_with_chromium',
   },
 
@@ -1480,7 +1488,7 @@ deps = {
   },
 
   'tools/rust': {
-    'url': Var('chromium_git') + '/chromium/src/tools/rust.git@6a137d2ff7dea84a372fd50e148c6fea044ec398',
+    'url': Var('chromium_git') + '/chromium/src/tools/rust.git@49993f7c20c21400fd1d390cbf72994d7b63df17',
     'condition': 'not build_with_chromium',
   },
 
@@ -1488,7 +1496,7 @@ deps = {
       'packages': [
         {
           'package': 'skia/tools/goldctl/linux-amd64',
-          'version': 'mr97OReDONKcIA82ctwlK4gg3nyWV9rvkHNqAZPnS04C',
+          'version': 'GCWqS19cwTAgw674SJQjkjCoZySBkB9Qn21CrNl-NGwC',
         },
       ],
       'dep_type': 'cipd',
@@ -1499,7 +1507,7 @@ deps = {
       'packages': [
         {
           'package': 'skia/tools/goldctl/windows-amd64',
-          'version': 'NasKzlUPpMfcx9DcyrQY2QKBP2sil4Snkepsg2KtoD4C',
+          'version': 'ktmAUNdzhJ-SolTdlTFwY3J7VBuVvJpwIOUJM0ox9VMC',
         },
       ],
       'dep_type': 'cipd',
@@ -1510,7 +1518,7 @@ deps = {
       'packages': [
         {
           'package': 'skia/tools/goldctl/mac-amd64',
-          'version': 'ntTKhcUJGAqo_ydL1AbZ-JPQd_6JSMt0iMzUKhwqBhYC',
+          'version': 'D0ElD0KJcR7zJUKMssZJsqP6lroOSNEaDn5HnM1Ui-cC',
         },
       ],
       'dep_type': 'cipd',
@@ -1521,7 +1529,7 @@ deps = {
       'packages': [
         {
           'package': 'skia/tools/goldctl/mac-arm64',
-          'version': 'UztE0WhNt_I-YrTEuXLC4YXTj4xN00FOePmLnz-DeZUC',
+          'version': '1h-3pP1e1JRBcZJ4WphAeNIkENaZLSQWUq4JlYwvD0AC',
         },
       ],
       'dep_type': 'cipd',
@@ -1608,6 +1616,16 @@ deps = {
       ],
       'dep_type': 'cipd',
       'condition': 'checkout_angle_restricted_trace_afk_arena',
+  },
+  'src/tests/restricted_traces/age_of_empires': {
+      'packages': [
+        {
+            'package': 'angle/traces/age_of_empires',
+            'version': 'version:1',
+        },
+      ],
+      'dep_type': 'cipd',
+      'condition': 'checkout_angle_restricted_trace_age_of_empires',
   },
   'src/tests/restricted_traces/age_of_origins_z': {
       'packages': [
@@ -2779,6 +2797,16 @@ deps = {
       'dep_type': 'cipd',
       'condition': 'checkout_angle_restricted_trace_empires_and_puzzles',
   },
+  'src/tests/restricted_traces/ensemble_stars_music': {
+      'packages': [
+        {
+            'package': 'angle/traces/ensemble_stars_music',
+            'version': 'version:1',
+        },
+      ],
+      'dep_type': 'cipd',
+      'condition': 'checkout_angle_restricted_trace_ensemble_stars_music',
+  },
   'src/tests/restricted_traces/epic_seven': {
       'packages': [
         {
@@ -3069,6 +3097,16 @@ deps = {
       'dep_type': 'cipd',
       'condition': 'checkout_angle_restricted_trace_geometry_dash',
   },
+  'src/tests/restricted_traces/glee_girl': {
+      'packages': [
+        {
+            'package': 'angle/traces/glee_girl',
+            'version': 'version:2',
+        },
+      ],
+      'dep_type': 'cipd',
+      'condition': 'checkout_angle_restricted_trace_glee_girl',
+  },
   'src/tests/restricted_traces/goddess_of_victory_nikke': {
       'packages': [
         {
@@ -3088,6 +3126,16 @@ deps = {
       ],
       'dep_type': 'cipd',
       'condition': 'checkout_angle_restricted_trace_going_balls',
+  },
+  'src/tests/restricted_traces/golf_clash': {
+      'packages': [
+        {
+            'package': 'angle/traces/golf_clash',
+            'version': 'version:1',
+        },
+      ],
+      'dep_type': 'cipd',
+      'condition': 'checkout_angle_restricted_trace_golf_clash',
   },
   'src/tests/restricted_traces/golf_rival': {
       'packages': [
@@ -3449,6 +3497,16 @@ deps = {
       'dep_type': 'cipd',
       'condition': 'checkout_angle_restricted_trace_jackpot_world',
   },
+  'src/tests/restricted_traces/jackpotland': {
+      'packages': [
+        {
+            'package': 'angle/traces/jackpotland',
+            'version': 'version:1',
+        },
+      ],
+      'dep_type': 'cipd',
+      'condition': 'checkout_angle_restricted_trace_jackpotland',
+  },
   'src/tests/restricted_traces/jetpack_joyride': {
       'packages': [
         {
@@ -3788,6 +3846,16 @@ deps = {
       ],
       'dep_type': 'cipd',
       'condition': 'checkout_angle_restricted_trace_lumino_city',
+  },
+  'src/tests/restricted_traces/mafia_city': {
+      'packages': [
+        {
+            'package': 'angle/traces/mafia_city',
+            'version': 'version:1',
+        },
+      ],
+      'dep_type': 'cipd',
+      'condition': 'checkout_angle_restricted_trace_mafia_city',
   },
   'src/tests/restricted_traces/magic_rush_heroes': {
       'packages': [
@@ -5519,6 +5587,16 @@ deps = {
       'dep_type': 'cipd',
       'condition': 'checkout_angle_restricted_trace_the_gardens_between',
   },
+  'src/tests/restricted_traces/the_grand_mafia': {
+      'packages': [
+        {
+            'package': 'angle/traces/the_grand_mafia',
+            'version': 'version:1',
+        },
+      ],
+      'dep_type': 'cipd',
+      'condition': 'checkout_angle_restricted_trace_the_grand_mafia',
+  },
   'src/tests/restricted_traces/the_sims_mobile': {
       'packages': [
         {
@@ -5828,6 +5906,16 @@ deps = {
       ],
       'dep_type': 'cipd',
       'condition': 'checkout_angle_restricted_trace_warhammer_40000_freeblade',
+  },
+  'src/tests/restricted_traces/warpath_ace_shooter': {
+      'packages': [
+        {
+            'package': 'angle/traces/warpath_ace_shooter',
+            'version': 'version:1',
+        },
+      ],
+      'dep_type': 'cipd',
+      'condition': 'checkout_angle_restricted_trace_warpath_ace_shooter',
   },
   'src/tests/restricted_traces/wayward_souls': {
       'packages': [

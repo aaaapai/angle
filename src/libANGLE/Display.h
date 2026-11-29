@@ -21,6 +21,7 @@
 #include "common/SimpleMutex.h"
 #include "common/WorkerThread.h"
 #include "common/platform.h"
+#include "common/span.h"
 #include "libANGLE/AttributeMap.h"
 #include "libANGLE/BlobCache.h"
 #include "libANGLE/Caps.h"
@@ -34,6 +35,7 @@
 #include "libANGLE/MemoryShaderCache.h"
 #include "libANGLE/Observer.h"
 #include "libANGLE/ShareGroup.h"
+#include "libANGLE/Stream.h"
 #include "libANGLE/Surface.h"
 #include "libANGLE/Version.h"
 #include "platform/Feature.h"
@@ -128,8 +130,7 @@ struct DisplayState final : private angle::NonCopyable
 // Constant coded here as a reasonable limit.
 constexpr EGLAttrib kProgramCacheSizeAbsoluteMax = 0x4000000;
 
-using StreamSet = angle::HashSet<Stream *>;
-using SyncMap   = angle::HashMap<GLuint, Sync *>;
+using SyncMap = angle::HashMap<GLuint, Sync *>;
 
 class [[nodiscard]] ScopedSyncMap final : angle::NonCopyable
 {
@@ -227,6 +228,8 @@ class ThreadSafeDisplay : public LabeledObject, public angle::NonCopyable
     ThreadSafeDisplay(EGLNativeDisplayType displayId)
         : mState(displayId),
           mThreadSafeImpl(nullptr),
+          mBlobCache(gl::kDefaultMaxProgramCacheMemoryBytes),
+          mMemoryProgramCache(mBlobCache),
           mTerminatedByApi(false),
           mPendingInternalCleanup(false),
           mRefCount(0)
@@ -251,6 +254,15 @@ class ThreadSafeDisplay : public LabeledObject, public angle::NonCopyable
     std::vector<const Config *> getConfigs(const AttributeMap &attribs) const;
     std::vector<const Config *> chooseConfig(const AttributeMap &attribs) const;
     bool isValidConfig(const Config *config) const;
+
+    EGLint programCacheGetAttrib(EGLenum attrib) const;
+    Error programCacheQuery(EGLint index,
+                            std::optional<angle::Span<uint8_t>> keyOut,
+                            EGLint *keysize,
+                            std::optional<angle::Span<uint8_t>> binaryOut,
+                            EGLint *binarysize) const;
+    Error programCachePopulate(angle::Span<const uint8_t> key, angle::Span<const uint8_t> binary);
+    EGLint programCacheResize(EGLint limit, EGLenum mode);
 
     // Note that Display::getImplementation() hides this one and returns the rx::DisplayImpl
     // instead, so the impl that is retrieved depends on the static type of the display.
@@ -284,6 +296,13 @@ class ThreadSafeDisplay : public LabeledObject, public angle::NonCopyable
 
     ScopedImageRef getImageRef(egl::ImageID imageID) const;
     ScopedImageMap getImagesForCapture() const { return mState.imageMap.getImagesForCapture(); }
+
+    // Once the new stream is in the stream set, another thread may destroy it, so callers must
+    // only use |*outStream| as an opaque handle.
+    Error createStream(const AttributeMap &attribs, Stream **outStream);
+    Stream *removeStream(Stream *stream);
+    void releaseStream(Stream *stream) const;
+    ScopedStreamRef getStreamRef(Stream *stream) const;
 
     Error validateImageClientBuffer(const gl::Context *context,
                                     EGLenum target,
@@ -423,9 +442,13 @@ class ThreadSafeDisplay : public LabeledObject, public angle::NonCopyable
     std::string mRendererString;
 
     SyncSet mSyncSet;
+    StreamSet mStreamSet;
 
     ScratchBuffers mScratchBuffers;
     ScratchBuffers mZeroFilledBuffers;
+
+    BlobCache mBlobCache;
+    gl::MemoryProgramCache mMemoryProgramCache;
 
     std::atomic<bool> mTerminatedByApi;
     mutable std::atomic<bool> mPendingInternalCleanup;
@@ -501,18 +524,14 @@ class Display final : public angle::ObserverInterface, public ThreadSafeDisplay
                               const AttributeMap &attribs,
                               Surface **outSurface);
 
-    Error createStream(const AttributeMap &attribs, Stream **outStream);
-
     Error createContext(const Config *configuration,
                         gl::Context *shareContext,
                         const AttributeMap &attribs,
                         gl::Context **outContext);
 
-    void destroyStream(Stream *stream);
     // Drops a reference to |context| that the caller hands over (see ScopedContextRef::release()).
     Error destroyContext(gl::Context *context);
 
-    bool isValidStream(const Stream *stream) const;
     bool isValidNativeWindow(EGLNativeWindowType window) const;
 
     Error validateClientBuffer(const Config *configuration,
@@ -549,18 +568,6 @@ class Display final : public angle::ObserverInterface, public ThreadSafeDisplay
     std::string getBackendRendererDescription() const;
     std::string getBackendVendorString() const;
     std::string getBackendVersionString(bool includeFullVersion) const;
-
-    EGLint programCacheGetAttrib(EGLenum attrib) const;
-    Error programCacheQuery(EGLint index,
-                            void *key,
-                            EGLint *keysize,
-                            void *binary,
-                            EGLint *binarysize);
-    Error programCachePopulate(const void *key,
-                               EGLint keysize,
-                               const void *binary,
-                               EGLint binarysize);
-    EGLint programCacheResize(EGLint limit, EGLenum mode);
 
     const AttributeMap &getAttributeMap() const { return mAttributeMap; }
     EGLNativeDisplayType getNativeDisplayId() const { return mState.displayId; }
@@ -645,8 +652,6 @@ class Display final : public angle::ObserverInterface, public ThreadSafeDisplay
 
     Error destroyInvalidEglObjects();
 
-    void destroyStreamImpl(Stream *stream, StreamSet *streams);
-
     void initFromDevice(Device *device, const AttributeMap &attribMap);
     bool initFromNativeDisplay(const AttributeMap &attribMap, const EGLAttrib nativePlatformType);
 
@@ -656,9 +661,6 @@ class Display final : public angle::ObserverInterface, public ThreadSafeDisplay
     angle::ObserverBinding mGPUSwitchedBinding;
 
     AttributeMap mAttributeMap;
-
-    StreamSet mStreamSet;
-    StreamSet mInvalidStreamSet;
 
     Caps mCaps;
 
@@ -671,8 +673,6 @@ class Display final : public angle::ObserverInterface, public ThreadSafeDisplay
     gl::TextureManager *mTextureManager;
     gl::SemaphoreManager *mSemaphoreManager;
 
-    BlobCache mBlobCache;
-    gl::MemoryProgramCache mMemoryProgramCache;
     gl::MemoryShaderCache mMemoryShaderCache;
     size_t mGlobalTextureShareGroupUsers;
     size_t mGlobalSemaphoreShareGroupUsers;

@@ -17,6 +17,7 @@
 #include "compiler/translator/tree_ops/MonomorphizeUnsupportedFunctions.h"
 #include "compiler/translator/tree_ops/RecordConstantPrecision.h"
 #include "compiler/translator/tree_ops/RemoveDynamicIndexing.h"
+#include "compiler/translator/tree_ops/glsl/EmitWhileAsForWithLatch.h"
 #include "compiler/translator/tree_ops/glsl/WrapStructConstructors.h"
 #include "compiler/translator/tree_util/FindSymbolNode.h"
 #include "compiler/translator/tree_util/ReplaceClipCullDistanceVariable.h"
@@ -78,7 +79,6 @@ bool TranslatorESSL::translate(TIntermBlock *root,
             getResources().NV_shader_noperspective_interpolation ||
             getResources().OES_shader_multisample_interpolation ||
             getResources().ANGLE_texture_multisample ||
-            getResources().OES_texture_storage_multisample_2d_array ||
             (getResources().ANGLE_shader_pixel_local_storage &&
              compileOptions.pls.type == ShPixelLocalStorageType::ImageLoadStore);
 
@@ -132,6 +132,14 @@ bool TranslatorESSL::translate(TIntermBlock *root,
     if (compileOptions.removeDynamicIndexingOfSwizzledVector)
     {
         if (!RemoveDynamicIndexingOfSwizzledVector(this, root, &getSymbolTable(), nullptr))
+        {
+            return false;
+        }
+    }
+
+    if (compileOptions.emitWhileAsForWithLatch)
+    {
+        if (!EmitWhileAsForWithLatch(this, root))
         {
             return false;
         }
@@ -243,6 +251,7 @@ bool TranslatorESSL::translate(TIntermBlock *root,
     TOutputESSL outputESSL(this, sink, compileOptions);
 
     root->traverse(&outputESSL);
+    outputESSL.finalize();
 
     return true;
 }
@@ -348,7 +357,9 @@ void TranslatorESSL::writeExtensionBehavior(const ShCompileOptions &compileOptio
             }
             else if (iter->first == TExtension::ANGLE_texture_multisample)
             {
-                // Don't emit anything. This functionality is core in ESSL 3.10.
+                // The ANGLE extension includes both 2D and 2D array textures.
+                sink << "#extension GL_OES_texture_storage_multisample_2d_array : "
+                     << GetBehaviorString(iter->second) << "\n";
                 continue;
             }
             else

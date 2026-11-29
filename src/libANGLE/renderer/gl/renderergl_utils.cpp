@@ -1607,9 +1607,10 @@ void GenerateCaps(const FunctionsGL *functions,
                                      functions->hasGLESExtension("GL_OES_sample_variables");
     // Some drivers do not support sample qualifiers in ESSL 3.00, so ESSL 3.10 is required on ES.
     extensions->shaderMultisampleInterpolationOES =
-        functions->isAtLeastGL(gl::Version(4, 2)) || functions->isAtLeastGLES(gl::Version(3, 2)) ||
-        (functions->isAtLeastGLES(gl::Version(3, 1)) &&
-         functions->hasGLESExtension("GL_OES_shader_multisample_interpolation"));
+        !features.disableShaderMultisampleInterpolation.enabled &&
+        (functions->isAtLeastGL(gl::Version(4, 2)) || functions->isAtLeastGLES(gl::Version(3, 2)) ||
+         (functions->isAtLeastGLES(gl::Version(3, 1)) &&
+          functions->hasGLESExtension("GL_OES_shader_multisample_interpolation")));
     if (extensions->shaderMultisampleInterpolationOES)
     {
         caps->minInterpolationOffset =
@@ -1826,10 +1827,11 @@ void GenerateCaps(const FunctionsGL *functions,
     extensions->textureStorageMultisample2dArrayOES =
         nativegl::Supports2DMultisampleArrayTextures(functions);
 
-    extensions->multiviewMultisampleANGLE =
-        extensions->textureStorageMultisample2dArrayOES && extensions->multiviewOVR;
+    extensions->textureMultisampleANGLE = nativegl::Supports2DMultisampleTextures(functions) &&
+                                          nativegl::Supports2DMultisampleArrayTextures(functions);
 
-    extensions->textureMultisampleANGLE = nativegl::Supports2DMultisampleTextures(functions);
+    extensions->multiviewMultisampleANGLE =
+        extensions->textureMultisampleANGLE && extensions->multiviewOVR;
 
     extensions->textureSRGBDecodeEXT = functions->hasGLExtension("GL_EXT_texture_sRGB_decode") ||
                                        functions->hasGLESExtension("GL_EXT_texture_sRGB_decode");
@@ -2311,10 +2313,6 @@ void InitializeFeatures(const FunctionsGL *functions, angle::FeaturesGL *feature
 
     ANGLE_FEATURE_CONDITION(features, vertexIDDoesNotIncludeBaseVertex, IsApple() && isAMD);
 
-    // Triggers a bug on Marshmallow Adreno (4xx?) driver.
-    // http://anglebug.com/40096454
-    ANGLE_FEATURE_CONDITION(features, dontInitializeUninitializedLocals, !isMesa && isQualcomm);
-
     ANGLE_FEATURE_CONDITION(features, finishDoesNotCauseQueriesToBeAvailable,
                             functions->standard == STANDARD_GL_DESKTOP && isNvidia);
 
@@ -2474,6 +2472,10 @@ void InitializeFeatures(const FunctionsGL *functions, angle::FeaturesGL *feature
                             false);
 
     ANGLE_FEATURE_CONDITION(features, disableDrawBuffersIndexed, IsWindows() && isAMD);
+
+    // Disabled on PowerVR due to incorrect implementation of interpolateAtSample
+    // http://crbug.com/586988689
+    ANGLE_FEATURE_CONDITION(features, disableShaderMultisampleInterpolation, isPowerVR);
 
     ANGLE_FEATURE_CONDITION(
         features, disableSemaphoreFd,
@@ -2718,6 +2720,9 @@ void InitializeFeatures(const FunctionsGL *functions, angle::FeaturesGL *feature
     // Nvidia: http://crbug.com/328015191
     ANGLE_FEATURE_CONDITION(features, scalarizeVecAndMatConstructorArgs, isMali || isNvidia);
 
+    // https://crbug.com/542746807
+    ANGLE_FEATURE_CONDITION(features, emitWhileAsForWithLatch, isMali);
+
     // http://crbug.com/40066076
     ANGLE_FEATURE_CONDITION(features, ensureNonEmptyBufferIsBoundForDraw, IsApple() || IsAndroid());
 
@@ -2856,7 +2861,9 @@ void InitializeFeatures(const FunctionsGL *functions, angle::FeaturesGL *feature
     ANGLE_FEATURE_CONDITION(features, validateState, false);
 }
 
-void InitializeFrontendFeatures(const FunctionsGL *functions, angle::FrontendFeatures *features)
+void InitializeFrontendFeatures(const FunctionsGL *functions,
+                                const gl::Extensions &extensions,
+                                angle::FrontendFeatures *features)
 {
     VendorID vendor = GetVendorID(functions);
     bool isQualcomm = IsQualcomm(vendor);
@@ -2894,6 +2901,15 @@ void InitializeFrontendFeatures(const FunctionsGL *functions, angle::FrontendFea
     ANGLE_FEATURE_CONDITION(features, noperspectiveInterpolationBrokenWithPassthroughShaders,
                             isQualcomm);
     ANGLE_FEATURE_CONDITION(features, setNeedInitOnInvalidation, true);
+
+    // ANGLE's OpenGL/GLES backend does not guarantee hardware robust buffer access for indirect
+    // draws when GL_KHR_robust_buffer_access_behavior is not supported, so validate indirect draw
+    // parameters on the CPU when robust behavior is required.
+    ANGLE_FEATURE_CONDITION(features, validateIndirectDrawParams,
+                            !extensions.robustBufferAccessBehaviorKHR);
+
+    // PowerVR compiler may crash when encountering an infinite loop
+    ANGLE_FEATURE_CONDITION(features, ensureLoopForwardProgress, isPowerVR);
 }
 
 void ReInitializeFeaturesAtGPUSwitch(const FunctionsGL *functions, angle::FeaturesGL *features)
@@ -3041,11 +3057,10 @@ bool Supports2DMultisampleTextures(const FunctionsGL *functions)
 }
 bool Supports2DMultisampleArrayTextures(const FunctionsGL *functions)
 {
-    // Note that OES_texture_storage_multisample_2d_array support could be extended down to GL 3.2
-    // if we emulated texStorage* API on top of texImage*.
-    return functions->isAtLeastGL(gl::Version(4, 3)) ||
-           functions->hasGLExtension("GL_ARB_texture_storage_multisample") ||
-           functions->hasGLESExtension("GL_OES_texture_storage_multisample_2d_array");
+    return functions->isAtLeastGL(gl::Version(3, 2)) ||
+           functions->hasGLExtension("GL_ARB_texture_multisample") ||
+           (functions->isAtLeastGLES(gl::Version(3, 1)) &&
+            functions->hasGLESExtension("GL_OES_texture_storage_multisample_2d_array"));
 }
 bool SupportsOcclusionQueries(const FunctionsGL *functions)
 {

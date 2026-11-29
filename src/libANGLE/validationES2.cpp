@@ -651,6 +651,8 @@ bool ValidCapUncommon(const PrivateState &state, ErrorSet *errors, GLenum cap, b
         case GL_DEPTH_CLAMP_EXT:
             return state.getExtensions().depthClampEXT;
 
+        // TODO(crbug.com/413078308): Reject GL_PRIMITIVE_RESTART_FIXED_INDEX in
+        // WebGL contexts once Chromium removes its temporary glEnable on init.
         case GL_PRIMITIVE_RESTART_FIXED_INDEX:
         case GL_RASTERIZER_DISCARD:
             return state.getClientVersion() >= ES_3_0;
@@ -6206,7 +6208,8 @@ bool ValidateRenderbufferStorageMultisampleEXT(const Context *context,
     return true;
 }
 
-bool ValidateBlobCacheCallbacksANGLE(const Context *context,
+bool ValidateBlobCacheCallbacksANGLE(const PrivateState &state,
+                                     ErrorSet *errors,
                                      angle::EntryPoint entryPoint,
                                      GLSETBLOBPROCANGLE set,
                                      GLGETBLOBPROCANGLE get,
@@ -6214,7 +6217,7 @@ bool ValidateBlobCacheCallbacksANGLE(const Context *context,
 {
     if ((get == nullptr) != (set == nullptr))
     {
-        ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kBlobCacheCallbacksUnbalanced);
+        errors->validationError(entryPoint, GL_INVALID_OPERATION, kBlobCacheCallbacksUnbalanced);
         return false;
     }
 
@@ -6260,6 +6263,7 @@ void RecordBindTextureTypeError(const Context *context,
 
         case TextureType::_2DMultisampleArray:
             ASSERT(context->getClientVersion() < ES_3_2 &&
+                   !context->getExtensions().textureMultisampleANGLE &&
                    !context->getExtensions().textureStorageMultisample2dArrayOES);
             ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kMultisampleArrayExtensionOrES32Required);
             break;
