@@ -15,8 +15,8 @@
 #if TARGET_OS_OSX
 #    include <Cocoa/Cocoa.h>
 #else
-#    include <UIKit/UIKit.h>
 #    include <QuartzCore/CAMetalLayer.h>
+#    include <UIKit/UIKit.h>
 #endif
 
 namespace rx
@@ -33,6 +33,20 @@ class WindowSurfaceVkMac : public WindowSurfaceVk
     angle::Result getCurrentWindowSize(vk::ErrorContext *context,
                                        gl::Extents *extentsOut) const override;
 
+    // The layer's bounds x contents scale is the single source of truth for the surface size,
+    // matching the Metal backend.  MoltenVK's round-half-to-even natural extent is not used.
+    bool isSurfaceSizedByWindow() const override { return true; }
+
+    // Returns the size of the layer's drawable in whole pixels, updating the layer if its
+    // geometry or drawable size was out of date.
+    CGSize updateDrawableSize() const;
+
+    // True when the EGL native window itself is the Metal layer that is rendered into.
+    bool usesNativeLayer() const { return mMetalLayer == mLayer; }
+
+    // The EGL native window, retained for the lifetime of the surface.
+    CALayer *mLayer;
+    // Either |mLayer| when it already is a CAMetalLayer, or a Metal layer owned by this surface.
     CAMetalLayer *mMetalLayer;
     id<MTLDevice> mMetalDevice;
 };
