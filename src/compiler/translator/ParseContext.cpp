@@ -9813,7 +9813,7 @@ bool TParseContext::binaryOpCommonCheck(TOperator op,
         case EOpBitShiftRightAssign:
             // Unsigned can be bit-shifted by signed and vice versa, but we need to
             // check that the basic type is an integer type.
-            isBitShift = true;
+            //isBitShift = true;
             if (!IsInteger(left->getBasicType()) || !IsInteger(right->getBasicType()))
             {
                 return false;
