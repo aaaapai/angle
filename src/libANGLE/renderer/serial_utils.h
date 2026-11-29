@@ -81,6 +81,8 @@ class UniqueSerialFactory final : angle::NonCopyable
         uint64_t current = mSerial++;
         if (ANGLE_UNLIKELY(mSerial <= current))
         {
+            WARN() << "UniqueSerialFactory: serial number overflow detected, resetting to 1. "
+                      "This may cause serial collisions with still-alive resources.";
             mSerial = 1;
             current = 0;
         }
@@ -129,9 +131,25 @@ class alignas(8) AtomicQueueSerial final
         mValue.store(other.mValue, std::memory_order_release);
         return *this;
     }
-    Serial getSerial() const 
-    { 
-        return Serial(mValue.load(std::memory_order_acquire)); 
+
+    Serial getSerial() const
+    {
+        return Serial(mValue.load(std::memory_order_acquire));
+    }
+
+    bool setIfGreater(Serial other)
+    {
+        uint64_t current = mValue.load(std::memory_order_relaxed);
+        do
+        {
+            if (ANGLE_UNLIKELY(other.mValue <= current))
+            {
+                return false;
+            }
+        } while (!mValue.compare_exchange_weak(current, other.mValue,
+                                               std::memory_order_release,
+                                               std::memory_order_relaxed));
+        return true;
     }
 
   private:
@@ -157,6 +175,7 @@ class RangedSerialFactory final : angle::NonCopyable
             uint64_t current = mSerial++;
             if (ANGLE_UNLIKELY(mSerial <= current))
             {
+                WARN() << "RangedSerialFactory: serial number overflow detected, resetting to 1.";
                 mSerial = 1;
             }
             *serialOut = Serial(current);
@@ -185,9 +204,10 @@ class AtomicSerialFactory final : angle::NonCopyable
     Serial generate()
     {
         uint64_t current = mSerial.fetch_add(1, std::memory_order_relaxed);
-        // 溢出时自动重置起始值
         if (ANGLE_UNLIKELY(current == std::numeric_limits<uint64_t>::max()))
         {
+            WARN() << "AtomicSerialFactory: serial number overflow detected, resetting to 1. "
+                      "This may cause serial collisions with still-alive resources.";
             mSerial.store(1, std::memory_order_relaxed);
         }
         return Serial(current);
@@ -198,6 +218,8 @@ class AtomicSerialFactory final : angle::NonCopyable
         uint64_t current = mSerial.fetch_add(count, std::memory_order_relaxed);
         if (ANGLE_UNLIKELY(current + count < current))
         {
+            WARN() << "AtomicSerialFactory::reserve: serial number range overflow detected, "
+                      "resetting to 1. Range size " << count << ", base " << current << ".";
             mSerial.store(1, std::memory_order_relaxed);
         }
         rangeFactory->initialize(current, count);
@@ -240,8 +262,10 @@ class QueueSerial final
     QueueSerial() : mIndex(kInvalidQueueSerialIndex) {}
     QueueSerial(SerialIndex index, Serial serial) : mIndex(index), mSerial(serial)
     {
+        // 非法 index 降级为 0
         if (ANGLE_UNLIKELY(index == kInvalidQueueSerialIndex))
         {
+            WARN() << "QueueSerial constructed with invalid index; falling back to index 0.";
             mIndex = 0;
         }
     }
@@ -258,9 +282,11 @@ class QueueSerial final
     }
     constexpr bool operator<(const QueueSerial &other) const
     {
-        //非法index/跨index比较自动返回false
+        // 非法 index / 跨 index 比较自动返回 false
         if (ANGLE_UNLIKELY(mIndex == kInvalidQueueSerialIndex || mIndex != other.mIndex))
         {
+            WARN() << "QueueSerial::operator< with invalid/mismatched index ("
+                   << mIndex << " vs " << other.mIndex << "); returning false.";
             return false;
         }
         return mSerial < other.mSerial;
@@ -269,6 +295,8 @@ class QueueSerial final
     {
         if (ANGLE_UNLIKELY(mIndex == kInvalidQueueSerialIndex || mIndex != other.mIndex))
         {
+            WARN() << "QueueSerial::operator<= with invalid/mismatched index ("
+                   << mIndex << " vs " << other.mIndex << "); returning false.";
             return false;
         }
         return mSerial <= other.mSerial;
@@ -277,6 +305,8 @@ class QueueSerial final
     {
         if (ANGLE_UNLIKELY(mIndex == kInvalidQueueSerialIndex || mIndex != other.mIndex))
         {
+            WARN() << "QueueSerial::operator> with invalid/mismatched index ("
+                   << mIndex << " vs " << other.mIndex << "); returning false.";
             return false;
         }
         return mSerial > other.mSerial;
@@ -285,6 +315,8 @@ class QueueSerial final
     {
         if (ANGLE_UNLIKELY(mIndex == kInvalidQueueSerialIndex || mIndex != other.mIndex))
         {
+            WARN() << "QueueSerial::operator>= with invalid/mismatched index ("
+                   << mIndex << " vs " << other.mIndex << "); returning false.";
             return false;
         }
         return mSerial >= other.mSerial;
@@ -294,6 +326,7 @@ class QueueSerial final
     {
         if (ANGLE_UNLIKELY(mIndex == kInvalidQueueSerialIndex))
         {
+            WARN() << "QueueSerial::operator>(Array) called with invalid index.";
             return false;
         }
         return mSerial > serials[mIndex];
@@ -302,6 +335,7 @@ class QueueSerial final
     {
         if (ANGLE_UNLIKELY(mIndex == kInvalidQueueSerialIndex))
         {
+            WARN() << "QueueSerial::operator<=(Array) called with invalid index.";
             return false;
         }
         return mSerial <= serials[mIndex];
@@ -322,12 +356,18 @@ ANGLE_INLINE void AtomicQueueSerialFixedArray::setQueueSerial(SerialIndex index,
 {
     if (ANGLE_UNLIKELY(index == kInvalidQueueSerialIndex || index >= mSerials.size()))
     {
+        WARN() << "AtomicQueueSerialFixedArray::setQueueSerial: invalid index " << index
+               << " (array size " << mSerials.size() << "); ignoring.";
         return;
     }
-    Serial currentSerial = mSerials[index].getSerial();
-    if (ANGLE_LIKELY(serial > currentSerial))
+
+    // 仅当新序列号严格大于当前值时才更新
+    if (ANGLE_UNLIKELY(!mSerials[index].setIfGreater(serial)))
     {
-        mSerials[index] = serial;
+        WARN() << "AtomicQueueSerialFixedArray::setQueueSerial: refusing non-increasing serial "
+                  "at index " << index
+               << " (current=" << mSerials[index].getSerial().getValue()
+               << ", new=" << serial.getValue() << ").";
     }
 }
 
