@@ -35,8 +35,8 @@
    especially those whose name start with YY_ or yy_.  They are
    private implementation details that can be changed or removed.  */
 
-#ifndef YY_YY_GLSLANG_TAB_AUTOGEN_HPP_INCLUDED
-# define YY_YY_GLSLANG_TAB_AUTOGEN_HPP_INCLUDED
+#ifndef YY_YY_HOME_AAAAPAI_ANGLE_GLSLANG_GLSLANG_TAB_AUTOGEN_H_INCLUDED
+# define YY_YY_HOME_AAAAPAI_ANGLE_GLSLANG_GLSLANG_TAB_AUTOGEN_H_INCLUDED
 /* Debug traces.  */
 #ifndef YYDEBUG
 # define YYDEBUG 0
@@ -45,13 +45,13 @@
 extern int yydebug;
 #endif
 /* "%code requires" blocks.  */
-#line 62 "glslang.y"
+#line 62 "/home/aaaapai/项目/angle/glslang/glslang.y"
 
 #define YYLTYPE TSourceLoc
 #define YYLTYPE_IS_DECLARED 1
 #define YYLTYPE_IS_TRIVIAL 1
 
-#line 55 "glslang_tab_autogen.hpp"
+#line 55 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.h"
 
 /* Token kinds.  */
 #ifndef YYTOKENTYPE
@@ -251,7 +251,7 @@ extern int yydebug;
 #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
 union YYSTYPE
 {
-#line 68 "glslang.y"
+#line 68 "/home/aaaapai/项目/angle/glslang/glslang.y"
 
     struct {
         union {
@@ -261,7 +261,6 @@ union YYSTYPE
             unsigned int u;
             bool b;
         };
-        const TSymbol* symbol;
     } lex;
     struct {
         TOperator op;
@@ -294,7 +293,7 @@ union YYSTYPE
         };
     } interm;
 
-#line 298 "glslang_tab_autogen.hpp"
+#line 297 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.h"
 
 };
 typedef union YYSTYPE YYSTYPE;
@@ -322,4 +321,4 @@ struct YYLTYPE
 int yyparse (TParseContext* context, void *scanner);
 
 
-#endif /* !YY_YY_GLSLANG_TAB_AUTOGEN_HPP_INCLUDED  */
+#endif /* !YY_YY_HOME_AAAAPAI_ANGLE_GLSLANG_GLSLANG_TAB_AUTOGEN_H_INCLUDED  */
