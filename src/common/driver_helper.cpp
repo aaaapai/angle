@@ -48,7 +48,7 @@ constexpr const char* kDefaultDriverName   = "libvulkan_freedreno.so";
 constexpr const char* kLinkerHookName      = "liblinkerhook.so";
 constexpr const char* kAngkanName          = "libvulkan.so";
 constexpr const char* kDriverNamespaceName = "driver_namespace";
-constexpr const char* kDefaultCacheDir     = "/data/local/tmp";
+constexpr const char* kDefaultCacheDir     = "/tmp";
 
 #if defined(__LP64__)
 constexpr const char* kSearchPath = "/system/lib64";
@@ -91,11 +91,7 @@ std::string last_dlerror() {
 }
 
 [[noreturn]] void fatal(std::string_view what) noexcept {
-    try {
-        dlog("[FATAL] {}", what);
-    } catch (...) {
-        std::fputs("[ANGLE][driver_helper] [FATAL] <dlog threw>\n", stdout);
-    }
+    dlog("[FATAL] {}", what);
     std::fflush(nullptr);
     std::abort();
 }
@@ -259,7 +255,7 @@ void* find_branch_label(void* func_start) {
 
     auto* words = static_cast<uint32_t*>(func_start);
     const size_t max_instructions = page / sizeof(uint32_t);
-    for (size_t i = 0; i < kMaxInstructions; ++i) {
+    for (size_t i = 0; i < max_instructions; ++i) {
         if ((words[i] & kOpMs) == kBlOp) {
             return reinterpret_cast<char*>(&words[i]) + (words[i] & kBlIm) * 4;
         }
@@ -355,7 +351,7 @@ bool linker_ns_load(std::string_view lib_search_path) {
         return false;
     }
     dlog("[ns] __loader_dlopen at {}", hexp(reinterpret_cast<void*>(loader_dlopen)));
-    mprotect(loader_dlopen, page_size(), PROT_READ | PROT_WRITE | PROT_EXEC);
+    mprotect(reinterpret_cast<void*>(loader_dlopen), page_size(), PROT_READ | PROT_WRITE | PROT_EXEC);
 
     auto ld_android = xdlopen("ld-android.so", RTLD_LAZY);
     if (!ld_android) return false;
@@ -389,10 +385,9 @@ bool linker_ns_load(std::string_view lib_search_path) {
 }
 
 DlHandle linker_ns_dlopen(std::string_view name, int flags) {
-    android_dlextinfo info{
-        .flags             = ANDROID_DLEXT_USE_NAMESPACE,
-        .library_namespace = gNs.driver_namespace,
-    };
+    android_dlextinfo info = {};
+    info.flags = ANDROID_DLEXT_USE_NAMESPACE;
+    info.library_namespace = gNs.driver_namespace;
     return xandroid_dlopen_ext(name, flags, &info);
 }
 
@@ -411,11 +406,10 @@ DlHandle linker_ns_dlopen_unique(std::string_view tmpdir, std::string_view name,
         return {};
     }
 
-    android_dlextinfo info{
-        .flags             = ANDROID_DLEXT_USE_NAMESPACE | ANDROID_DLEXT_USE_LIBRARY_FD,
-        .library_fd        = patch_fd.get(),
-        .library_namespace = gNs.driver_namespace,
-    };
+    android_dlextinfo info = {};
+    info.flags = ANDROID_DLEXT_USE_NAMESPACE | ANDROID_DLEXT_USE_LIBRARY_FD;
+    info.library_fd = patch_fd.get();
+    info.library_namespace = gNs.driver_namespace;
     std::string fd_path = std::format("/proc/self/fd/{}", patch_fd.get());
     return xandroid_dlopen_ext(fd_path, flags, &info);
 }
@@ -610,6 +604,12 @@ void* try_load_once(std::string_view native_dir,
 // Public entry point
 // ============================================================================
 extern "C" void* load_vulkan_with_driver_helper() {
+
+    const char* enabled = std::getenv(kEnableEnv);
+    if (!enabled || std::string_view(enabled) != "true") {
+        return nullptr;
+    }
+
     dlog("=== load_vulkan_with_driver_helper starting ===");
 
     auto env_or = [](const char* name, std::string_view fallback) -> std::string {
