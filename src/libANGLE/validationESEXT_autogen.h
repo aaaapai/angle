@@ -126,7 +126,8 @@ bool ValidateMultiDrawElementsInstancedBaseVertexBaseInstanceANGLE(const Context
                                                                    GLsizei drawcount);
 
 // GL_ANGLE_blob_cache
-bool ValidateBlobCacheCallbacksANGLE(const Context *context,
+bool ValidateBlobCacheCallbacksANGLE(const PrivateState &state,
+                                     ErrorSet *errors,
                                      angle::EntryPoint entryPoint,
                                      GLSETBLOBPROCANGLE set,
                                      GLGETBLOBPROCANGLE get,
@@ -822,6 +823,15 @@ bool ValidateTexStorage2DMultisampleANGLE(const Context *context,
                                           GLenum internalformat,
                                           GLsizei width,
                                           GLsizei height,
+                                          GLboolean fixedsamplelocations);
+bool ValidateTexStorage3DMultisampleANGLE(const Context *context,
+                                          angle::EntryPoint entryPoint,
+                                          TextureType targetPacked,
+                                          GLsizei samples,
+                                          GLenum internalformat,
+                                          GLsizei width,
+                                          GLsizei height,
+                                          GLsizei depth,
                                           GLboolean fixedsamplelocations);
 bool ValidateGetMultisamplefvANGLE(const Context *context,
                                    angle::EntryPoint entryPoint,

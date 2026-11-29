@@ -420,14 +420,6 @@ ContextImpl *DisplayVk::createContext(const gl::State &state,
     return new ContextVk(state, errorSet, mRenderer);
 }
 
-StreamProducerImpl *DisplayVk::createStreamProducerD3DTexture(
-    egl::Stream::ConsumerType consumerType,
-    const egl::AttributeMap &attribs)
-{
-    UNIMPLEMENTED();
-    return static_cast<StreamProducerImpl *>(0);
-}
-
 EGLSyncImpl *ThreadSafeDisplayVk::createSync()
 {
     return new EGLSyncVk();
@@ -685,6 +677,11 @@ bool DisplayVk::getBlob(const angle::BlobCacheKey &key, angle::BlobCacheValue *v
     }
 
     return getBlobCache()->get(nullptr, scratchBuffer, key, valueOut);
+}
+
+bool DisplayVk::getBlobSize(const angle::BlobCacheKey &key, size_t *sizeOut)
+{
+    return getBlobCache()->getSize(nullptr, key, sizeOut);
 }
 
 std::shared_ptr<angle::WaitableEvent> DisplayVk::postMultiThreadWorkerTask(

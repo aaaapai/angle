@@ -14,6 +14,7 @@
 #include <mutex>
 #include <queue>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include "HistogramWriter.h"
@@ -187,15 +188,9 @@ class TestSuite
     const std::string &getTestExecutableName() const { return mTestExecutableName; }
 
   private:
-    enum class ProcessState
-    {
-        Finished,
-        TimedOut,
-    };
-
     bool parseSingleArg(int *argc, char **argv, int argIndex);
     bool launchChildTestProcess(uint32_t batchId, const std::vector<TestIdentifier> &testsInBatch);
-    bool finishProcess(ProcessInfo *processInfo, ProcessState processState);
+    bool finishProcess(ProcessInfo *processInfo);
     int printFailuresAndReturnCount() const;
     void startWatchdog();
     void dumpTestExpectationsErrorMessages();
@@ -246,7 +241,7 @@ class TestSuite
     class TestEventListener;
 };
 
-std::string ReplaceDashesWithQuestionMark(std::string dashesString);
+std::string ReplaceDashesWithQuestionMark(std::string_view dashesString);
 bool GetTestResultsFromFile(const char *fileName, TestResults *resultsOut);
 }  // namespace angle
 

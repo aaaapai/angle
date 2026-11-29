@@ -7,13 +7,13 @@
 // TextureGL.cpp: Implements the class methods for TextureGL.
 
 #include "libANGLE/renderer/gl/TextureGL.h"
-#include "common/mathutil.h"
 #include "common/unsafe_buffers.h"
 
 #include "common/bitset_utils.h"
 #include "common/debug.h"
 #include "common/mathutil.h"
 #include "common/utilities.h"
+#include "libANGLE/Buffer.h"
 #include "libANGLE/Context.h"
 #include "libANGLE/Display.h"
 #include "libANGLE/MemoryObject.h"
@@ -62,6 +62,11 @@ GLuint GetMaxMipmapLevel(const gl::Caps &caps, gl::TextureType target)
 
 // For use with the uploadTextureDataInChunks feature.  See http://crbug.com/1181068
 constexpr const size_t kUploadTextureDataInChunksUploadSize = (120 * 1024) - 1;
+
+GLuint GetNativeBufferID(const gl::Buffer *buffer)
+{
+    return buffer != nullptr ? GetImplAs<BufferGL>(buffer)->getBufferID() : 0;
+}
 
 size_t GetLevelInfoIndex(gl::TextureTarget target, size_t level)
 {
@@ -1310,7 +1315,7 @@ angle::Result TextureGL::setImage(const gl::Context *context,
 
         gl::Box area(0, 0, 0, size.width, size.height, size.depth);
         return setSubImageRowByRowWorkaround(context, target, level, area, format, type, unpack,
-                                             unpackBuffer, 0, pixels);
+                                             GetNativeBufferID(unpackBuffer), 0, pixels);
     }
 
     if (features.unpackLastRowSeparatelyForPaddingInclusion.enabled)
@@ -1349,7 +1354,8 @@ angle::Result TextureGL::setImage(const gl::Context *context,
         }
     }
 
-    ANGLE_TRY(setImageHelper(context, target, level, internalFormat, size, format, type, pixels));
+    ANGLE_TRY(setImageHelper(context, target, level, internalFormat, size, format, type, unpack,
+                             unpackBuffer, pixels));
 
     return angle::Result::Continue;
 }
@@ -1361,6 +1367,8 @@ angle::Result TextureGL::setImageHelper(const gl::Context *context,
                                         const gl::Extents &size,
                                         GLenum format,
                                         GLenum type,
+                                        const gl::PixelUnpackState &unpack,
+                                        const gl::Buffer *unpackBuffer,
                                         const uint8_t *pixels)
 {
     ASSERT(TextureTargetToType(target) == getType());
@@ -1368,6 +1376,9 @@ angle::Result TextureGL::setImageHelper(const gl::Context *context,
     const FunctionsGL *functions      = GetFunctionsGL(context);
     StateManagerGL *stateManager      = GetStateManagerGL(context);
     const angle::FeaturesGL &features = GetFeaturesGL(context);
+
+    ANGLE_TRY(stateManager->setPixelUnpackBuffer(context, unpackBuffer));
+    const bool hasUnpackBuffer = unpackBuffer != nullptr;
 
     if (features.reattachFboDepthStencilOnReallocation.enabled)
     {
@@ -1397,10 +1408,8 @@ angle::Result TextureGL::setImageHelper(const gl::Context *context,
                                                texStorageFormat.internalFormat, size));
 
         if (size.width > 0 && size.height > 0 && size.depth > 0 &&
-            (pixels != nullptr || stateManager->getBufferID(gl::BufferBinding::PixelUnpack) != 0))
+            (pixels != nullptr || hasUnpackBuffer))
         {
-            const bool hasUnpackBuffer =
-                stateManager->getBufferID(gl::BufferBinding::PixelUnpack) != 0;
             NativeLevelTarget nlt =
                 getNativeLevelTarget(target, level, /*invalidateCpuData=*/false);
             gl::TextureType bindType = gl::TextureTargetToType(nlt.target);
@@ -1409,35 +1418,21 @@ angle::Result TextureGL::setImageHelper(const gl::Context *context,
             {
                 ASSERT(size.depth == 1);
                 if (features.splitLevel0PboFullSubImage2D.enabled && nlt.level == 0 &&
-                    hasUnpackBuffer && (size.width > 1 || size.height > 1))
+                    hasUnpackBuffer)
                 {
-                    ContextGL *contextGL               = GetImplAs<ContextGL>(context);
-                    const gl::PixelUnpackState &unpack = context->getState().getUnpackState();
-                    const gl::Buffer *unpackBuffer =
-                        context->getState().getTargetBuffer(gl::BufferBinding::PixelUnpack);
-                    const gl::InternalFormat &glFormat = gl::GetInternalFormatInfo(format, type);
-                    GLuint rowBytes                    = 0;
-                    GLuint imageBytes                  = 0;
-                    GLuint skipBytes                   = 0;
-                    ANGLE_CHECK_GL_MATH(contextGL,
-                                        glFormat.computeRowDepthSkipBytes(
-                                            type, size.width, size.height, unpack, /*is3D=*/false,
-                                            &rowBytes, &imageBytes, &skipBytes));
-                    size_t maxBytesUploadedPerChunk = 0;
-                    if (size.height > 1)
+                    gl::Box area(0, 0, 0, size.width, size.height, size.depth);
+                    if (size.width == 1 && size.height == 1)
                     {
-                        maxBytesUploadedPerChunk = static_cast<size_t>(size.height - 1) * rowBytes;
+                        ANGLE_TRY(setSubImage2D1x1FromUnpackBufferViaCpu(
+                            context, nlt, area, format, type, texImageFormat.format,
+                            texImageFormat.type, unpack, unpackBuffer, pixels));
                     }
                     else
                     {
-                        ASSERT(size.height == 1 && size.width > 1);
-                        GLuint pixelBytes        = glFormat.computePixelBytes(type);
-                        maxBytesUploadedPerChunk = static_cast<size_t>(size.width - 1) * pixelBytes;
+                        ANGLE_TRY(setSubImageSplitLevel0PboWorkaround(
+                            context, target, level, area, format, type, unpack,
+                            GetNativeBufferID(unpackBuffer), pixels));
                     }
-                    gl::Box area(0, 0, 0, size.width, size.height, size.depth);
-                    ANGLE_TRY(setSubImageRowByRowWorkaround(context, target, level, area, format,
-                                                            type, unpack, unpackBuffer,
-                                                            maxBytesUploadedPerChunk, pixels));
                 }
                 else
                 {
@@ -1450,7 +1445,6 @@ angle::Result TextureGL::setImageHelper(const gl::Context *context,
             else
             {
                 ASSERT(nativegl::UseTexImage3D(bindType));
-                const gl::PixelUnpackState &unpack = context->getState().getUnpackState();
                 if (features.readback3DDepthStencilPbosDuringUpload.enabled && hasUnpackBuffer &&
                     functions->mapBufferRange != nullptr &&
                     shouldReadback3DPboDuringUpload(context, originalInternalFormatInfo, format,
@@ -1490,9 +1484,13 @@ angle::Result TextureGL::setImageHelper(const gl::Context *context,
     if (features.recreateTextureOnTexImage3dDepthIncrease.enabled &&
         nativegl::UseTexImage3D(getType()) && !mState.getImmutableFormat())
     {
+        RedefinedLevelStorage storage;
+        storage.size           = size;
+        storage.internalFormat = texImageFormat.internalFormat;
+        storage.format         = texImageFormat.format;
+        storage.type           = texImageFormat.type;
         ANGLE_TRY(recreateTextureOnTexImage3DDepthIncreaseWorkaround(
-            context, target, level, size, texImageFormat.internalFormat, texImageFormat.format,
-            texImageFormat.type, &levelAllocatedByWorkaround));
+            context, target, level, storage, &levelAllocatedByWorkaround));
     }
 
     if (features.resetTexImage2DBaseLevel.enabled)
@@ -1505,7 +1503,7 @@ angle::Result TextureGL::setImageHelper(const gl::Context *context,
     {
         ASSERT(size.depth == 1);
         if (features.useTexSubImageForClientDataNpotUploads.enabled && pixels != nullptr &&
-            (!gl::isPow2(size.width) || !gl::isPow2(size.height)))
+            !hasUnpackBuffer && (!gl::isPow2(size.width) || !gl::isPow2(size.height)))
         {
             ANGLE_GL_TRY_ALWAYS_CHECK(
                 context, functions->texImage2D(
@@ -1590,9 +1588,8 @@ angle::Result TextureGL::reserveTexImageToBeFilled(const gl::Context *context,
                                                    GLenum format,
                                                    GLenum type)
 {
-    StateManagerGL *stateManager = GetStateManagerGL(context);
-    ANGLE_TRY(stateManager->setPixelUnpackBuffer(context, nullptr));
-    ANGLE_TRY(setImageHelper(context, target, level, internalFormat, size, format, type, nullptr));
+    ANGLE_TRY(setImageHelper(context, target, level, internalFormat, size, format, type,
+                             gl::PixelUnpackState(), nullptr, nullptr));
     return angle::Result::Continue;
 }
 
@@ -1650,30 +1647,22 @@ angle::Result TextureGL::setSubImage(const gl::Context *context,
     const bool isFullImage    = area.x == 0 && area.y == 0 && area.width == desc.size.width &&
                                 area.height == desc.size.height;
 
-    if (features.splitLevel0PboFullSubImage2D.enabled && nlt.level == 0 && unpackBuffer &&
-        nativegl::UseTexImage2D(bindType) && isFullImage && (area.width > 1 || area.height > 1))
-    {
-        GLuint rowBytes   = 0;
-        GLuint imageBytes = 0;
-        GLuint skipBytes  = 0;
-        ANGLE_CHECK_GL_MATH(contextGL, originalInternalFormatInfo.computeRowDepthSkipBytes(
-                                           type, area.width, area.height, unpack, /*is3D=*/false,
-                                           &rowBytes, &imageBytes, &skipBytes));
+    const GLuint unpackBufferID = GetNativeBufferID(unpackBuffer);
 
-        size_t maxBytesUploadedPerChunk = 0;
-        if (area.height > 1)
+    if (features.splitLevel0PboFullSubImage2D.enabled && nlt.level == 0 && unpackBuffer &&
+        nativegl::UseTexImage2D(bindType) && isFullImage && area.width > 0 && area.height > 0)
+    {
+        if (area.width == 1 && area.height == 1)
         {
-            maxBytesUploadedPerChunk = static_cast<size_t>(area.height - 1) * rowBytes;
+            ANGLE_TRY(setSubImage2D1x1FromUnpackBufferViaCpu(
+                context, nlt, area, format, type, texSubImageFormat.format, texSubImageFormat.type,
+                unpack, unpackBuffer, pixels));
         }
         else
         {
-            ASSERT(area.height == 1 && area.width > 1);
-            GLuint pixelBytes        = originalInternalFormatInfo.computePixelBytes(type);
-            maxBytesUploadedPerChunk = static_cast<size_t>(area.width - 1) * pixelBytes;
+            ANGLE_TRY(setSubImageSplitLevel0PboWorkaround(context, target, level, area, format,
+                                                          type, unpack, unpackBufferID, pixels));
         }
-
-        ANGLE_TRY(setSubImageRowByRowWorkaround(context, target, level, area, format, type, unpack,
-                                                unpackBuffer, maxBytesUploadedPerChunk, pixels));
         contextGL->markWorkSubmitted();
         return angle::Result::Continue;
     }
@@ -1682,7 +1671,7 @@ angle::Result TextureGL::setSubImage(const gl::Context *context,
         unpack.rowLength != 0 && unpack.rowLength < area.width)
     {
         ANGLE_TRY(setSubImageRowByRowWorkaround(context, target, level, area, format, type, unpack,
-                                                unpackBuffer, 0, pixels));
+                                                unpackBufferID, 0, pixels));
         contextGL->markWorkSubmitted();
         return angle::Result::Continue;
     }
@@ -1710,8 +1699,8 @@ angle::Result TextureGL::setSubImage(const gl::Context *context,
     if (features.uploadTextureDataInChunks.enabled)
     {
         ANGLE_TRY(setSubImageRowByRowWorkaround(context, target, level, area, format, type, unpack,
-                                                unpackBuffer, kUploadTextureDataInChunksUploadSize,
-                                                pixels));
+                                                unpackBufferID,
+                                                kUploadTextureDataInChunksUploadSize, pixels));
         contextGL->markWorkSubmitted();
         return angle::Result::Continue;
     }
@@ -1744,7 +1733,7 @@ angle::Result TextureGL::setSubImageRowByRowWorkaround(const gl::Context *contex
                                                        GLenum format,
                                                        GLenum type,
                                                        const gl::PixelUnpackState &unpack,
-                                                       const gl::Buffer *unpackBuffer,
+                                                       GLuint unpackBufferID,
                                                        size_t maxBytesUploadedPerChunk,
                                                        const uint8_t *pixels)
 {
@@ -1762,7 +1751,8 @@ angle::Result TextureGL::setSubImageRowByRowWorkaround(const gl::Context *contex
     directUnpack.skipPixels           = 0;
     directUnpack.skipImages           = 0;
     ANGLE_TRY(stateManager->setPixelUnpackState(context, directUnpack));
-    ANGLE_TRY(stateManager->setPixelUnpackBuffer(context, unpackBuffer));
+    stateManager->bindBuffer(gl::BufferBinding::PixelUnpack, unpackBufferID,
+                             context->isHardenedContext());
 
     const gl::InternalFormat &glFormat = gl::GetInternalFormatInfo(format, type);
     ASSERT(glFormat.internalFormat != GL_NONE);
@@ -1788,22 +1778,22 @@ angle::Result TextureGL::setSubImageRowByRowWorkaround(const gl::Context *contex
     nativegl::TexSubImageFormat texSubImageFormat =
         nativegl::GetTexSubImageFormat(functions, features, format, type);
 
-    const uint8_t *pixelsWithSkip = ANGLE_UNSAFE_TODO(pixels + skipBytes);
+    const uintptr_t pixelsWithSkip = reinterpret_cast<uintptr_t>(pixels) + skipBytes;
     if (useTexImage3D)
     {
         for (GLint image = 0; image < area.depth; ++image)
         {
-            GLint imageByteOffset = image * imageBytes;
+            const size_t imageByteOffset = static_cast<size_t>(image) * imageBytes;
             for (GLint row = 0; row < area.height; row += rowsPerChunk)
             {
-                GLint height             = std::min(rowsPerChunk, area.height - row);
-                GLint byteOffset         = imageByteOffset + row * rowBytes;
-                const GLubyte *rowPixels = ANGLE_UNSAFE_TODO(pixelsWithSkip + byteOffset);
+                GLint height       = std::min(rowsPerChunk, area.height - row);
+                size_t byteOffset  = imageByteOffset + static_cast<size_t>(row) * rowBytes;
+                const void *offset = reinterpret_cast<const void *>(pixelsWithSkip + byteOffset);
                 ANGLE_GL_TRY(context,
                              functions->texSubImage3D(ToGLenum(nlt.target), nlt.level, area.x,
                                                       row + area.y, image + area.z, area.width,
                                                       height, 1, texSubImageFormat.format,
-                                                      texSubImageFormat.type, rowPixels));
+                                                      texSubImageFormat.type, offset));
             }
         }
     }
@@ -1818,30 +1808,173 @@ angle::Result TextureGL::setSubImageRowByRowWorkaround(const gl::Context *contex
                 std::max(static_cast<GLint>(maxBytesUploadedPerChunk / pixelBytes), 1), area.width);
             for (GLint col = 0; col < area.width; col += pixelsPerChunk)
             {
-                GLint width              = std::min(pixelsPerChunk, area.width - col);
-                GLint byteOffset         = col * pixelBytes;
-                const GLubyte *colPixels = ANGLE_UNSAFE_TODO(pixelsWithSkip + byteOffset);
+                GLint width        = std::min(pixelsPerChunk, area.width - col);
+                size_t byteOffset  = static_cast<size_t>(col) * pixelBytes;
+                const void *offset = reinterpret_cast<const void *>(pixelsWithSkip + byteOffset);
                 ANGLE_GL_TRY(context,
                              functions->texSubImage2D(ToGLenum(nlt.target), nlt.level, area.x + col,
                                                       area.y, width, 1, texSubImageFormat.format,
-                                                      texSubImageFormat.type, colPixels));
+                                                      texSubImageFormat.type, offset));
             }
         }
         else
         {
             for (GLint row = 0; row < area.height; row += rowsPerChunk)
             {
-                GLint height             = std::min(rowsPerChunk, area.height - row);
-                GLint byteOffset         = row * rowBytes;
-                const GLubyte *rowPixels = ANGLE_UNSAFE_TODO(pixelsWithSkip + byteOffset);
+                GLint height       = std::min(rowsPerChunk, area.height - row);
+                size_t byteOffset  = static_cast<size_t>(row) * rowBytes;
+                const void *offset = reinterpret_cast<const void *>(pixelsWithSkip + byteOffset);
                 ANGLE_GL_TRY(context, functions->texSubImage2D(ToGLenum(nlt.target), nlt.level,
                                                                area.x, row + area.y, area.width,
                                                                height, texSubImageFormat.format,
-                                                               texSubImageFormat.type, rowPixels));
+                                                               texSubImageFormat.type, offset));
             }
         }
     }
     return angle::Result::Continue;
+}
+
+angle::Result TextureGL::setSubImageSplitLevel0PboWorkaround(const gl::Context *context,
+                                                             gl::TextureTarget target,
+                                                             size_t level,
+                                                             const gl::Box &area,
+                                                             GLenum format,
+                                                             GLenum type,
+                                                             const gl::PixelUnpackState &unpack,
+                                                             GLuint unpackBufferID,
+                                                             const uint8_t *pixels)
+{
+    const gl::InternalFormat &glFormat = gl::GetInternalFormatInfo(format, type);
+    ASSERT(glFormat.internalFormat != GL_NONE);
+
+    size_t maxBytesUploadedPerChunk = 0;
+    if (area.height > 1)
+    {
+        ContextGL *contextGL = GetImplAs<ContextGL>(context);
+        GLuint rowBytes      = 0;
+        GLuint imageBytes    = 0;
+        GLuint skipBytes     = 0;
+        ANGLE_CHECK_GL_MATH(contextGL, glFormat.computeRowDepthSkipBytes(
+                                           type, area.width, area.height, unpack, /*is3D=*/false,
+                                           &rowBytes, &imageBytes, &skipBytes));
+        maxBytesUploadedPerChunk = static_cast<size_t>(area.height - 1) * rowBytes;
+    }
+    else
+    {
+        ASSERT(area.height == 1 && area.width > 1);
+        GLuint pixelBytes        = glFormat.computePixelBytes(type);
+        maxBytesUploadedPerChunk = static_cast<size_t>(area.width - 1) * pixelBytes;
+    }
+
+    return setSubImageRowByRowWorkaround(context, target, level, area, format, type, unpack,
+                                         unpackBufferID, maxBytesUploadedPerChunk, pixels);
+}
+
+// A 1x1 level-0 2D upload cannot be split into two non-empty sub-rectangles, so read back the
+// single pixel via glMapBufferRange and upload from client memory (http://crbug.com/569160124).
+angle::Result TextureGL::setSubImage2D1x1FromUnpackBufferViaCpu(const gl::Context *context,
+                                                                const NativeLevelTarget &nlt,
+                                                                const gl::Box &area,
+                                                                GLenum format,
+                                                                GLenum type,
+                                                                GLenum nativeFormat,
+                                                                GLenum nativeType,
+                                                                const gl::PixelUnpackState &unpack,
+                                                                const gl::Buffer *unpackBuffer,
+                                                                const uint8_t *pixels)
+{
+    ASSERT(area.width == 1 && area.height == 1);
+    ASSERT(area.z == 0 && area.depth == 1);
+    ASSERT(unpackBuffer != nullptr);
+
+    ContextGL *contextGL         = GetImplAs<ContextGL>(context);
+    const FunctionsGL *functions = GetFunctionsGL(context);
+    StateManagerGL *stateManager = GetStateManagerGL(context);
+
+    ANGLE_CHECK(contextGL,
+                functions->mapBufferRange != nullptr && functions->unmapBuffer != nullptr,
+                "glMapBufferRange/glUnmapBuffer unavailable during 1x1 PBO upload workaround.",
+                GL_INVALID_OPERATION);
+
+    const gl::InternalFormat &glFormat = gl::GetInternalFormatInfo(format, type);
+    ASSERT(glFormat.internalFormat != GL_NONE);
+
+    GLuint rowBytes   = 0;
+    GLuint imageBytes = 0;
+    GLuint skipBytes  = 0;
+    ANGLE_CHECK_GL_MATH(
+        contextGL, glFormat.computeRowDepthSkipBytes(type, 1, 1, unpack, /*is3D=*/false, &rowBytes,
+                                                     &imageBytes, &skipBytes));
+
+    const size_t copyBytes = glFormat.computePixelBytes(type);
+    ANGLE_CHECK_GL_MATH(contextGL, copyBytes > 0);
+
+    angle::CheckedNumeric<uint64_t> checkedStartOffset =
+        static_cast<uint64_t>(reinterpret_cast<uintptr_t>(pixels));
+    checkedStartOffset += skipBytes;
+    angle::CheckedNumeric<uint64_t> checkedEndOffset = checkedStartOffset + copyBytes;
+
+    GLintptr mapOffset   = 0;
+    GLintptr mapEnd      = 0;
+    GLsizeiptr mapLength = 0;
+    ANGLE_CHECK_GL_MATH(contextGL, checkedStartOffset.AssignIfValid(&mapOffset));
+    ANGLE_CHECK_GL_MATH(contextGL, checkedEndOffset.AssignIfValid(&mapEnd));
+    ANGLE_CHECK_GL_MATH(contextGL,
+                        angle::CheckedNumeric<size_t>(copyBytes).AssignIfValid(&mapLength));
+    ANGLE_CHECK_GL_MATH(contextGL, mapOffset >= 0 && mapEnd >= mapOffset && mapLength > 0);
+
+    const GLint64 bufferSize = unpackBuffer->getSize();
+    ANGLE_CHECK(
+        contextGL,
+        bufferSize >= 0 && static_cast<uint64_t>(mapEnd) <= static_cast<uint64_t>(bufferSize),
+        "Unpack buffer is too small for 1x1 PBO upload workaround.", GL_INVALID_OPERATION);
+
+    angle::MemoryBuffer *scratchBuffer = nullptr;
+    ANGLE_CHECK_GL_ALLOC(contextGL, context->getScratchBuffer(copyBytes, &scratchBuffer));
+
+    ANGLE_TRY(stateManager->setPixelUnpackBuffer(context, unpackBuffer));
+
+    if (functions->memoryBarrier != nullptr)
+    {
+        ANGLE_GL_TRY(context, functions->memoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT));
+    }
+
+    const void *mappedPtr = nullptr;
+    ANGLE_GL_TRY(context, mappedPtr = functions->mapBufferRange(GL_PIXEL_UNPACK_BUFFER, mapOffset,
+                                                                mapLength, GL_MAP_READ_BIT));
+    ANGLE_CHECK(contextGL, mappedPtr != nullptr,
+                "glMapBufferRange returned null during 1x1 PBO upload workaround.",
+                GL_OUT_OF_MEMORY);
+
+    // SAFETY: `scratchBuffer` is allocated with at least `copyBytes` bytes, and `mappedPtr`
+    // points to `mapLength == copyBytes` bytes mapped from `GL_PIXEL_UNPACK_BUFFER` by
+    // `glMapBufferRange`.
+    ANGLE_UNSAFE_BUFFERS(memcpy(scratchBuffer->data(), mappedPtr, copyBytes));
+
+    GLboolean unmapped = GL_FALSE;
+    ANGLE_GL_TRY(context, unmapped = functions->unmapBuffer(GL_PIXEL_UNPACK_BUFFER));
+    ANGLE_CHECK(contextGL, unmapped == GL_TRUE,
+                "glUnmapBuffer failed during 1x1 PBO upload workaround.", GL_OUT_OF_MEMORY);
+
+    auto uploadFromScratch = [&]() -> angle::Result {
+        gl::PixelUnpackState directUnpack;
+        directUnpack.alignment = 1;
+        ANGLE_TRY(stateManager->setPixelUnpackState(context, directUnpack));
+        ANGLE_TRY(stateManager->setPixelUnpackBuffer(context, nullptr));
+
+        gl::TextureType bindType = gl::TextureTargetToType(nlt.target);
+        stateManager->bindTexture(bindType, nlt.textureID);
+        ANGLE_GL_TRY(context, functions->texSubImage2D(
+                                  nativegl::GetTextureBindingTarget(nlt.target), nlt.level, area.x,
+                                  area.y, 1, 1, nativeFormat, nativeType, scratchBuffer->data()));
+        return angle::Result::Continue;
+    };
+
+    angle::ResultAccumulator result = uploadFromScratch();
+    result                          = stateManager->setPixelUnpackState(context, unpack);
+    result                          = stateManager->setPixelUnpackBuffer(context, unpackBuffer);
+
+    return result;
 }
 
 angle::Result TextureGL::setSubImagePaddingWorkaround(const gl::Context *context,
@@ -2250,6 +2383,19 @@ angle::Result TextureGL::setCompressedImage(const gl::Context *context,
     stateManager->bindTexture(getType(), mTextureID);
     ANGLE_TRY(stateManager->setPixelUnpackState(context, unpack));
 
+    bool levelAllocatedByWorkaround = false;
+    if (features.recreateTextureOnTexImage3dDepthIncrease.enabled &&
+        nativegl::UseTexImage3D(getType()) && !mState.getImmutableFormat())
+    {
+        RedefinedLevelStorage storage;
+        storage.size           = size;
+        storage.internalFormat = compressedTexImageFormat.internalFormat;
+        storage.imageSize      = static_cast<GLsizei>(imageSize);
+        storage.compressed     = true;
+        ANGLE_TRY(recreateTextureOnTexImage3DDepthIncreaseWorkaround(
+            context, target, level, storage, &levelAllocatedByWorkaround));
+    }
+
     if (nativegl::UseTexImage2D(getType()))
     {
         ASSERT(size.depth == 1);
@@ -2262,12 +2408,30 @@ angle::Result TextureGL::setCompressedImage(const gl::Context *context,
     else
     {
         ASSERT(nativegl::UseTexImage3D(getType()));
-
-        ANGLE_GL_TRY_ALWAYS_CHECK(
-            context, functions->compressedTexImage3D(ToGLenum(target), static_cast<GLint>(level),
-                                                     compressedTexImageFormat.internalFormat,
-                                                     size.width, size.height, size.depth, 0,
-                                                     static_cast<GLsizei>(imageSize), pixels));
+        if (levelAllocatedByWorkaround)
+        {
+            // The level was allocated before the contents of the other levels were copied, so only
+            // its data is uploaded.
+            if (!size.empty() && (pixels != nullptr ||
+                                  stateManager->getBufferID(gl::BufferBinding::PixelUnpack) != 0))
+            {
+                nativegl::CompressedTexSubImageFormat compressedTexSubImageFormat =
+                    nativegl::GetCompressedSubTexImageFormat(functions, features, internalFormat);
+                ANGLE_GL_TRY_ALWAYS_CHECK(
+                    context, functions->compressedTexSubImage3D(
+                                 ToGLenum(target), static_cast<GLint>(level), 0, 0, 0, size.width,
+                                 size.height, size.depth, compressedTexSubImageFormat.format,
+                                 static_cast<GLsizei>(imageSize), pixels));
+            }
+        }
+        else
+        {
+            ANGLE_GL_TRY_ALWAYS_CHECK(
+                context, functions->compressedTexImage3D(
+                             ToGLenum(target), static_cast<GLint>(level),
+                             compressedTexImageFormat.internalFormat, size.width, size.height,
+                             size.depth, 0, static_cast<GLsizei>(imageSize), pixels));
+        }
     }
 
     LevelInfoGL levelInfo =
@@ -3365,34 +3529,55 @@ angle::Result TextureGL::setStorageMultisample(const gl::Context *context,
 
     stateManager->bindTexture(getType(), mTextureID);
 
-    if (nativegl::UseTexImage2D(getType()))
+    if (getType() == gl::TextureType::_2DMultisample)
     {
         ASSERT(size.depth == 1);
-        if (functions->texStorage2DMultisample)
+        if (functions->texStorage2DMultisample != nullptr &&
+            !features.useTexImageMultisampleForTesting.enabled)
         {
             ANGLE_GL_TRY_ALWAYS_CHECK(
-                context, functions->texStorage2DMultisample(
-                             ToGLenum(type), samples, texStorageFormat.internalFormat, size.width,
-                             size.height, gl::ConvertToGLBoolean(fixedSampleLocations)));
+                context,
+                functions->texStorage2DMultisample(
+                    GL_TEXTURE_2D_MULTISAMPLE, samples, texStorageFormat.internalFormat, size.width,
+                    size.height, gl::ConvertToGLBoolean(fixedSampleLocations)));
         }
         else
         {
-            // texImage2DMultisample is similar to texStorage2DMultisample of es 3.1 core feature,
-            // On macos and some old drivers which doesn't support OpenGL ES 3.1, the function can
-            // be supported by ARB_texture_multisample or OpenGL 3.2 core feature.
+            // Neither OpenGL 4.3 nor GL_ARB_texture_storage_multisample.
+            ASSERT(functions->standard == STANDARD_GL_DESKTOP);
             ANGLE_GL_TRY_ALWAYS_CHECK(
-                context, functions->texImage2DMultisample(
-                             ToGLenum(type), samples, texStorageFormat.internalFormat, size.width,
-                             size.height, gl::ConvertToGLBoolean(fixedSampleLocations)));
+                context,
+                functions->texImage2DMultisample(
+                    GL_TEXTURE_2D_MULTISAMPLE, samples, texStorageFormat.internalFormat, size.width,
+                    size.height, gl::ConvertToGLBoolean(fixedSampleLocations)));
+        }
+    }
+    else if (getType() == gl::TextureType::_2DMultisampleArray)
+    {
+        if (functions->texStorage3DMultisample != nullptr &&
+            !features.useTexImageMultisampleForTesting.enabled)
+        {
+            ANGLE_GL_TRY_ALWAYS_CHECK(
+                context, functions->texStorage3DMultisample(
+                             GL_TEXTURE_2D_MULTISAMPLE_ARRAY, samples,
+                             texStorageFormat.internalFormat, size.width, size.height, size.depth,
+                             gl::ConvertToGLBoolean(fixedSampleLocations)));
+        }
+        else
+        {
+            // Neither OpenGL 4.3 nor GL_ARB_texture_storage_multisample.
+            ASSERT(functions->standard == STANDARD_GL_DESKTOP);
+            ANGLE_GL_TRY_ALWAYS_CHECK(
+                context, functions->texImage3DMultisample(
+                             GL_TEXTURE_2D_MULTISAMPLE_ARRAY, samples,
+                             texStorageFormat.internalFormat, size.width, size.height, size.depth,
+                             gl::ConvertToGLBoolean(fixedSampleLocations)));
         }
     }
     else
     {
-        ASSERT(nativegl::UseTexImage3D(getType()));
-        ANGLE_GL_TRY_ALWAYS_CHECK(
-            context, functions->texStorage3DMultisample(
-                         ToGLenum(type), samples, texStorageFormat.internalFormat, size.width,
-                         size.height, size.depth, gl::ConvertToGLBoolean(fixedSampleLocations)));
+        UNREACHABLE();
+        return angle::Result::Stop;
     }
 
     setLevelInfo(
@@ -4975,7 +5160,12 @@ angle::Result TextureGL::initializeContentsImpl(const gl::Context *context,
         if (internalFormatInfo.depthBits > 0)
         {
             DisplayGL *displayGL = GetImplAs<DisplayGL>(context->getDisplay());
-            if ((nativegl::UseTexImage2D(bindType) && features.uploadTextureDataInChunks.enabled) ||
+            if ((nativegl::UseTexImage2D(bindType) &&
+                 (features.uploadTextureDataInChunks.enabled ||
+                  (nlt.level == 0 && features.splitLevel0PboFullSubImage2D.enabled &&
+                   desc.size.width == 1 && desc.size.height == 1))) ||
+                (nativegl::UseTexImage3D(bindType) &&
+                 features.readback3DDepthStencilPbosDuringUpload.enabled) ||
                 displayGL->getMaxSupportedESVersion() < gl::Version(3, 0))
             {
                 // Fall back to client memory buffer if PBO cannot be used.
@@ -5013,8 +5203,17 @@ angle::Result TextureGL::initializeContentsImpl(const gl::Context *context,
                 gl::Box area(0, 0, 0, desc.size.width, desc.size.height, 1);
                 ANGLE_TRY(setSubImageRowByRowWorkaround(
                     context, imageIndex.getTarget(), imageIndex.getLevelIndex(), area,
-                    nativeSubImageFormat.format, nativeSubImageFormat.type, unpackState, nullptr,
+                    nativeSubImageFormat.format, nativeSubImageFormat.type, unpackState, 0,
                     kUploadTextureDataInChunksUploadSize, uploadSpan.data()));
+            }
+            else if (features.splitLevel0PboFullSubImage2D.enabled && nlt.level == 0 && usePBO &&
+                     (desc.size.width > 1 || desc.size.height > 1))
+            {
+                gl::Box area(0, 0, 0, desc.size.width, desc.size.height, 1);
+                ANGLE_TRY(setSubImageSplitLevel0PboWorkaround(
+                    context, imageIndex.getTarget(), imageIndex.getLevelIndex(), area,
+                    nativeSubImageFormat.format, nativeSubImageFormat.type, unpackState, pboId,
+                    uploadSpan.data()));
             }
             else
             {
@@ -5098,10 +5297,7 @@ angle::Result TextureGL::recreateTextureOnTexImage3DDepthIncreaseWorkaround(
     const gl::Context *context,
     gl::TextureTarget target,
     size_t level,
-    const gl::Extents &size,
-    GLenum internalFormat,
-    GLenum format,
-    GLenum type,
+    const RedefinedLevelStorage &storage,
     bool *outLevelAllocated)
 {
     *outLevelAllocated = false;
@@ -5112,16 +5308,11 @@ angle::Result TextureGL::recreateTextureOnTexImage3DDepthIncreaseWorkaround(
     // exists in the driver, so a redefinition with a larger depth must still go through the
     // recreate path. Extents::empty() returns true if any dimension is zero and would wrongly
     // treat such a level as undefined.
-    if (!currentDesc.format.valid() || size.depth <= currentDesc.size.depth)
+    if (!currentDesc.format.valid() || storage.size.depth <= currentDesc.size.depth)
     {
         return angle::Result::Continue;
     }
 
-    RedefinedLevelStorage storage;
-    storage.size           = size;
-    storage.internalFormat = internalFormat;
-    storage.format         = format;
-    storage.type           = type;
     return recreateTextureWithRedefinedLevels(context, target, level, angle::span_from_ref(storage),
                                               outLevelAllocated);
 }
@@ -5211,17 +5402,6 @@ angle::Result TextureGL::recreateTextureWithRedefinedLevels(
         return l >= firstRedefinedLevel && l < endRedefinedLevel;
     };
 
-    // Compressed levels cannot be allocated with glTexImage3D() in the new texture, so do not apply
-    // the workaround to textures with other compressed levels.  http://crbug.com/577360527
-    for (size_t l = 0; l < mState.getImageDescs().size(); ++l)
-    {
-        const gl::ImageDesc &desc = mState.getImageDesc(target, l);
-        if (!isRedefinedLevel(l) && !desc.size.empty() && desc.format.info->compressed)
-        {
-            return angle::Result::Continue;
-        }
-    }
-
     // The contents of the other levels are preserved in the new texture with glCopyImageSubData.
     // If it is unavailable and any other level has contents, fail instead of letting the driver
     // redefine the level in place, which is what triggers the driver bug.  On hardened contexts
@@ -5264,8 +5444,8 @@ angle::Result TextureGL::recreateTextureWithRedefinedLevels(
                                                               context->isHardenedContext());
 
         // Pre-allocate all non-empty levels in ascending mip order so filling the redefined levels
-        // afterwards, via glTexSubImage3D or glGenerateMipmap, never triggers an in-place
-        // reallocation.
+        // afterwards, via glTexSubImage3D, glCompressedTexSubImage3D, or glGenerateMipmap, never
+        // triggers an in-place reallocation.
         for (size_t l = 0; l < mState.getImageDescs().size(); ++l)
         {
             if (isRedefinedLevel(l))
@@ -5273,11 +5453,24 @@ angle::Result TextureGL::recreateTextureWithRedefinedLevels(
                 const RedefinedLevelStorage &storage = redefinedLevels[l - firstRedefinedLevel];
                 if (!storage.size.empty())
                 {
-                    ANGLE_GL_TRY_ALWAYS_CHECK(
-                        context, functions->texImage3D(ToGLenum(target), static_cast<GLint>(l),
-                                                       storage.internalFormat, storage.size.width,
-                                                       storage.size.height, storage.size.depth, 0,
-                                                       storage.format, storage.type, nullptr));
+                    if (storage.compressed)
+                    {
+                        ANGLE_GL_TRY_ALWAYS_CHECK(
+                            context,
+                            functions->compressedTexImage3D(
+                                ToGLenum(target), static_cast<GLint>(l), storage.internalFormat,
+                                storage.size.width, storage.size.height, storage.size.depth, 0,
+                                storage.imageSize, nullptr));
+                    }
+                    else
+                    {
+                        ANGLE_GL_TRY_ALWAYS_CHECK(
+                            context,
+                            functions->texImage3D(ToGLenum(target), static_cast<GLint>(l),
+                                                  storage.internalFormat, storage.size.width,
+                                                  storage.size.height, storage.size.depth, 0,
+                                                  storage.format, storage.type, nullptr));
+                    }
                 }
                 continue;
             }
@@ -5292,15 +5485,34 @@ angle::Result TextureGL::recreateTextureWithRedefinedLevels(
                 continue;
             }
 
-            nativegl::TexImageFormat levelTexImageFormat = nativegl::GetTexImageFormat(
-                functions, features, desc.format.info->sizedInternalFormat,
-                desc.format.info->format, desc.format.info->type);
-            ANGLE_GL_TRY_ALWAYS_CHECK(
-                context, functions->texImage3D(ToGLenum(target), static_cast<GLint>(l),
-                                               levelTexImageFormat.internalFormat, desc.size.width,
-                                               desc.size.height, desc.size.depth, 0,
-                                               levelTexImageFormat.format, levelTexImageFormat.type,
-                                               nullptr));
+            if (desc.format.info->compressed)
+            {
+                nativegl::CompressedTexImageFormat levelCompressedFormat =
+                    nativegl::GetCompressedTexImageFormat(functions, features,
+                                                          desc.format.info->sizedInternalFormat);
+                GLuint imageSize = 0;
+                ANGLE_CHECK_GL_MATH(
+                    GetImplAs<ContextGL>(context),
+                    desc.format.info->computeCompressedImageSize(desc.size, &imageSize));
+                ANGLE_GL_TRY_ALWAYS_CHECK(
+                    context,
+                    functions->compressedTexImage3D(
+                        ToGLenum(target), static_cast<GLint>(l),
+                        levelCompressedFormat.internalFormat, desc.size.width, desc.size.height,
+                        desc.size.depth, 0, static_cast<GLsizei>(imageSize), nullptr));
+            }
+            else
+            {
+                nativegl::TexImageFormat levelTexImageFormat = nativegl::GetTexImageFormat(
+                    functions, features, desc.format.info->sizedInternalFormat,
+                    desc.format.info->format, desc.format.info->type);
+                ANGLE_GL_TRY_ALWAYS_CHECK(
+                    context, functions->texImage3D(ToGLenum(target), static_cast<GLint>(l),
+                                                   levelTexImageFormat.internalFormat,
+                                                   desc.size.width, desc.size.height,
+                                                   desc.size.depth, 0, levelTexImageFormat.format,
+                                                   levelTexImageFormat.type, nullptr));
+            }
         }
 
         // Copy preserved levels in descending mip order so setting BASE_LEVEL before MAX_LEVEL on

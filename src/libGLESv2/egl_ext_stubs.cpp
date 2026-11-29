@@ -6,8 +6,12 @@
 // egl_ext_stubs.cpp: Stubs for EXT extension entry points.
 //
 
+#include "common/unsafe_buffers.h"
 #include "libGLESv2/egl_ext_stubs_autogen.h"
 
+#include <optional>
+
+#include "common/span.h"
 #include "libANGLE/Device.h"
 #include "libANGLE/Display.h"
 #include "libANGLE/EGLSync.h"
@@ -115,7 +119,9 @@ EGLSurface CreatePlatformWindowSurfaceEXT(Thread *thread,
     return reinterpret_cast<EGLSurface>(static_cast<uintptr_t>(surface->id().value));
 }
 
-EGLStreamKHR CreateStreamKHR(Thread *thread, Display *display, const AttributeMap &attributes)
+EGLStreamKHR CreateStreamKHR(Thread *thread,
+                             ThreadSafeDisplay *display,
+                             const AttributeMap &attributes)
 {
     Stream *stream;
     ANGLE_EGL_TRY_RETURN(thread, display->createStream(attributes, &stream), "eglCreateStreamKHR",
@@ -158,10 +164,10 @@ EGLBoolean DestroyImageKHR(Thread *thread, ThreadSafeDisplay *, egl::Image *)
     return EGL_TRUE;
 }
 
-EGLBoolean DestroyStreamKHR(Thread *thread, Display *display, Stream *streamObject)
+EGLBoolean DestroyStreamKHR(Thread *thread, ThreadSafeDisplay *, Stream *)
 {
-    display->destroyStream(streamObject);
-
+    // ScopedStreamDestroy releases the display set's stream reference at entry-point scope exit
+    // after ANGLE_CAPTURE_EGL finishes recording the destruction.
     thread->setSuccess();
     return EGL_TRUE;
 }
@@ -400,7 +406,7 @@ EGLBoolean QueryDisplayAttribEXT(Thread *thread,
 }
 
 EGLBoolean QueryStreamKHR(Thread *thread,
-                          Display *display,
+                          ThreadSafeDisplay *display,
                           Stream *streamObject,
                           EGLenum attribute,
                           EGLint *value)
@@ -425,7 +431,7 @@ EGLBoolean QueryStreamKHR(Thread *thread,
 }
 
 EGLBoolean QueryStreamu64KHR(Thread *thread,
-                             Display *display,
+                             ThreadSafeDisplay *display,
                              Stream *streamObject,
                              EGLenum attribute,
                              EGLuint64KHR *value)
@@ -483,7 +489,7 @@ EGLBoolean SignalSyncKHR(Thread *thread, ThreadSafeDisplay *display, Sync *syncO
 }
 
 EGLBoolean StreamAttribKHR(Thread *thread,
-                           Display *display,
+                           ThreadSafeDisplay *display,
                            Stream *streamObject,
                            EGLenum attribute,
                            EGLint value)
@@ -504,46 +510,45 @@ EGLBoolean StreamAttribKHR(Thread *thread,
     return EGL_TRUE;
 }
 
-EGLBoolean StreamConsumerAcquireKHR(Thread *thread, Display *display, Stream *streamObject)
+EGLBoolean StreamConsumerAcquireKHR(Thread *thread,
+                                    ThreadSafeDisplay *display,
+                                    Stream *streamObject)
 {
     ANGLE_EGL_TRY_RETURN(thread, streamObject->consumerAcquire(thread->getContext()),
-                         "eglStreamConsumerAcquireKHR", GetStreamIfValid(display, streamObject),
-                         EGL_FALSE);
+                         "eglStreamConsumerAcquireKHR", streamObject, EGL_FALSE);
     thread->setSuccess();
     return EGL_TRUE;
 }
 
 EGLBoolean StreamConsumerGLTextureExternalKHR(Thread *thread,
-                                              Display *display,
+                                              ThreadSafeDisplay *display,
                                               Stream *streamObject)
 {
     ANGLE_EGL_TRY_RETURN(
         thread, streamObject->createConsumerGLTextureExternal(AttributeMap(), thread->getContext()),
-        "eglStreamConsumerGLTextureExternalKHR", GetStreamIfValid(display, streamObject),
-        EGL_FALSE);
+        "eglStreamConsumerGLTextureExternalKHR", streamObject, EGL_FALSE);
     thread->setSuccess();
     return EGL_TRUE;
 }
 
 EGLBoolean StreamConsumerGLTextureExternalAttribsNV(Thread *thread,
-                                                    Display *display,
+                                                    ThreadSafeDisplay *display,
                                                     Stream *streamObject,
                                                     const AttributeMap &attributes)
 {
-    gl::Context *context = gl::GetValidGlobalContext();
-    ANGLE_EGL_TRY_RETURN(thread, streamObject->createConsumerGLTextureExternal(attributes, context),
-                         "eglStreamConsumerGLTextureExternalAttribsNV",
-                         GetStreamIfValid(display, streamObject), EGL_FALSE);
+    ANGLE_EGL_TRY_RETURN(
+        thread, streamObject->createConsumerGLTextureExternal(attributes, thread->getContext()),
+        "eglStreamConsumerGLTextureExternalAttribsNV", streamObject, EGL_FALSE);
     thread->setSuccess();
     return EGL_TRUE;
 }
 
-EGLBoolean StreamConsumerReleaseKHR(Thread *thread, Display *display, Stream *streamObject)
+EGLBoolean StreamConsumerReleaseKHR(Thread *thread,
+                                    ThreadSafeDisplay *display,
+                                    Stream *streamObject)
 {
-    gl::Context *context = gl::GetValidGlobalContext();
-    ANGLE_EGL_TRY_RETURN(thread, streamObject->consumerRelease(context),
-                         "eglStreamConsumerReleaseKHR", GetStreamIfValid(display, streamObject),
-                         EGL_FALSE);
+    ANGLE_EGL_TRY_RETURN(thread, streamObject->consumerRelease(thread->getContext()),
+                         "eglStreamConsumerReleaseKHR", streamObject, EGL_FALSE);
     thread->setSuccess();
     return EGL_TRUE;
 }
@@ -614,26 +619,24 @@ EGLBoolean ReleaseDeviceANGLE(Thread *thread, Device *dev)
 }
 
 EGLBoolean CreateStreamProducerD3DTextureANGLE(Thread *thread,
-                                               Display *display,
+                                               ThreadSafeDisplay *display,
                                                Stream *streamObject,
                                                const AttributeMap &attributes)
 {
     ANGLE_EGL_TRY_RETURN(thread, streamObject->createProducerD3D11Texture(attributes),
-                         "eglCreateStreamProducerD3DTextureANGLE",
-                         GetStreamIfValid(display, streamObject), EGL_FALSE);
+                         "eglCreateStreamProducerD3DTextureANGLE", streamObject, EGL_FALSE);
     thread->setSuccess();
     return EGL_TRUE;
 }
 
 EGLBoolean StreamPostD3DTextureANGLE(Thread *thread,
-                                     Display *display,
+                                     ThreadSafeDisplay *display,
                                      Stream *streamObject,
                                      void *texture,
                                      const AttributeMap &attributes)
 {
     ANGLE_EGL_TRY_RETURN(thread, streamObject->postD3D11Texture(texture, attributes),
-                         "eglStreamPostD3DTextureANGLE", GetStreamIfValid(display, streamObject),
-                         EGL_FALSE);
+                         "eglStreamPostD3DTextureANGLE", streamObject, EGL_FALSE);
     thread->setSuccess();
     return EGL_TRUE;
 }
@@ -665,40 +668,77 @@ EGLBoolean GetSyncValuesCHROMIUM(Thread *thread,
     return EGL_TRUE;
 }
 
-EGLint ProgramCacheGetAttribANGLE(Thread *thread, Display *display, EGLenum attrib)
+EGLint ProgramCacheGetAttribANGLE(Thread *thread, ThreadSafeDisplay *display, EGLenum attrib)
 {
     thread->setSuccess();
     return display->programCacheGetAttrib(attrib);
 }
 
 void ProgramCacheQueryANGLE(Thread *thread,
-                            Display *display,
+                            ThreadSafeDisplay *display,
                             EGLint index,
                             void *key,
                             EGLint *keysize,
                             void *binary,
                             EGLint *binarysize)
 {
-    ANGLE_EGL_TRY(thread, display->programCacheQuery(index, key, keysize, binary, binarysize),
+    ASSERT(keysize && binarysize);
+
+    std::optional<angle::Span<uint8_t>> keyOut;
+    if (key)
+    {
+        ASSERT(*keysize == static_cast<EGLint>(angle::kProgramCacheControlKeySize));
+        // SAFETY: EGL_ANGLE_program_cache_control requires |key| to point to at least |*keysize|
+        // bytes when non-null.
+        keyOut = ANGLE_UNSAFE_BUFFERS(
+            angle::Span<uint8_t>(static_cast<uint8_t *>(key), static_cast<size_t>(*keysize)));
+    }
+
+    std::optional<angle::Span<uint8_t>> binaryOut;
+    if (binary)
+    {
+        ASSERT(*binarysize >= 0);
+        // SAFETY: EGL_ANGLE_program_cache_control requires |binary| to point to at least
+        // |*binarysize| bytes when non-null.
+        binaryOut = ANGLE_UNSAFE_BUFFERS(
+            angle::Span<uint8_t>(static_cast<uint8_t *>(binary), static_cast<size_t>(*binarysize)));
+    }
+
+    ANGLE_EGL_TRY(thread, display->programCacheQuery(index, keyOut, keysize, binaryOut, binarysize),
                   "eglProgramCacheQueryANGLE", display);
 
     thread->setSuccess();
 }
 
 void ProgramCachePopulateANGLE(Thread *thread,
-                               Display *display,
+                               ThreadSafeDisplay *display,
                                const void *key,
                                EGLint keysize,
                                const void *binary,
                                EGLint binarysize)
 {
-    ANGLE_EGL_TRY(thread, display->programCachePopulate(key, keysize, binary, binarysize),
+    ASSERT(key && binary);
+    ASSERT(keysize == static_cast<EGLint>(angle::kProgramCacheControlKeySize));
+    ASSERT(binarysize > 0);
+
+    // SAFETY: EGL_ANGLE_program_cache_control requires |key| to point to at least |keysize| bytes
+    angle::Span<const uint8_t> keySpan = ANGLE_UNSAFE_BUFFERS(angle::Span<const uint8_t>(
+        static_cast<const uint8_t *>(key), static_cast<size_t>(keysize)));
+    // SAFETY: EGL_ANGLE_program_cache_control requires |binary| to point to at least |binarysize|
+    // bytes.
+    angle::Span<const uint8_t> binarySpan = ANGLE_UNSAFE_BUFFERS(angle::Span<const uint8_t>(
+        static_cast<const uint8_t *>(binary), static_cast<size_t>(binarysize)));
+
+    ANGLE_EGL_TRY(thread, display->programCachePopulate(keySpan, binarySpan),
                   "eglProgramCachePopulateANGLE", display);
 
     thread->setSuccess();
 }
 
-EGLint ProgramCacheResizeANGLE(Thread *thread, Display *display, EGLint limit, EGLint mode)
+EGLint ProgramCacheResizeANGLE(Thread *thread,
+                               ThreadSafeDisplay *display,
+                               EGLint limit,
+                               EGLint mode)
 {
     thread->setSuccess();
     return display->programCacheResize(limit, mode);

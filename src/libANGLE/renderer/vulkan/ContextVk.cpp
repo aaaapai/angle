@@ -1431,8 +1431,6 @@ void ContextVk::onDestroy(const gl::Context *context)
     mRenderer->recycleOutsideRenderPassCommandBufferHelper(&mOutsideRenderPassCommands);
     mRenderer->recycleRenderPassCommandBufferHelper(&mRenderPassCommands);
 
-    mInterfacePipelinesCache.destroy(device);
-
     mUtils.destroy(this);
 
     mRenderPassCache.destroy(this);
@@ -2185,7 +2183,7 @@ bool ContextVk::renderPassUsesStorageResources() const
         const gl::OffsetBindingPointer<gl::Buffer> &bufferBinding =
             mState.getIndexedShaderStorageBuffer(binding);
 
-        if (bufferBinding.get() == nullptr)
+        if (bufferBinding.get() == nullptr || !vk::GetImpl(bufferBinding.get())->isBufferValid())
         {
             continue;
         }
@@ -2206,7 +2204,7 @@ bool ContextVk::renderPassUsesStorageResources() const
         const gl::OffsetBindingPointer<gl::Buffer> &bufferBinding =
             mState.getIndexedAtomicCounterBuffer(binding);
 
-        if (bufferBinding.get() == nullptr)
+        if (bufferBinding.get() == nullptr || !vk::GetImpl(bufferBinding.get())->isBufferValid())
         {
             continue;
         }
