@@ -9670,7 +9670,7 @@ bool TParseContext::binaryOpCommonCheck(TOperator op,
     }
 
     // Check ops which require integer / ivec parameters
-    bool isBitShift = false;
+    // bool isBitShift = false;
     switch (op)
     {
         case EOpBitShiftLeft:

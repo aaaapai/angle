@@ -43,23 +43,24 @@ void CopyBGRA8ToRGBA8Fast(const uint8_t *source,
     // Only use SIMD if width is large enough and pitches are 4-byte aligned.
     if (destWidth >= 4 && (srcYAxisPitch % 4 == 0) && (destYAxisPitch % 4 == 0))
     {
-        const int srcStride = srcYAxisPitch / 4;
-        const int dstStride = destYAxisPitch / 4;
         for (int y = 0; y < destHeight; ++y)
         {
-            const uint32_t *src32 = reinterpret_cast<const uint32_t*>(source + y * srcYAxisPitch);
-            uint32_t *dst32       = reinterpret_cast<uint32_t*>(dest + y * destYAxisPitch);
+            const uint32_t *src32 = reinterpret_cast<const uint32_t *>(
+                ANGLE_UNSAFE_TODO(source + y * srcYAxisPitch));
+            uint32_t *dst32 = reinterpret_cast<uint32_t *>(
+                ANGLE_UNSAFE_TODO(dest + y * destYAxisPitch));
             int x = 0;
             for (; x + 3 < destWidth; x += 4)
             {
-                uint8x16_t in = vld1q_u8(reinterpret_cast<const uint8_t*>(&src32[x]));
+                uint8x16_t in = vld1q_u8(reinterpret_cast<const uint8_t *>(
+                    ANGLE_UNSAFE_TODO(&src32[x])));
                 uint8x16_t out = vqtbl1q_u8(in, shuffleMask);
-                vst1q_u8(reinterpret_cast<uint8_t*>(&dst32[x]), out);
+                vst1q_u8(reinterpret_cast<uint8_t *>(ANGLE_UNSAFE_TODO(&dst32[x])), out);
             }
             // Handle remaining pixels with scalar.
             for (; x < destWidth; ++x)
             {
-                dst32[x] = SwizzleBGRAToRGBA(src32[x]);
+                ANGLE_UNSAFE_TODO(dst32[x] = SwizzleBGRAToRGBA(src32[x]));
             }
         }
         return;
