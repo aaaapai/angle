@@ -100,18 +100,13 @@ void StreamIndexData(ContextMtl *contextMtl,
 }
 
 size_t GetVertexCount(BufferMtl *srcBuffer,
-                      uintptr_t attribOffset,
-                      uint32_t srcStride,
+                      const gl::VertexBinding &binding,
                       uint32_t srcFormatSize)
 {
     // Bytes usable for vertex data.
-    GLint64 bytes = static_cast<GLint64>(srcBuffer->size()) - static_cast<GLint64>(attribOffset);
+    GLint64 bytes = srcBuffer->size() - binding.getOffset();
     if (bytes < srcFormatSize)
         return 0;
-
-    // A zero stride means every vertex reads the same element (allowed by glBindVertexBuffer).
-    if (srcStride == 0)
-        return 1;
 
     // Count the last vertex.  It may occupy less than a full stride.
     size_t numVertices = 1;
@@ -119,27 +114,21 @@ size_t GetVertexCount(BufferMtl *srcBuffer,
 
     // Count how many strides fit remaining space.
     if (bytes > 0)
-        numVertices += static_cast<size_t>(bytes) / srcStride;
+        numVertices += static_cast<size_t>(bytes) / binding.getStride();
 
     return numVertices;
 }
 
 size_t GetVertexCountWithConversion(BufferMtl *srcBuffer,
                                     VertexConversionBufferMtl *conversionBuffer,
-                                    uintptr_t attribOffset,
-                                    uint32_t srcStride,
+                                    const gl::VertexBinding &binding,
                                     uint32_t srcFormatSize)
 {
     // Bytes usable for vertex data.
-    GLint64 bytes = static_cast<GLint64>(srcBuffer->size()) -
-                    static_cast<GLint64>(MIN(static_cast<uintptr_t>(conversionBuffer->offset),
-                                             attribOffset));
+    GLint64 bytes = srcBuffer->size() -
+                    MIN(static_cast<uintptr_t>(conversionBuffer->offset), binding.getOffset());
     if (bytes < srcFormatSize)
         return 0;
-
-    // A zero stride means every vertex reads the same element (allowed by glBindVertexBuffer).
-    if (srcStride == 0)
-        return 1;
 
     // Count the last vertex.  It may occupy less than a full stride.
     size_t numVertices = 1;
@@ -147,7 +136,7 @@ size_t GetVertexCountWithConversion(BufferMtl *srcBuffer,
 
     // Count how many strides fit remaining space.
     if (bytes > 0)
-        numVertices += static_cast<size_t>(bytes) / srcStride;
+        numVertices += static_cast<size_t>(bytes) / binding.getStride();
 
     return numVertices;
 }
@@ -617,25 +606,20 @@ angle::Result VertexArrayMtl::syncDirtyAttrib(const gl::Context *glContext,
             // even non-converted buffers need to be observed for potential
             // data rebinds.
             mContentsObserverBindingsMask.set(attrib.bindingIndex);
-            // The attribute's address is the binding base offset plus its own relative offset
-            // (glVertexAttribFormat).  Several attributes may share one binding, so the relative
-            // offset must always be included.
-            const uintptr_t attribOffset = binding.getOffset() + attrib.relativeOffset;
             bool needConversion =
                 format.actualFormatId != format.intendedFormatId ||
-                (attribOffset % mtl::kVertexAttribBufferStrideAlignment) != 0 ||
+                (binding.getOffset() % mtl::kVertexAttribBufferStrideAlignment) != 0 ||
                 (binding.getStride() < format.actualAngleFormat().pixelBytes) ||
                 (binding.getStride() % mtl::kVertexAttribBufferStrideAlignment) != 0;
 
             if (needConversion)
             {
-                ANGLE_TRY(convertVertexBuffer(glContext, bufferMtl, binding, attribOffset,
-                                              attribIndex, format));
+                ANGLE_TRY(convertVertexBuffer(glContext, bufferMtl, binding, attribIndex, format));
             }
             else
             {
                 mCurrentArrayBuffers[attribIndex]       = bufferMtl;
-                mCurrentArrayBufferOffsets[attribIndex] = attribOffset;
+                mCurrentArrayBufferOffsets[attribIndex] = binding.getOffset();
                 mCurrentArrayBufferStrides[attribIndex] = binding.getStride();
 
                 mCurrentArrayBufferFormats[attribIndex] = &format;
@@ -1096,14 +1080,12 @@ angle::Result VertexArrayMtl::streamIndexBufferFromClient(const gl::Context *con
 angle::Result VertexArrayMtl::convertVertexBuffer(const gl::Context *glContext,
                                                   BufferMtl *srcBuffer,
                                                   const gl::VertexBinding &binding,
-                                                  uintptr_t attribOffset,
                                                   size_t attribIndex,
                                                   const mtl::VertexFormat &srcVertexFormat)
 {
     unsigned srcFormatSize = srcVertexFormat.intendedAngleFormat().pixelBytes;
 
-    size_t numVertices =
-        GetVertexCount(srcBuffer, attribOffset, binding.getStride(), srcFormatSize);
+    size_t numVertices = GetVertexCount(srcBuffer, binding, srcFormatSize);
     if (numVertices == 0)
     {
         // Out of bound buffer access, can return any values.
@@ -1123,41 +1105,26 @@ angle::Result VertexArrayMtl::convertVertexBuffer(const gl::Context *glContext,
         GetVertexConversionFormat(contextMtl, srcVertexFormat.intendedFormatId, &stride);
 
     ConversionBufferMtl *conversion = srcBuffer->getVertexConversionBuffer(
-        contextMtl, srcVertexFormat.intendedFormatId, binding.getStride(), attribOffset);
-
-    // A zero source stride means every vertex reads the same element, so the converted stream must
-    // also be bound with a zero stride.
-    const bool constantVertex = binding.getStride() == 0;
-
-    // A conversion buffer may be shared by attributes whose byte offsets are congruent modulo the
-    // stride, in which case it starts before `attribOffset`.  Both the cached and the freshly
-    // converted stream are indexed from the conversion buffer's first element, so the same vertex
-    // offset applies to both paths.
-    VertexConversionBufferMtl *vertexConversionMtl =
-        static_cast<VertexConversionBufferMtl *>(conversion);
-    size_t convertedIndex = 0;
-    if (!constantVertex)
-    {
-        const size_t conversionStart = vertexConversionMtl->offset;
-        ASSERT(attribOffset >= conversionStart);
-        ASSERT((attribOffset - conversionStart) % binding.getStride() == 0);
-        convertedIndex = (attribOffset - conversionStart) / binding.getStride();
-    }
+        contextMtl, srcVertexFormat.intendedFormatId, binding.getStride(), binding.getOffset());
 
     // Has the content of the buffer has changed since last conversion?
     if (!conversion->dirty)
     {
+        VertexConversionBufferMtl *vertexConversionMtl =
+            static_cast<VertexConversionBufferMtl *>(conversion);
+        ASSERT((binding.getOffset() - vertexConversionMtl->offset) % binding.getStride() == 0);
         mConvertedArrayBufferHolders[attribIndex].set(conversion->buffer.buffer());
         mCurrentArrayBufferOffsets[attribIndex] =
-            conversion->buffer.offset() + stride * convertedIndex;
+            conversion->buffer.offset() +
+            stride * ((binding.getOffset() - vertexConversionMtl->offset) / binding.getStride());
 
         mCurrentArrayBuffers[attribIndex]       = &mConvertedArrayBufferHolders[attribIndex];
         mCurrentArrayBufferFormats[attribIndex] = &convertedFormat;
-        mCurrentArrayBufferStrides[attribIndex] = constantVertex ? 0 : stride;
+        mCurrentArrayBufferStrides[attribIndex] = stride;
         return angle::Result::Continue;
     }
-    numVertices = GetVertexCountWithConversion(srcBuffer, vertexConversionMtl, attribOffset,
-                                               binding.getStride(), srcFormatSize);
+    numVertices = GetVertexCountWithConversion(
+        srcBuffer, static_cast<VertexConversionBufferMtl *>(conversion), binding, srcFormatSize);
 
     const angle::Format &convertedAngleFormat = convertedFormat.actualAngleFormat();
     bool canConvertToFloatOnGPU =
@@ -1170,21 +1137,25 @@ angle::Result VertexArrayMtl::convertVertexBuffer(const gl::Context *glContext,
 
     if (canConvertToFloatOnGPU || canExpandComponentsOnGPU)
     {
-        ANGLE_TRY(convertVertexBufferGPU(glContext, srcBuffer, binding, attribOffset, attribIndex,
+        ANGLE_TRY(convertVertexBufferGPU(glContext, srcBuffer, binding, attribIndex,
                                          convertedFormat, stride, numVertices,
                                          canExpandComponentsOnGPU, conversion));
     }
     else
     {
-        ANGLE_TRY(convertVertexBufferCPU(contextMtl, srcBuffer, binding, attribOffset, attribIndex,
+        ANGLE_TRY(convertVertexBufferCPU(contextMtl, srcBuffer, binding, attribIndex,
                                          convertedFormat, stride, numVertices, conversion));
     }
 
     mConvertedArrayBufferHolders[attribIndex].set(conversion->buffer.buffer());
-    mCurrentArrayBufferOffsets[attribIndex] = conversion->buffer.offset() + stride * convertedIndex;
+    mCurrentArrayBufferOffsets[attribIndex] =
+        conversion->buffer.offset() +
+        stride *
+            ((binding.getOffset() - static_cast<VertexConversionBufferMtl *>(conversion)->offset) /
+             binding.getStride());
     mCurrentArrayBuffers[attribIndex]       = &mConvertedArrayBufferHolders[attribIndex];
     mCurrentArrayBufferFormats[attribIndex] = &convertedFormat;
-    mCurrentArrayBufferStrides[attribIndex] = constantVertex ? 0 : stride;
+    mCurrentArrayBufferStrides[attribIndex] = stride;
 
     ASSERT(conversion->dirty);
     conversion->dirty = false;
@@ -1194,7 +1165,7 @@ angle::Result VertexArrayMtl::convertVertexBuffer(const gl::Context *glContext,
     {
         mConvertedArrayBufferHolders[attribIndex].getCurrentBuffer()->get().label =
             [NSString stringWithFormat:@"Converted from %p offset=%zu stride=%u", srcBuffer,
-                                       static_cast<size_t>(attribOffset), binding.getStride()];
+                                       binding.getOffset(), binding.getStride()];
     }
 #endif
 
@@ -1204,7 +1175,6 @@ angle::Result VertexArrayMtl::convertVertexBuffer(const gl::Context *glContext,
 angle::Result VertexArrayMtl::convertVertexBufferCPU(ContextMtl *contextMtl,
                                                      BufferMtl *srcBuffer,
                                                      const gl::VertexBinding &binding,
-                                                     uintptr_t attribOffset,
                                                      size_t attribIndex,
                                                      const mtl::VertexFormat &convertedFormat,
                                                      GLuint targetStride,
@@ -1213,7 +1183,7 @@ angle::Result VertexArrayMtl::convertVertexBufferCPU(ContextMtl *contextMtl,
 {
     VertexConversionBufferMtl *vertexConverison =
         static_cast<VertexConversionBufferMtl *>(conversion);
-    size_t srcOffset = MIN(attribOffset, static_cast<uintptr_t>(vertexConverison->offset));
+    size_t srcOffset = MIN(binding.getOffset(), static_cast<uintptr_t>(vertexConverison->offset));
     angle::Span<const uint8_t> srcBytes = srcBuffer->getBufferDataReadOnly(contextMtl, srcOffset);
     ANGLE_CHECK_GL_ALLOC(contextMtl, !srcBytes.empty());
     mtl::BufferSlice convertedBuffer;
@@ -1227,7 +1197,6 @@ angle::Result VertexArrayMtl::convertVertexBufferCPU(ContextMtl *contextMtl,
 angle::Result VertexArrayMtl::convertVertexBufferGPU(const gl::Context *glContext,
                                                      BufferMtl *srcBuffer,
                                                      const gl::VertexBinding &binding,
-                                                     uintptr_t attribOffset,
                                                      size_t attribIndex,
                                                      const mtl::VertexFormat &convertedFormat,
                                                      GLuint targetStride,
@@ -1240,7 +1209,7 @@ angle::Result VertexArrayMtl::convertVertexBufferGPU(const gl::Context *glContex
     mtl::BufferSlice newBuffer;
     ANGLE_TRY(conversion->bufferPool.allocate(contextMtl, numVertices * targetStride, &newBuffer));
 
-    ANGLE_CHECK_GL_MATH(contextMtl, attribOffset <= std::numeric_limits<uint32_t>::max());
+    ANGLE_CHECK_GL_MATH(contextMtl, binding.getOffset() <= std::numeric_limits<uint32_t>::max());
     ANGLE_CHECK_GL_MATH(contextMtl, newBuffer.offset() <= std::numeric_limits<uint32_t>::max());
     ANGLE_CHECK_GL_MATH(contextMtl, numVertices <= std::numeric_limits<uint32_t>::max());
 
@@ -1249,7 +1218,7 @@ angle::Result VertexArrayMtl::convertVertexBufferGPU(const gl::Context *glContex
         static_cast<VertexConversionBufferMtl *>(conversion);
     params.srcBuffer            = srcBuffer->getCurrentBuffer();
     params.srcBufferStartOffset = static_cast<uint32_t>(
-        MIN(static_cast<uintptr_t>(vertexConversion->offset), attribOffset));
+        MIN(static_cast<uintptr_t>(vertexConversion->offset), binding.getOffset()));
     params.srcStride           = binding.getStride();
     params.srcDefaultAlphaData = convertedFormat.defaultAlpha;
 

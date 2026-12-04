@@ -1345,8 +1345,7 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
     }
 
     if (!ReduceInterfaceBlocks(*this, *root,
-                               [&idGen]() { return idGen.createNewName().rawName(); },
-                               ShaderStorageBlockPolicy::Reject))
+                               [&idGen]() { return idGen.createNewName().rawName(); }))
     {
         return false;
     }

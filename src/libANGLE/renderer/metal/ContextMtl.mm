@@ -1428,8 +1428,7 @@ angle::Result ContextMtl::syncState(const gl::Context *context,
                 // Nothing to do.
                 break;
             case gl::state::DIRTY_BIT_SHADER_STORAGE_BUFFER_BINDING:
-                // Shader storage blocks are rejected by the translator and the caps report zero
-                // bindings, so there is nothing to bind here.
+                // NOTE(hqle): ES 3.0 feature.
                 break;
             case gl::state::DIRTY_BIT_UNIFORM_BUFFER_BINDINGS:
                 mDirtyBits.set(DIRTY_BIT_UNIFORM_BUFFERS_BINDING);
@@ -1437,7 +1436,7 @@ angle::Result ContextMtl::syncState(const gl::Context *context,
             case gl::state::DIRTY_BIT_ATOMIC_COUNTER_BUFFER_BINDING:
                 break;
             case gl::state::DIRTY_BIT_IMAGE_BINDINGS:
-                // Image bindings are resolved together with the sampled textures.
+                // NOTE(hqle): properly handle GLSL images.
                 invalidateCurrentTextures();
                 break;
             case gl::state::DIRTY_BIT_MULTISAMPLING:
@@ -1686,7 +1685,7 @@ angle::Result ContextMtl::dispatchCompute(const gl::Context *context,
 {
     ASSERT(mExecutable);
     mtl::ComputeCommandEncoder *enc = getComputeCommandEncoder();
-    ANGLE_TRY(mExecutable->setupDispatch(context, enc, numGroupsX, numGroupsY, numGroupsZ));
+    ANGLE_TRY(mExecutable->setupDispatch(this, enc, numGroupsX, numGroupsY, numGroupsZ));
     return checkCommandBufferError();
 }
 
@@ -1706,7 +1705,7 @@ angle::Result ContextMtl::dispatchComputeIndirect(const gl::Context *context, GL
     size_t offset = static_cast<size_t>(indirect);
 
     mtl::ComputeCommandEncoder *enc = getComputeCommandEncoder();
-    ANGLE_TRY(mExecutable->setupDispatchIndirect(context, enc, bufferRef, offset));
+    ANGLE_TRY(mExecutable->setupDispatchIndirect(this, enc, bufferRef, offset));
 
     return checkCommandBufferError();
 }
