@@ -59,8 +59,8 @@ angle_enable_explicit_context = true
 
 # 后端默认值（全平台共用，platform-* 段可覆盖）：
 #   Vulkan / GL / GLSL / ESSL 开启；Metal / MSL / D3D11 / Null / WebGPU /
-#   OpenCL / SwiftShader 关闭。iOS 在 platform-ios 段进一步关掉 GL，
-#   只保留 Vulkan(MoltenVK)。
+#   OpenCL / SwiftShader 关闭。iOS 在 platform-ios 段关掉 GL，并额外开启
+#   Metal/MSL，与 Vulkan(MoltenVK) 共存。
 angle_enable_vulkan = true
 angle_enable_vulkan_validation_layers = false
 angle_enable_vulkan_shared_ring_buffer_cmd_alloc = true
@@ -306,27 +306,33 @@ ios_deployment_target = "12.0"
 # 本段只对 iOS 生效（真机 + 模拟器，release/debug/fastdebug 都一样）。
 # Android/Linux 不受影响：它们走各自的 platform-android / platform-linux + base。
 #
-# iOS 只构建 MoltenVK 后端（ANGLE 的 Vulkan 后端，运行时经 MoltenVK 落到 Metal）。
-# 其余后端全部关闭：Metal / MSL / 原生 GL / GL desktop / D3D11 / Null / WebGPU /
-# OpenCL / SwiftShader。
-# GLSL/ESSL 翻译器不能关：Vulkan 后端用它们作为输入生成 SPIR-V。
+# iOS 同时构建 Metal 和 Vulkan/MoltenVK 两个后端，运行时二选一使用。
+# 其余后端全部关闭：原生 GL / GL desktop / D3D11 / Null / WebGPU / OpenCL /
+# SwiftShader。
+# GLSL/ESSL 翻译器不能关：Metal 后端用它们生成 MSL，Vulkan 后端用它们生成
+# SPIR-V。
 #
 # 运行时（App 侧）：
-#   - iOS 上是 ANGLE_SHARED_LIBVULKAN 构建，由 volk 在进程内按名字 dlopen
+#   - 未显式指定平台类型时，默认类型按 Display.cpp 的编译期分支选择：iOS 上
+#     Metal 优先于 Vulkan，即默认走 Metal；
+#   - 要用 Vulkan，可在创建 EGLDisplay 时传
+#     EGL_PLATFORM_ANGLE_TYPE_ANGLE = EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE，
+#     或设置环境变量 ANGLE_DEFAULT_PLATFORM=vulkan；
+#   - Vulkan 是 ANGLE_SHARED_LIBVULKAN 构建，由 volk 在进程内按名字 dlopen
 #     libvulkan.dylib / libvulkan.1.dylib，都找不到时回退 libMoltenVK.dylib；
-#   - 所以 App 至少要把 MoltenVK（libMoltenVK.dylib，或能被上述名字解析到的
-#     MoltenVK.framework）放进 Frameworks 并签名；
+#     所以走 Vulkan 时 App 至少要把 MoltenVK（libMoltenVK.dylib，或能被上述
+#     名字解析到的 MoltenVK.framework）放进 Frameworks 并签名；
 #   - 需要 Vulkan 验证层时还必须提供真正的 loader（层是 loader 的功能，
 #     见 platform-ios-fastdebug 段）；
-#   - 默认显示类型就是 Vulkan，Metal 已不参与编译：缺 MoltenVK 时 EGL 显示
-#     创建会直接失败，不会回退 Metal。
+#   - Metal 后端不依赖 MoltenVK；Vulkan 后端缺 MoltenVK 时只有 Vulkan 显示
+#     创建会失败，不影响 Metal。
 angle_enable_vulkan = true
 angle_enable_vulkan_validation_layers = false
 angle_enable_vulkan_api_dump_layer = false
 angle_enable_vulkan_shared_ring_buffer_cmd_alloc = true
 
-angle_enable_metal = false
-angle_enable_msl = false
+angle_enable_metal = true
+angle_enable_msl = true
 
 angle_enable_gl = false
 angle_enable_gl_desktop_backend = false
