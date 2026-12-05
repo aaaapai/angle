@@ -1665,11 +1665,14 @@ Error Display::initialize()
 
     mCaps = mImplementation->getCaps();
 
-    mConfigSet = mImplementation->generateConfigs();
     if (mConfigSet.size() == 0) [[unlikely]]
     {
-        mImplementation->terminate();
-        return egl::Error(EGL_NOT_INITIALIZED, "No configs were generated.");
+        mConfigSet = mImplementation->generateConfigs();
+        if (mConfigSet.size() == 0) [[unlikely]]
+        {
+           mImplementation->terminate();
+           return egl::Error(EGL_NOT_INITIALIZED, "No configs were generated.");
+        }
     }
 
     // OpenGL ES1 is implemented in the frontend, explicitly add ES1 support to all configs
@@ -1741,6 +1744,23 @@ Error Display::initialize()
     setInitialized();
 
     return NoError();
+}
+
+Error Display::tryReinitializeIfTerminated()
+{
+    std::lock_guard<angle::SimpleMutex> lock(mDisplayMutex);
+
+    if (isInitialized())
+    {
+        return NoError();
+    }
+
+    if (isTerminating() || !mTerminatedByApi.load(std::memory_order_acquire))
+    {
+        return egl::Error(EGL_NOT_INITIALIZED, "Display is not initialized.");
+    }
+
+    return initialize();
 }
 
 Error Display::destroyInvalidEglObjects()
@@ -1846,7 +1866,7 @@ Error Display::terminate(Thread *thread, TerminateReason terminateReason)
 
     mSyncSet.clearPools();
 
-    mConfigSet.clear();
+    // mConfigSet.clear();
 
     if (mDevice != nullptr && mDevice->getOwningDisplay() != nullptr)
     {
