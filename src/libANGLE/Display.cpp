@@ -1688,13 +1688,15 @@ Error Display::initialize()
 
     ConfigSet &configSet = mConfigSet.getMutable(initKey);
     configSet            = mImplementation->generateConfigs();
-    if (configSet.size() == 0) [[unlikely]]
+    if (mConfigSet.get().empty())
     {
-        mConfigSet = mImplementation->generateConfigs();
-        if (mConfigSet.size() == 0) [[unlikely]]
+        ConfigSet &configSet = mConfigSet.getMutable(initKey);
+        configSet            = mImplementation->generateConfigs();
+        
+        if (configSet.empty()) [[unlikely]]
         {
-           mImplementation->terminate();
-           return egl::Error(EGL_NOT_INITIALIZED, "No configs were generated.");
+            mImplementation->terminate();
+            return egl::Error(EGL_NOT_INITIALIZED, "No configs were generated.");
         }
     }
 
@@ -1737,7 +1739,7 @@ Error Display::initialize()
         // an external device
         ASSERT(mDevice.get() != nullptr);
     }
-    else if (GetClientExtensions().deviceQueryEXT) [[likely]]
+    else if (mDevice.get() == nullptr && GetClientExtensions().deviceQueryEXT) [[likely]]
     {
         std::unique_ptr<rx::DeviceImpl> impl(mImplementation->createDevice());
         ASSERT(impl);
