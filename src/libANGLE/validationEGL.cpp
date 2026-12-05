@@ -1191,7 +1191,9 @@ bool ValidateDisplay(const ValidationContext *val, const ThreadSafeDisplay *disp
 
     if (!display->isInitializedAndNotTerminating())
     {
-       (void)const_cast<egl::Display *>(display)->tryReinitializeIfTerminated();
+        ThreadSafeDisplay* mutableDisplay = const_cast<ThreadSafeDisplay*>(display);
+        egl::Display* internalDisplay = static_cast<egl::Display*>(mutableDisplay);
+        (void)internalDisplay->tryReinitializeIfTerminated();
 
         if (!display->isInitializedAndNotTerminating())
         {
