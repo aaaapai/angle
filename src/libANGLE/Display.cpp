@@ -453,7 +453,7 @@ rx::DisplayImpl *CreateDisplayFromDevice(Device *eglDevice, const DisplayState &
 // On platforms with support for multiple back-ends, allow an environment variable to control
 // the default.  This is useful to run angle with benchmarks without having to modify the
 // benchmark source.  Possible values for this environment variable (ANGLE_DEFAULT_PLATFORM)
-// are: vulkan, gl, d3d11, null.
+// are: vulkan, vulkan-null, swiftshader, metal, webgpu, gl, d3d11, null.
 EGLAttrib GetDisplayTypeFromEnvironment()
 {
     std::string angleDefaultEnv = angle::GetEnvironmentVar("ANGLE_DEFAULT_PLATFORM");
@@ -501,10 +501,13 @@ EGLAttrib GetDisplayTypeFromEnvironment()
         return EGL_PLATFORM_ANGLE_TYPE_NULL_ANGLE;
     }
 #endif
-#if defined(ANGLE_ENABLE_D3D11)
-    return EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE;
-#elif defined(ANGLE_ENABLE_VULKAN) && defined(ANGLE_PLATFORM_ANDROID)
+    // Prefer Vulkan whenever it is compiled in.  This keeps the default backend
+    // consistent across Android, Linux and Apple (MoltenVK); other backends are
+    // only selected when Vulkan is not compiled in.
+#if defined(ANGLE_ENABLE_VULKAN)
     return EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE;
+#elif defined(ANGLE_ENABLE_D3D11)
+    return EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE;
 #elif defined(ANGLE_ENABLE_OPENGL)
 #    if defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_USE_GBM)
     return EGL_PLATFORM_ANGLE_TYPE_OPENGLES_ANGLE;
@@ -513,8 +516,6 @@ EGLAttrib GetDisplayTypeFromEnvironment()
 #    endif
 #elif defined(ANGLE_ENABLE_METAL)
     return EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE;
-#elif defined(ANGLE_ENABLE_VULKAN)
-    return EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE;
 #elif defined(ANGLE_ENABLE_NULL)
     return EGL_PLATFORM_ANGLE_TYPE_NULL_ANGLE;
 #else
