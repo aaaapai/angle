@@ -636,8 +636,25 @@ bool ValidateMultiDrawArraysEXT(const Context *context,
                                 const GLsizei *count,
                                 GLsizei primcount)
 {
-    UNIMPLEMENTED();
-    return false;
+    // GL_EXT_multi_draw_arrays is defined to behave as if DrawArrays was called for each
+    // (first[i], count[i]) pair with a positive count.  Validate each draw individually.
+    if (ANGLE_UNLIKELY(primcount < 0))
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeDrawcount);
+        return false;
+    }
+
+    for (GLsizei drawID = 0; drawID < primcount; ++drawID)
+    {
+        if (!ValidateDrawArraysCommon(context, entryPoint, modePacked, first[drawID], count[drawID],
+                                      1))
+        {
+            return false;
+        }
+    }
+
+    return ValidateDrawArraysTransformFeedbackBufferSize(context, entryPoint, count, nullptr,
+                                                         primcount);
 }
 
 bool ValidateMultiDrawElementsEXT(const Context *context,
@@ -648,8 +665,24 @@ bool ValidateMultiDrawElementsEXT(const Context *context,
                                   const void *const *indices,
                                   GLsizei primcount)
 {
-    UNIMPLEMENTED();
-    return false;
+    // GL_EXT_multi_draw_arrays is defined to behave as if DrawElements was called for each
+    // (count[i], indices[i]) pair with a positive count.  Validate each draw individually.
+    if (ANGLE_UNLIKELY(primcount < 0))
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeDrawcount);
+        return false;
+    }
+
+    for (GLsizei drawID = 0; drawID < primcount; ++drawID)
+    {
+        if (!ValidateDrawElements(context, entryPoint, modePacked, count[drawID], typePacked,
+                                  indices[drawID]))
+        {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 bool ValidateMultiDrawArraysIndirectEXT(const Context *context,
