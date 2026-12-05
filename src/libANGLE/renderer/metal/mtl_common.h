@@ -176,11 +176,17 @@ constexpr int kEmulatedAlphaValue = 1;
 
 constexpr size_t kOcclusionQueryResultSize = sizeof(uint64_t);
 
-// Forced ES 3.0 mode (Amethyst): report 3.0 so an ES context is created and the GL path is
-// selected.  The Metal backend implements the ES 3.0 feature set; ES 3.1/3.2-only operations
-// that an application actually calls remain unimplemented and will fail.  Keep this in sync
-// with DisplayMtl::getMaxConformantESVersion() (conformant must never exceed supported).
-constexpr gl::Version kMaxSupportedGLVersion = gl::Version(3, 0);
+// Highest GLES version the Metal backend reports.
+//
+// ES 3.1 needs compute shaders, SSBOs and image load/store; all three are implemented
+// (ContextMtl::dispatchCompute, ProgramExecutableMtl::updateShaderBuffers/bindToShaderImage), so
+// the previous cap at 3.0 was only masking them.  ES 3.2 additionally needs the caps filled in
+// below (maxImageUnits, layer provoking vertex, framebuffer layers, texture buffers), which
+// DisplayMtl::generateCaps() now does.
+//
+// Keep this in sync with DisplayMtl::getMaxConformantESVersion() (conformant must never exceed
+// supported).
+constexpr gl::Version kMaxSupportedGLVersion = gl::Version(3, 2);
 
 enum class PixelType
 {

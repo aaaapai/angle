@@ -1687,7 +1687,14 @@ Error Display::initialize()
     mCaps.set(initKey, mImplementation->getCaps());
 
     ConfigSet &configSet = mConfigSet.getMutable(initKey);
-    configSet            = mImplementation->generateConfigs();
+    // eglTerminate() deliberately keeps mConfigSet alive so that EGLConfig handles stay
+    // valid across terminate/reinitialize.  An unconditional assignment here would run
+    // ConfigSet::operator=, destroying the old Config objects and leaving the handles the
+    // application still holds dangling.  Only generate configs on a genuinely fresh initialize.
+    if (configSet.size() == 0) [[unlikely]]
+    {
+        configSet = mImplementation->generateConfigs();
+    }
         
     if (configSet.size() == 0) [[unlikely]]
     {

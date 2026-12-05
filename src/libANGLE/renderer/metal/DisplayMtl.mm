@@ -426,7 +426,10 @@ gl::Version DisplayMtl::getMaxSupportedESVersion() const
 
 gl::Version DisplayMtl::getMaxConformantESVersion() const
 {
-    return std::min(getMaxSupportedESVersion(), gl::Version(3, 0));
+    // Must never exceed what getMaxSupportedESVersion() reports, and this is the version a
+    // backward-compatible (ES2) context is silently upgraded to, so it has to be the full
+    // supported version -- capping it at 3.0 while claiming 3.2 would hand out a 3.0 context.
+    return getMaxSupportedESVersion();
 }
 
 EGLSyncImpl *ThreadSafeDisplayMtl::createSync()
@@ -857,6 +860,17 @@ void DisplayMtl::ensureCapsInitialized() const
     mNativeCaps.maxShaderStorageBlocks[gl::ShaderType::Compute]  = maxPerStageStorageBuffers;
     mNativeCaps.maxCombinedShaderStorageBlocks                   = maxPerStageStorageBuffers * 3;
 
+    // Shader images (ES 3.1 glBindImageTexture).  The backend has always implemented the binding
+    // path (ProgramExecutableMtl::updateShaderBuffers -> TextureMtl::bindToShaderImage into
+    // mtl::kMaxShaderImages slots); only the caps were left at zero, which made the translator
+    // reject every image declaration with "image binding greater than gl_MaxImageUnits".  Report
+    // the real slot count instead.  Note this is a *read* limit on GPUs without read-write texture
+    // support (MTLReadWriteTextureTierNone), which ANGLE cannot express per image unit.
+    constexpr uint32_t kMetalImageUnits = mtl::kMaxShaderImages;
+    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Vertex]   = kMetalImageUnits;
+    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Fragment] = kMetalImageUnits;
+    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Compute]  = kMetalImageUnits;
+
     // Fill in additional limits for UBOs and SSBOs.
     mNativeCaps.maxUniformBufferBindings = mNativeCaps.maxCombinedUniformBlocks;
     static_assert(mtl::kMaxUBOSize <= gl::IMPLEMENTATION_MAX_UNIFORM_BLOCK_SIZE);
@@ -886,8 +900,11 @@ void DisplayMtl::ensureCapsInitialized() const
     }
 
         mNativeCaps.maxUniformLocations = 1024;
-        mNativeCaps.maxCombinedShaderOutputResources = 
-        mNativeCaps.maxDrawBuffers + mNativeCaps.maxCombinedShaderStorageBlocks;
+        // Images count towards the per-stage resource budget too.  Note |maxCombinedImageUniforms|
+        // is not assigned yet at this point, so use the constant directly.
+        mNativeCaps.maxCombinedShaderOutputResources =
+        mNativeCaps.maxDrawBuffers + mNativeCaps.maxCombinedShaderStorageBlocks +
+        kMetalImageUnits * 3;
 
     mNativeCaps.maxComputeWorkGroupCount       = {65535, 65535, 65535};
     mNativeCaps.maxComputeWorkGroupSize        = {1024, 1024, 64};
@@ -896,7 +913,9 @@ void DisplayMtl::ensureCapsInitialized() const
     mNativeCaps.maxShaderUniformComponents[gl::ShaderType::Compute] = maxDefaultUniformComponents;
     mNativeCaps.maxShaderUniformBlocks[gl::ShaderType::Compute]     = mtl::kMaxShaderUBOs;
     mNativeCaps.maxShaderTextureImageUnits[gl::ShaderType::Compute] = mtl::kMaxShaderSamplers;
-    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Compute]     = 0;
+
+    // Metal has no atomic counters; ANGLE's Metal backend does not emulate them either, so these
+    // stay at zero.  ES 3.1 shaders that actually declare atomic_uint will fail to link.
     mNativeCaps.maxShaderAtomicCounters[gl::ShaderType::Compute]    = 0;
     mNativeCaps.maxShaderAtomicCounterBuffers[gl::ShaderType::Compute] = 0;
     mNativeCaps.maxCombinedShaderUniformComponents[gl::ShaderType::Compute] =
@@ -942,13 +961,15 @@ void DisplayMtl::ensureCapsInitialized() const
     mNativeCaps.maxProgramTextureGatherOffset = 7;
     // 通常为 Varying 向量数 * 4
     mNativeCaps.maxVaryingComponents = mNativeCaps.maxVaryingVectors * 4;
-    // Compute 和 Image 支持，如果不支持可以设为 0，但必须有默认初始化
+    // Compute 和 Image 支持
     mNativeCaps.maxAtomicCounterBufferBindings  = 0;
     mNativeCaps.maxAtomicCounterBufferSize      = 0;
     mNativeCaps.maxCombinedAtomicCounterBuffers = 0;
     mNativeCaps.maxCombinedAtomicCounters       = 0;
-    mNativeCaps.maxImageUnits                   = 0;
-    mNativeCaps.maxCombinedImageUniforms        = 0;
+    // GL_MAX_IMAGE_UNITS is a per-stage limit; GL_MAX_COMBINED_IMAGE_UNIFORMS spans all stages.
+    // Three stages can each see the full slot range (compute, vertex, fragment).
+    mNativeCaps.maxImageUnits            = kMetalImageUnits;
+    mNativeCaps.maxCombinedImageUniforms = kMetalImageUnits * 3;
     // ES 3.2 新增 Caps
     mNativeCaps.maxFramebufferLayers = 2048;
     mNativeCaps.maxTextureBufferSize =

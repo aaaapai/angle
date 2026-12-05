@@ -215,10 +215,51 @@ bool IsRADV(uint32_t vendorId, uint32_t driverId, const char *deviceName)
     return IsAMD(vendorId) && strstr(deviceName, "RADV") != nullptr;
 }
 
-bool IsMesaPanVK(uint32_t driverId)
+// Mesa's driver ids are assigned by Khronos and are stable.  They are spelled as numbers so that
+// this keeps building against older vulkan_core.h revisions that do not define every
+// VK_DRIVER_ID_MESA_* enumerant (turnip/nvk/agxv are relatively recent additions).
+constexpr uint32_t kMesaDriverIds[] = {
+    3,   // VK_DRIVER_ID_MESA_RADV
+    6,   // VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA  (anv, and hasvk for gen7.5 and older)
+    13,  // VK_DRIVER_ID_MESA_LLVMPIPE
+    18,  // VK_DRIVER_ID_MESA_TURNIP
+    19,  // VK_DRIVER_ID_MESA_V3DV
+    20,  // VK_DRIVER_ID_MESA_PANVK
+    22,  // VK_DRIVER_ID_MESA_VENUS
+    23,  // VK_DRIVER_ID_MESA_DOZEN
+    24,  // VK_DRIVER_ID_MESA_NVK
+    25,  // VK_DRIVER_ID_IMAGINATION_OPEN_SOURCE_MESA
+    26,  // VK_DRIVER_ID_MESA_AGXV
+};
+
+// True for every driver that comes out of Mesa, on any platform.  This matters because Mesa is the
+// only family whose driverVersion is a plain VK_MAKE_VERSION of the Mesa release, and because the
+// vendor id alone is not enough to tell Mesa apart from the proprietary driver on the same GPU
+// (turnip reports Qualcomm's vendor id, panvk reports ARM's, nvk reports NVIDIA's).
+bool IsMesaDriver(uint32_t driverId)
+{
+    for (uint32_t mesaDriverId : kMesaDriverIds)
+    {
+        if (driverId == mesaDriverId)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool IsMesaPanVK(uint32_t driverId, const char *deviceName)
 {
     // rely on VkDriverId alone to identify MESA PanVK driver
-    return (driverId == VK_DRIVER_ID_MESA_PANVK || (std::getenv("AMGLE_IsMesaPanVK")));
+    if (driverId == VK_DRIVER_ID_MESA_PANVK || std::getenv("ANGLE_isMesaPanVK"))
+    {
+        return true;
+    }
+
+    // Older loaders report driver id 0; fall back to the device name in that case.
+    return driverId == 0 && (strstr(deviceName, "panvk") != nullptr ||
+                             strstr(deviceName, "PanVK") != nullptr ||
+                             strstr(deviceName, "panfrost") != nullptr);
 }
 
 bool IsQualcommOpenSource(uint32_t vendorId, uint32_t driverId, const char *deviceName)
@@ -2353,11 +2394,28 @@ void Renderer::onDestroy(vk::ErrorContext *context)
 
     ASSERT(!hasSharedGarbage());
 
-    if (mLibVulkanLibrary)
+    // Only drop the library if ANGLE opened it.  When the handle was handed over by the launcher
+    // (VULKAN_PTR, or libpojavexec/libpgw's maybe_load_vulkan()), the library is already resident
+    // in the process and is still in use by the host: closing it would unmap the driver and turn
+    // the host's own handle into a dangling pointer.  It also breaks the common "eglTerminate +
+    // re-init" pattern, where the second init would get a driver whose code has already been
+    // unloaded.  OpenLibVulkan() only takes those two paths when the variables checked below are
+    // set, so this answers the same question without threading an out-parameter through the loader.
+    // The built-in driver helper is a self-contained Android path behind its own opt-in variable
+    // that manages the handles it creates, so it is deliberately not covered here.
+    bool libVulkanFromLauncher = false;
+#if defined(ANGLE_PLATFORM_ANDROID)
+    libVulkanFromLauncher =
+        angle::GetEnvironmentVar("ANGLE_LOAD_VULKAN_FROM_POJAVEXEC") == "true" ||
+        (angle::GetEnvironmentVar("ANGLE_LOAD_VULKAN_FROM_ENV") == "true" &&
+         !angle::GetEnvironmentVar("VULKAN_PTR").empty());
+#endif  // defined(ANGLE_PLATFORM_ANDROID)
+
+    if (mLibVulkanLibrary != nullptr && !libVulkanFromLauncher)
     {
         angle::CloseSystemLibrary(mLibVulkanLibrary);
-        mLibVulkanLibrary = nullptr;
     }
+    mLibVulkanLibrary = nullptr;
 
     if (!mPipelineCacheGraph.str().empty())
     {
@@ -5828,7 +5886,8 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     bool isAdreno702 = mPhysicalDeviceProperties.deviceID == angle::kDeviceID_Adreno702;
 
     // Distinguish between the ARM proprietary driver and the Mesa open source driver
-    const bool isMesaPanVK      = IsMesaPanVK(mDriverProperties.driverID);
+    const bool isMesaPanVK      = IsMesaPanVK(mDriverProperties.driverID,
+                                              mPhysicalDeviceProperties.deviceName);
     const bool isARMProprietary = isARM && !isMesaPanVK;
 
     // Lacking other explicit ways to tell if mali GPU is job manager based or command stream front
@@ -5841,8 +5900,59 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     const bool isRADV = IsRADV(mPhysicalDeviceProperties.vendorID, mDriverProperties.driverID,
                                mPhysicalDeviceProperties.deviceName);
 
+    // Mesa on any platform.  VENDOR_ID_MESA is only reported by lavapipe and by ICDs that do not
+    // identify the underlying hardware, so it is used as a secondary signal.
+    const bool isMesaDriver = IsMesaDriver(mDriverProperties.driverID) ||
+                              IsMesa(mPhysicalDeviceProperties.vendorID);
+
+    // hasvk is Mesa's Vulkan driver for Intel Gen7.5 and older only; Gen8+ goes to anv.  The
+    // generation, not the Mesa version, is what decides whether the workarounds below apply, and
+    // the generation is only visible through the device id:
+    //
+    //   Gen6   - Sandy Bridge
+    //   Gen7   - Ivy Bridge
+    //   Gen7.5 - Haswell, Broadwell, Cherry View
+    //
+    // Anything newer (Skylake and up) is anv and needs none of this.
+    const uint32_t deviceId        = mPhysicalDeviceProperties.deviceID;
+    const bool isIntelGen75OrOlder = isMesaDriver && isIntel &&
+                                     (IsSandyBridge(deviceId) || IsIvyBridge(deviceId) ||
+                                      IsHaswell(deviceId) || IsBroadwell(deviceId) ||
+                                      IsCherryView(deviceId));
+
+    // Keep Gen7.5 and older on the static vertex-input path.
+    //
+    // Those parts have no per-binding size in the vertex fetch state: the fetcher clamps against
+    // the end of the bound VkBuffer rather than the range ANGLE bound.  ANGLE's
+    // |vkCmdBindVertexBuffers2| path passes pSizes and relies on fetches outside the bound range
+    // returning zero, which silently stops being true there -- an out-of-range fetch returns
+    // whatever else lives in the same buffer.  The static path (stride in the pipeline, exact
+    // per-attribute buffers) is what these parts were validated against.
+    //
+    // ANGLE_hasvkDynamicVertexState=1 opts back into the modern path, for A/B testing on device.
+    const bool useConservativeVertexInputOnHasVK =
+        isIntelGen75OrOlder && std::getenv("ANGLE_hasvkDynamicVertexState") == nullptr;
+
+    // MoltenVK: Vulkan on top of Metal (macOS/iOS/macCatalyst).  VkDriverId is authoritative; the
+    // extension names are spelled out because VK_KHR_portability_subset is guarded by
+    // VK_ENABLE_BETA_EXTENSIONS and VK_MVK_moltenvk is not part of the Vulkan headers.
+    const bool isMoltenVK =
+        mDriverProperties.driverID == VK_DRIVER_ID_MOLTENVK ||
+        ExtensionFound("VK_MVK_moltenvk", deviceExtensionNames) ||
+        ExtensionFound("VK_KHR_portability_subset", deviceExtensionNames);
+
     angle::VersionInfo driverVersion = {};
-    if (isARMProprietary)
+    // Mesa first: turnip/panvk/nvk report the vendor id of the hardware they drive (Qualcomm, ARM,
+    // NVIDIA), so any vendor-based branch below would decode their version with the wrong scheme --
+    // or, on Android where IsLinux() is false, skip it entirely and leave 0.0.0.0.  Mesa reports
+    // VK_MAKE_VERSION(mesa_major, mesa_minor, mesa_patch) on every platform, so a single branch
+    // covers RADV, anv/hasvk, turnip, panvk, nvk, lavapipe, venus, ...
+    if (isMesaDriver)
+    {
+        driverVersion =
+            angle::ParseMesaVulkanDriverVersion(mPhysicalDeviceProperties.driverVersion);
+    }
+    else if (isARMProprietary)
     {
         driverVersion = angle::ParseArmVulkanDriverVersion(mPhysicalDeviceProperties.driverVersion);
     }
@@ -5855,11 +5965,6 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     {
         driverVersion =
             angle::ParseNvidiaVulkanDriverVersion(mPhysicalDeviceProperties.driverVersion);
-    }
-    else if (IsLinux() && (isIntel || isRADV))
-    {
-        driverVersion =
-            angle::ParseMesaVulkanDriverVersion(mPhysicalDeviceProperties.driverVersion);
     }
     else if (IsWindows() && isIntel)
     {
@@ -5899,7 +6004,12 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
         WARN() << "Unknown GPU architecture";
     }
 
-    ANGLE_FEATURE_CONDITION(&mFeatures, preferBGRA8ToRGBA8, std::getenv("ANGLE_preferBGRA8"));
+    // On MoltenVK the CAMetalLayer's native format is BGRA8; asking for RGBA8 makes every present
+    // go through a full-frame channel swizzle in MoltenVK's present blit.  Reporting the actual
+    // swapchain format as BGRA8 keeps the present a straight copy (and lets the render pass write
+    // the layer format directly).  GL still sees RGBA8, the swizzle is ANGLE's business.
+    ANGLE_FEATURE_CONDITION(&mFeatures, preferBGRA8ToRGBA8,
+                            std::getenv("ANGLE_preferBGRA8") || isMoltenVK);
 
     ANGLE_FEATURE_CONDITION(&mFeatures, appendAliasedMemoryDecorations, true);
 
@@ -6258,8 +6368,12 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     // http://issuetracker.google.com/200067929 - ARM
     // http://issuetracker.google.com/477725737 - Qualcomm
     // http://issuetracker.google.com/485970552 - PowerVR
+    //
+    // MoltenVK belongs to the same class of hardware: vkCmdUpdateBuffer becomes a blit encoder
+    // pass, which has to be flushed before the render encoder can continue.  Small per-draw
+    // uniform updates are cheaper to write from the CPU into a staging buffer.
     ANGLE_FEATURE_CONDITION(&mFeatures, preferCPUForBufferSubData,
-                            isARMProprietary || isQualcommProprietary || isPowerVR);
+                            isARMProprietary || isQualcommProprietary || isPowerVR || isMoltenVK);
 
     // Prefer GPU for glCopyBufferSubData dirty region buffer update on ARM devices.
     ANGLE_FEATURE_CONDITION(&mFeatures, preferGPUForCopyBufferSubData, isARMProprietary);
@@ -6705,7 +6819,7 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     const bool isVertexInputBindingStrideUnsupported =
         (IsWindows() && isIntel && driverVersion < angle::VersionTriple(100, 9684, 0)) ||
         (isARMProprietary && driverVersion < angle::VersionTriple(48, 0, 0)) ||
-        isPortabilityImplementation;
+        isPortabilityImplementation || useConservativeVertexInputOnHasVK;
     ANGLE_FEATURE_CONDITION(&mFeatures, useVertexInputBindingStrideDynamicState,
                             mFeatures.supportsExtendedDynamicState.enabled &&
                                 !mFeatures.supportsVertexInputDynamicState.enabled &&
@@ -6742,9 +6856,11 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     ANGLE_FEATURE_CONDITION(&mFeatures, useStencilTestEnableDynamicState,
                             mFeatures.supportsExtendedDynamicState.enabled);
 
-    // vkCmdBindVertexBuffers2EXT() requires extended dynamic state.
+    // vkCmdBindVertexBuffers2EXT() requires extended dynamic state.  See
+    // useConservativeVertexInputOnHasVK above for why Gen7.5 and older skip it.
     ANGLE_FEATURE_CONDITION(&mFeatures, supportsBindVertexBuffers2,
-                            mFeatures.supportsExtendedDynamicState.enabled);
+                            mFeatures.supportsExtendedDynamicState.enabled &&
+                                !useConservativeVertexInputOnHasVK);
 
     // Providing vkCmdBindVertexBuffers2() with a pointer to the sizes of the bound buffers can help
     // with syncval issues and robustness.

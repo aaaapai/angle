@@ -70,18 +70,23 @@ void ProgramExecutableGL::postLink(const FunctionsGL *functions,
         // "Locations for sequential array indices are not required to be sequential."
         const gl::LinkedUniform &uniform     = uniforms[entry.index];
         const std::string &uniformMappedName = mExecutable->getUniformMappedNames()[entry.index];
-        std::stringstream fullNameStr;
+
+        // Assembled by hand rather than through a stringstream: this runs once per active uniform
+        // per link, and a stringstream pulls the locale/iostream machinery in for what is a
+        // substring plus a decimal index.
+        std::string fullName;
         if (uniform.isArray())
         {
             ASSERT(angle::EndsWith(uniformMappedName, "[0]"));
-            fullNameStr << uniformMappedName.substr(0, uniformMappedName.length() - 3);
-            fullNameStr << "[" << entry.arrayIndex << "]";
+            fullName.assign(uniformMappedName, 0, uniformMappedName.length() - 3);
+            fullName += '[';
+            fullName += std::to_string(entry.arrayIndex);
+            fullName += ']';
         }
         else
         {
-            fullNameStr << uniformMappedName;
+            fullName = uniformMappedName;
         }
-        const std::string &fullName = fullNameStr.str();
 
         GLint realLocation = functions->getUniformLocation(programID, fullName.c_str());
         mUniformRealLocationMap[uniformLocation] = realLocation;

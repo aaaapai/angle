@@ -723,8 +723,10 @@ void ProgramPipeline::validate(const Context *context)
     mState.mInfoLog.reset();
     bool noActiveStage = true;
 
-    if (mState.mExecutable->hasLinkedShaderStage(gl::ShaderType::TessControl) !=
-        mState.mExecutable->hasLinkedShaderStage(gl::ShaderType::TessEvaluation))
+    const ShaderBitSet linkedShaderStages = mState.mExecutable->getLinkedShaderStages();
+
+    if (linkedShaderStages.test(gl::ShaderType::TessControl) !=
+        linkedShaderStages.test(gl::ShaderType::TessEvaluation))
     {
         mState.mValid = false;
         mState.mInfoLog << "Program pipeline must have both a Tessellation Control and Evaluation "
@@ -732,7 +734,7 @@ void ProgramPipeline::validate(const Context *context)
         return;
     }
 
-    for (const ShaderType shaderType : mState.mExecutable->getLinkedShaderStages())
+    for (const ShaderType shaderType : linkedShaderStages)
     {
         Program *shaderProgram = mState.mPrograms[shaderType];
         if (shaderProgram)
@@ -740,11 +742,15 @@ void ProgramPipeline::validate(const Context *context)
             noActiveStage = false;
             shaderProgram->resolveLink(context);
             shaderProgram->validate(caps);
-            std::string shaderInfoString = shaderProgram->getExecutable().getInfoLogString();
-            if (shaderInfoString.length())
+
+            // InfoLog::empty() reads the buffer length straight off the stream; getInfoLogString()
+            // copies the whole log into a std::string.  Asking for the copy only when the log is
+            // actually non-empty keeps the success path allocation-free.
+            const ProgramExecutable &programExecutable = shaderProgram->getExecutable();
+            if (!programExecutable.getInfoLog().empty())
             {
                 mState.mValid = false;
-                mState.mInfoLog << shaderInfoString << "\n";
+                mState.mInfoLog << programExecutable.getInfoLogString() << "\n";
                 return;
             }
             if (!shaderProgram->isSeparable())

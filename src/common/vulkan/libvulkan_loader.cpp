@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <string_view>
 
@@ -30,72 +31,107 @@ static void print_message(std::string_view msg)
 }
 
 #if defined(ANGLE_PLATFORM_ANDROID)
-static void* vulkan_load_from_env() {
-    const char* vulkan_ptr_env = std::getenv("VULKAN_PTR");
-    const char* turnipEnv = std::getenv("ANGLE_LOAD_VULKAN_FROM_ENV"); // depends on launchers....
+// ---------------------------------------------------------------------------------------------
+// Android launchers do not ship a system libvulkan.so that is usable from inside an app
+// namespace, so the Vulkan driver is normally already loaded by the launcher and ANGLE is given
+// a way to reach it.  Three mechanisms exist, tried in this order:
+//
+//   1. libpojavexec / libpgw (Pojav / Zalith launchers) export `maybe_load_vulkan()`, which
+//      returns an already-loaded driver handle.
+//   2. VULKAN_PTR + ANGLE_LOAD_VULKAN_FROM_ENV: the launcher passes the address of the driver's
+//      vkGetInstanceProcAddr (or of the library base) as a hexadecimal string.
+//   3. The built-in driver helper (ANGLE_LOAD_VULKAN_WITH_BUILTIN_DRIVER_HELPER): ANGLE creates
+//      its own linker namespace and dlopens the driver from /system/lib64.
+//
+// All three hand back a library that is *already resident* in the process.  None of them gives
+// ANGLE an extra reference to that library, so the returned handle must never be closed.
+// ---------------------------------------------------------------------------------------------
 
-    if (vulkan_ptr_env && turnipEnv && std::string(turnipEnv) == "true") {
-        std::string msg = std::format("[ANGLE] Use VULKAN_PTR = {}\n", vulkan_ptr_env);
-        print_message(msg);
+// Mechanism 2.  The env var is named VULKAN_PTR because that is the name every launcher already
+// sets; ANGLE_LOAD_VULKAN_FROM_ENV is the opt-in switch, so that a stale VULKAN_PTR left in the
+// environment by an unrelated tool cannot silently redirect ANGLE to a random address.
+static void *vulkan_load_from_env()
+{
+    const char *vulkanPtrEnv = std::getenv("VULKAN_PTR");
+    const char *enableEnv    = std::getenv("ANGLE_LOAD_VULKAN_FROM_ENV");
 
-        // Accept both "0x7f..." and "7f..." forms.  std::from_chars with
-        // base 16 does not understand a "0x" prefix, so strip it manually.
-        const char* p = vulkan_ptr_env;
-        if (std::strlen(p) > 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
-            p += 2;
-        }
-
-        unsigned long long value = 0;
-        auto [end, ec] = std::from_chars(p, p + std::strlen(p), value, 16);
-        if (ec != std::errc() || value == 0 || end != p + std::strlen(p)) {
-            print_message("[ANGLE] VULKAN_PTR parse failed\n");
-            return nullptr;
-        }
-        return reinterpret_cast<void*>(static_cast<uintptr_t>(value));
-    }
-
-    return nullptr;
-}
-
-static void* vulkan_load_from_pojavexec() {
-    const char* turnipEnv = std::getenv("ANGLE_LOAD_VULKAN_FROM_POJAVEXEC");
-
-    if (!turnipEnv || std::string(turnipEnv) != "true") {
+    if (vulkanPtrEnv == nullptr || enableEnv == nullptr || std::string_view(enableEnv) != "true")
+    {
         return nullptr;
     }
 
-    print_message("[ANGLE] Try to dlopen libpojavexec.\n");
-    void* lib_handle = dlopen("libpojavexec.so", RTLD_NOLOAD);
-    if (lib_handle == nullptr) {
-        print_message("[ANGLE] Failed to dlopen libpojavexec, now try again.\n");
-        lib_handle = dlopen("libpojavexec.so", RTLD_LOCAL | RTLD_LAZY);
-        if (lib_handle == nullptr) {
-            print_message("[ANGLE] Failed to dlopen libpojavexec. Are you using Pojav Glow Worm? Now try to dlopen libpgw.\n");
-            lib_handle = dlopen("libpgw.so", RTLD_NOLOAD);
-            if (lib_handle == nullptr) {
-                print_message("[ANGLE] Failed to dlopen libpgw. Now try again.\n");
-                lib_handle = dlopen("libpgw.so", RTLD_LOCAL | RTLD_LAZY);
-            }
-        }
+    // Accept both "0x7f..." and "7f..." forms.  std::from_chars with base 16 does not understand
+    // a "0x" prefix, so strip it manually.
+    const char *begin = vulkanPtrEnv;
+    const char *end   = vulkanPtrEnv + std::strlen(vulkanPtrEnv);
+    if (end - begin > 2 && begin[0] == '0' && (begin[1] == 'x' || begin[1] == 'X'))
+    {
+        begin += 2;
     }
 
-    if (lib_handle == nullptr) {
-        print_message("[ANGLE] Failed to dlopen libpojavexec / libpgw.\n");
+    unsigned long long value = 0;
+    auto [parseEnd, ec]      = std::from_chars(begin, end, value, 16);
+    if (ec != std::errc() || value == 0 || parseEnd != end)
+    {
+        print_message("[ANGLE] VULKAN_PTR is not a valid hexadecimal address, ignoring it.\n");
         return nullptr;
     }
 
-    void *(*load_vulkan_func)() = reinterpret_cast<void*(*)()>(dlsym(lib_handle, "maybe_load_vulkan"));
-    if (load_vulkan_func) {
-       return load_vulkan_func();
-    }
-
-    print_message("[ANGLE] libpojavexec / libpgw does not export maybe_load_vulkan.\n");
-    return nullptr;
+    std::string msg = std::format("[ANGLE] Using VULKAN_PTR = {:#x}\n", value);
+    print_message(msg);
+    return reinterpret_cast<void *>(static_cast<uintptr_t>(value));
 }
 
-extern "C" void* load_vulkan_with_driver_helper();
+// Mechanism 1.
+static void *vulkan_load_from_pojavexec()
+{
+    const char *enableEnv = std::getenv("ANGLE_LOAD_VULKAN_FROM_POJAVEXEC");
+    if (enableEnv == nullptr || std::string_view(enableEnv) != "true")
+    {
+        return nullptr;
+    }
 
-#endif
+    // Prefer a library that is already loaded; falling back to a plain dlopen only matters when
+    // the launcher loaded it into a different (but visible) namespace.
+    void *libHandle = dlopen("libpojavexec.so", RTLD_NOLOAD);
+    if (libHandle == nullptr)
+    {
+        libHandle = dlopen("libpojavexec.so", RTLD_LOCAL | RTLD_LAZY);
+    }
+    if (libHandle == nullptr)
+    {
+        libHandle = dlopen("libpgw.so", RTLD_NOLOAD);
+    }
+    if (libHandle == nullptr)
+    {
+        libHandle = dlopen("libpgw.so", RTLD_LOCAL | RTLD_LAZY);
+    }
+    if (libHandle == nullptr)
+    {
+        print_message("[ANGLE] ANGLE_LOAD_VULKAN_FROM_POJAVEXEC is set but neither libpojavexec.so "
+                      "nor libpgw.so could be loaded.\n");
+        return nullptr;
+    }
+
+    using LoadVulkanFunc = void *(*)();
+    auto loadVulkanFunc  = reinterpret_cast<LoadVulkanFunc>(dlsym(libHandle, "maybe_load_vulkan"));
+    if (loadVulkanFunc == nullptr)
+    {
+        print_message("[ANGLE] libpojavexec/libpgw does not export maybe_load_vulkan().\n");
+        return nullptr;
+    }
+
+    void *result = loadVulkanFunc();
+    if (result != nullptr)
+    {
+        print_message("[ANGLE] Using libpojavexec/libpgw maybe_load_vulkan().\n");
+    }
+    return result;
+}
+
+extern "C" void *load_vulkan_with_driver_helper();
+
+#endif  // defined(ANGLE_PLATFORM_ANDROID)
 
 namespace
 {
@@ -171,39 +207,38 @@ namespace vk
 void *OpenLibVulkan()
 {
 #if defined(ANGLE_PLATFORM_ANDROID)
-    void* vulkan_load_result = load_vulkan_with_driver_helper();
-    if (vulkan_load_result == nullptr) {
-        print_message("[ANGLE] driver_helper unavailable, falling back to VULKAN_PTR env.\n");
-        vulkan_load_result = vulkan_load_from_env();
-    }
-    if (vulkan_load_result == nullptr) {
-        print_message("[ANGLE] VULKAN_PTR env unavailable, falling back to pojavexec.\n");
-        vulkan_load_result = vulkan_load_from_pojavexec();
-    }
-    if (vulkan_load_result != nullptr) {
-        return vulkan_load_result;
+    if (void *driverHelperResult = load_vulkan_with_driver_helper())
+    {
+        return driverHelperResult;
     }
 
-    print_message("[ANGLE] WARN: No VULKAN_PTR from pojavexec or env! vulkan_loader will load libvulkan.\n");
-#endif
+    if (void *envResult = vulkan_load_from_env())
+    {
+        return envResult;
+    }
+
+    if (void *pojavResult = vulkan_load_from_pojavexec())
+    {
+        return pojavResult;
+    }
+
+    print_message("[ANGLE] No launcher-provided Vulkan driver; falling back to the system "
+                  "libvulkan.so.\n");
+#endif  // defined(ANGLE_PLATFORM_ANDROID)
 
     const char *libraryNameOverride = std::getenv("ANGLE_LIBVULKAN_NAME");
+
+    void *library = nullptr;
 
 #if defined(ANGLE_PLATFORM_IOS_FAMILY)
     if (libraryNameOverride != nullptr)
     {
-        if (void *library = OpenVulkanLibraryOnIOS(libraryNameOverride))
-        {
-            return library;
-        }
+        library = OpenVulkanLibraryOnIOS(libraryNameOverride);
     }
 
-    for (const char *libraryName : kLibVulkanNames)
+    for (size_t index = 0; library == nullptr && index < std::size(kLibVulkanNames); ++index)
     {
-        if (void *library = OpenVulkanLibraryOnIOS(libraryName))
-        {
-            return library;
-        }
+        library = OpenVulkanLibraryOnIOS(kLibVulkanNames[index]);
     }
 #else
     constexpr SearchType kSearchTypes[] = {
@@ -220,16 +255,26 @@ void *OpenLibVulkan()
         for (const char *libraryName : kLibVulkanNames)
         {
             const char *name = libraryNameOverride ? libraryNameOverride : libraryName;
-            if (void *library = angle::OpenSystemLibraryWithExtension(name, searchType))
+            library          = angle::OpenSystemLibraryWithExtension(name, searchType);
+            if (library != nullptr)
             {
-                return library;
+                break;
             }
+        }
+        if (library != nullptr)
+        {
+            break;
         }
     }
 #endif  // defined(ANGLE_PLATFORM_IOS_FAMILY)
 
-    print_message("[ANGLE] ERROR: failed to load libvulkan or libMoltenVK.\n");
-    return nullptr;
+    if (library == nullptr)
+    {
+        print_message("[ANGLE] ERROR: failed to load libvulkan or libMoltenVK.\n");
+        return nullptr;
+    }
+
+    return library;
 }
 }  // namespace vk
 }  // namespace angle

@@ -62,12 +62,8 @@ jobs:
           out-dir: Android-${{ matrix.arch }}
           upload-path: '*.so'
 
-  # ---------------------------------------------------------------------------
-  # Linux：x86_64 release / x86_64-fastdebug，由 inputs.linux_arch 单值或 'all' 展开。
-  # 默认值 'x86_64' 时 out-dir 与旧版完全一致（linux-x86_64），保持向后兼容。
-  # ---------------------------------------------------------------------------
   linux:
-    if: ${{ inputs.platform == 'linux' || inputs.platform == 'all' }}
+    if: ${{ inputs.platform == 'linux'}}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -84,10 +80,6 @@ jobs:
           out-dir: linux-${{ matrix.arch }}
           upload-path: '*.so'
 
-  # ---------------------------------------------------------------------------
-  # iOS：arm64 / x86_64 以及两者的 -fastdebug 变体，
-  #      由 inputs.ios_arch 单值或 'all' 展开为 matrix。
-  # ---------------------------------------------------------------------------
   ios:
     if: ${{ inputs.platform == 'ios' || inputs.platform == 'all' }}
     runs-on: macos-15

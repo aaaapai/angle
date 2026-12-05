@@ -1964,7 +1964,16 @@ void GenerateCaps(const FunctionsGL *functions,
 
     // EXT_blend_func_extended is not implemented on top of ARB_blend_func_extended
     // because the latter does not support fragment shader output layout qualifiers.
-    extensions->blendFuncExtendedEXT = functions->isAtLeastGLES(gl::Version(3, 2));
+    //
+    // The entry point has to exist too.  The only thing ANGLE takes from this extension is
+    // glBindFragDataLocationIndexed at link time, and it is called for every fragment output that
+    // has no shader-assigned location -- i.e. on the very first program linked.  A driver that
+    // reports ES 3.2 without implementing the call (translation layers are the usual offenders)
+    // turns that into an indirect call to address 0.  Without the extension, locations come from
+    // the shader itself, which is what the translator emits anyway.
+    extensions->blendFuncExtendedEXT =
+        functions->isAtLeastGLES(gl::Version(3, 2)) &&
+        functions->bindFragDataLocationIndexed != nullptr;
     if (extensions->blendFuncExtendedEXT)
     {
         // TODO(http://anglebug.com/40644593): Support greater values of
@@ -2256,6 +2265,40 @@ bool Has9thGenIntelGPU(const angle::SystemInfo &systemInfo)
 
 void InitializeFeatures(const FunctionsGL *functions, angle::FeaturesGL *features)
 {
+    // The link path decides which driver entry points to call from what the shader contains (UBOs,
+    // SSBOs, transform feedback, separable programs, dual-source blending), not from whether the
+    // driver actually implements them.  On a driver that reports a version it only partly
+    // implements -- GL-over-GLES translation layers are the usual case -- the missing ones are
+    // null pointers, and the failure is an indirect call to address 0 inside glLinkProgram.  Name
+    // them once, so that a logcat is enough to identify which call is missing.
+    {
+        const struct
+        {
+            bool missing;
+            const char *name;
+        } kLinkPathEntryPoints[] = {
+            {functions->getUniformBlockIndex == nullptr, "glGetUniformBlockIndex"},
+            {functions->getActiveUniformBlockiv == nullptr, "glGetActiveUniformBlockiv"},
+            {functions->getUniformIndices == nullptr, "glGetUniformIndices"},
+            {functions->getActiveUniformsiv == nullptr, "glGetActiveUniformsiv"},
+            {functions->getProgramInterfaceiv == nullptr, "glGetProgramInterfaceiv"},
+            {functions->getProgramResourceiv == nullptr, "glGetProgramResourceiv"},
+            {functions->getProgramResourceIndex == nullptr, "glGetProgramResourceIndex"},
+            {functions->transformFeedbackVaryings == nullptr, "glTransformFeedbackVaryings"},
+            {functions->bindFragDataLocationIndexed == nullptr, "glBindFragDataLocationIndexed"},
+            {functions->programParameteri == nullptr, "glProgramParameteri"},
+        };
+
+        for (const auto &entryPoint : kLinkPathEntryPoints)
+        {
+            if (entryPoint.missing)
+            {
+                WARN() << "GL driver does not implement " << entryPoint.name
+                       << "; programs that need it cannot be linked.";
+            }
+        }
+    }
+
     angle::VendorID vendor;
     angle::DeviceID device;
     angle::SystemInfo systemInfo;

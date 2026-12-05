@@ -132,7 +132,16 @@ VersionInfo ParseVivanteVulkanDriverVersion(uint32_t driverVersion)
 
 VersionInfo ParseMesaVulkanDriverVersion(uint32_t driverVersion)
 {
-    return ParseGenericDriverVersion(driverVersion);
+    // Mesa reports VK_MAKE_VERSION(mesa_major, mesa_minor, mesa_patch), i.e. the standard Vulkan
+    // encoding with a 10-bit minor and a 12-bit patch.  ParseGenericDriverVersion() assumes the
+    // "4 packed bytes" layout some other drivers use, which turns 25.3.0 into 25.12.192.0.
+    VersionInfo version = {};
+
+    version.major = driverVersion >> 22;
+    version.minor = (driverVersion >> 12) & 0x3FF;
+    version.patch = driverVersion & 0xFFF;
+
+    return version;
 }
 
 VersionInfo ParseMoltenVulkanDriverVersion(uint32_t driverVersion)

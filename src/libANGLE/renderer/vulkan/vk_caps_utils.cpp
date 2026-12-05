@@ -933,8 +933,17 @@ void Renderer::ensureCapsInitialized() const
     mPhysicalDeviceFeatures.fragmentStoresAndAtomics ? perStageVal : 16;
     mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Compute] = perStageVal;
 
-    mNativeCaps.maxCombinedImageUniforms = maxCombinedImages;
-    mNativeCaps.maxImageUnits            = maxCombinedImages;
+    // GL_MAX_IMAGE_UNITS is the per-stage limit; MAX_COMBINED_IMAGE_UNIFORMS is the one that spans
+    // all stages (same split as the samplers above).  Reporting the *combined* Vulkan limit as
+    // maxImageUnits under-reports the per-stage capacity, and the shader translator then rejects
+    // image bindings the driver can actually take -- on MoltenVK that shows up as
+    // "image binding greater than gl_MaxImageUnits" for shader packs that declare more images than
+    // Metal's combined descriptor budget.  Cap it like the samplers to keep the reported limit
+    // (and therefore the generated shader interface) reasonable on bindless drivers.
+    constexpr int32_t kMaximumImagesPerStage = 4096;
+    const int32_t maxImageUnits = std::min(std::max(maxPerStageImages, 1), kMaximumImagesPerStage);
+    mNativeCaps.maxImageUnits   = maxImageUnits;
+    mNativeCaps.maxCombinedImageUniforms = std::max(maxCombinedImages, maxImageUnits);
 
     mNativeCaps.minProgramTexelOffset         = limitsVk.minTexelOffset;
     mNativeCaps.maxProgramTexelOffset         = limitsVk.maxTexelOffset;

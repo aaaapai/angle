@@ -4348,6 +4348,11 @@ void GL_APIENTRY GL_ShaderBinary(GLsizei count,
 }
 
 
+// The shaderc + SPIRV-Cross GLSL round-trip below is dead code: ANGLE already has its own
+// translator, the conversion was only reachable through ANGLE_SHADERSCONV, and it required
+// libshaderc.so / libspirv-cross-c-shared.so to be present at runtime (two extra dlopens on the
+// first glShaderSource).  Kept for reference, disabled.
+#if 0
 #include <shaderc/shaderc.h>
 #include <spirv_cross/spirv_cross_c.h>
 static std::string MergeShaderSources(GLsizei count,
@@ -4605,6 +4610,7 @@ static void TryConvertAndSetShaderSource(Context *context,
         context->shaderSource(shaderPacked, count, string, length);
     }
 }
+#endif  // 0
 void GL_APIENTRY GL_ShaderSource(GLuint shader,
                                  GLsizei count,
                                  const GLchar *const *string,
@@ -4642,7 +4648,7 @@ void GL_APIENTRY GL_ShaderSource(GLuint shader,
         }
         if (ANGLE_LIKELY(isCallValid))
         {
-            TryConvertAndSetShaderSource(context, shaderPacked, count, string, length);
+            context->shaderSource(shaderPacked, count, string, length);
         }
         ANGLE_CAPTURE_GL(ShaderSource, isCallValid, context, shaderPacked, count, string, length);
     }

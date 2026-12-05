@@ -304,6 +304,13 @@ void ProgramGL::setBinaryRetrievableHint(bool retrievable)
 
 void ProgramGL::setSeparable(bool separable)
 {
+    // glProgramParameteri is not present on every driver that otherwise looks new enough (see the
+    // guard in setBinaryRetrievableHint above).  Calling through a null entry point is a SIGSEGV
+    // at pc=0, so a driver without it simply cannot make the program separable.
+    if (mFunctions->programParameteri == nullptr)
+    {
+        return;
+    }
     mFunctions->programParameteri(mProgramID, GL_PROGRAM_SEPARABLE, separable ? GL_TRUE : GL_FALSE);
 }
 

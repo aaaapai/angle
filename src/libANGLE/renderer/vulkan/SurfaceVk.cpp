@@ -2203,8 +2203,21 @@ angle::Result WindowSurfaceVk::prepareSwapchainForAcquireNextImage(vk::ErrorCont
         uint32_t curSurfaceWidth  = mWidth;
         uint32_t curSurfaceHeight = mHeight;
 
+        // queryAndAdjustSurfaceCaps() above already read the window size when the surface is
+        // sized by the swapchain (the Android path), so reuse it instead of going back to
+        // ANativeWindow for the same two values every frame.  With emulated pre-rotation that
+        // extent has been swapped back to the upright orientation, so the window query is still
+        // the only source of truth there.
         gl::Extents nativeExtents;
-        ANGLE_TRY(getCurrentWindowSize(context, &nativeExtents));
+        if (mIsSurfaceSizedBySwapchain && !Is90DegreeRotation(mEmulatedPreTransform))
+        {
+            nativeExtents = gl::Extents(static_cast<int>(surfaceCaps.currentExtent.width),
+                                        static_cast<int>(surfaceCaps.currentExtent.height), 1);
+        }
+        else
+        {
+            ANGLE_TRY(getCurrentWindowSize(context, &nativeExtents));
+        }
         const uint32_t nativeWidth =
             static_cast<uint32_t>(std::max<EGLint>(nativeExtents.width, 1));
         const uint32_t nativeHeight =
