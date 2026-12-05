@@ -879,29 +879,43 @@ static const yytype_uint8 yytranslate[] =
 
 #if YYDEBUG
 /* YYRLINE[YYN] -- Source line where rule number YYN was defined.  */
-static const yytype_int16 yyrline[] = {
-    0,    258,  258,  259,  262,  268,  271,  276,  281,  286,  291,  300,  306,  309,  312,  315,
-    318,  321,  327,  334,  340,  343,  351,  354,  360,  363,  369,  373,  380,  388,  391,  394,
-    400,  403,  406,  409,  416,  417,  418,  419,  427,  428,  431,  434,  441,  442,  445,  451,
-    452,  456,  463,  464,  467,  470,  473,  479,  480,  483,  489,  490,  497,  498,  505,  506,
-    513,  514,  514,  522,  523,  529,  530,  530,  538,  539,  541,  539,  549,  550,  556,  557,
-    558,  559,  563,  564,  565,  569,  573,  577,  581,  588,  591,  591,  599,  606,  613,  616,
-    619,  623,  627,  631,  635,  639,  646,  653,  656,  663,  676,  699,  709,  712,  718,  722,
-    726,  730,  737,  743,  746,  750,  754,  759,  766,  770,  774,  778,  783,  790,  794,  800,
-    803,  806,  816,  820,  827,  833,  839,  843,  847,  850,  853,  857,  865,  870,  874,  877,
-    880,  883,  886,  890,  900,  903,  907,  910,  913,  916,  919,  922,  926,  933,  940,  943,
-    946,  952,  959,  962,  968,  971,  974,  977,  983,  986,  993,  998,  1005, 1013, 1027, 1030,
-    1033, 1036, 1039, 1042, 1046, 1050, 1054, 1058, 1062, 1066, 1070, 1074, 1078, 1082, 1086, 1090,
-    1094, 1098, 1102, 1106, 1110, 1114, 1118, 1122, 1126, 1133, 1136, 1139, 1142, 1145, 1148, 1151,
-    1159, 1167, 1177, 1180, 1183, 1186, 1189, 1192, 1195, 1203, 1211, 1221, 1224, 1227, 1230, 1233,
-    1236, 1239, 1247, 1255, 1265, 1268, 1271, 1274, 1282, 1290, 1300, 1307, 1314, 1317, 1320, 1323,
-    1326, 1329, 1332, 1335, 1338, 1341, 1344, 1347, 1350, 1358, 1366, 1374, 1382, 1390, 1398, 1408,
-    1418, 1428, 1431, 1438, 1445, 1452, 1455, 1476, 1476, 1479, 1479, 1485, 1488, 1494, 1497, 1504,
-    1508, 1514, 1517, 1523, 1527, 1531, 1532, 1538, 1539, 1540, 1541, 1542, 1543, 1544, 1548, 1552,
-    1552, 1552, 1559, 1560, 1567, 1567, 1568, 1568, 1577, 1581, 1588, 1592, 1599, 1600, 1607, 1607,
-    1615, 1615, 1623, 1633, 1633, 1639, 1642, 1648, 1652, 1658, 1661, 1658, 1667, 1670, 1667, 1675,
-    1675, 1675, 1684, 1688, 1694, 1697, 1703, 1709, 1709, 1719, 1722, 1725, 1728, 1731, 1739, 1745,
-    1751, 1754, 1760, 1760};
+static const yytype_int16 yyrline[] =
+{
+       0,   253,   253,   254,   257,   263,   266,   271,   276,   281,
+     286,   295,   301,   304,   307,   310,   313,   316,   322,   329,
+     335,   338,   346,   349,   355,   358,   364,   368,   375,   383,
+     386,   389,   395,   398,   401,   404,   411,   412,   413,   414,
+     422,   423,   426,   429,   436,   437,   440,   446,   447,   451,
+     458,   459,   462,   465,   468,   474,   475,   478,   484,   485,
+     492,   493,   500,   501,   508,   509,   509,   517,   518,   524,
+     525,   525,   533,   534,   536,   534,   544,   545,   551,   552,
+     553,   554,   558,   559,   560,   564,   568,   572,   576,   583,
+     586,   586,   594,   601,   608,   611,   614,   618,   622,   626,
+     630,   634,   641,   648,   651,   658,   671,   694,   704,   707,
+     713,   717,   721,   725,   732,   738,   741,   745,   749,   754,
+     761,   765,   769,   773,   778,   785,   789,   795,   798,   801,
+     811,   815,   822,   828,   834,   838,   842,   845,   848,   852,
+     860,   865,   869,   872,   875,   878,   881,   885,   895,   898,
+     902,   905,   908,   911,   914,   917,   921,   928,   935,   938,
+     941,   947,   954,   957,   963,   966,   969,   972,   978,   981,
+     988,   993,  1000,  1008,  1022,  1025,  1028,  1031,  1034,  1037,
+    1041,  1045,  1049,  1053,  1057,  1061,  1065,  1069,  1073,  1077,
+    1081,  1085,  1089,  1093,  1097,  1101,  1105,  1109,  1113,  1117,
+    1121,  1128,  1131,  1134,  1137,  1140,  1143,  1146,  1154,  1162,
+    1172,  1175,  1178,  1181,  1184,  1187,  1190,  1198,  1206,  1216,
+    1219,  1222,  1225,  1228,  1231,  1234,  1242,  1250,  1260,  1263,
+    1266,  1269,  1277,  1285,  1295,  1302,  1309,  1312,  1315,  1318,
+    1321,  1324,  1327,  1330,  1333,  1336,  1339,  1342,  1345,  1353,
+    1361,  1369,  1377,  1385,  1393,  1403,  1413,  1423,  1426,  1433,
+    1440,  1447,  1450,  1471,  1471,  1474,  1474,  1480,  1483,  1489,
+    1492,  1499,  1503,  1509,  1512,  1518,  1522,  1526,  1527,  1533,
+    1534,  1535,  1536,  1537,  1538,  1539,  1543,  1547,  1547,  1547,
+    1554,  1555,  1562,  1562,  1563,  1563,  1572,  1576,  1583,  1587,
+    1594,  1595,  1602,  1602,  1610,  1610,  1618,  1628,  1628,  1634,
+    1637,  1643,  1647,  1653,  1656,  1653,  1662,  1665,  1662,  1670,
+    1670,  1670,  1679,  1683,  1689,  1692,  1698,  1704,  1704,  1714,
+    1717,  1720,  1723,  1726,  1734,  1740,  1746,  1749,  1755,  1755
+};
 #endif
 
 /** Accessing symbol of state STATE.  */
@@ -4330,27 +4344,7 @@ yyreduce:
         if (context->getShaderVersion() < 320
         && !context->checkCanUseExtension((yylsp[0]), TExtension::OES_texture_cube_map_array))
         {
-            // This is for user defined type names. The lexical phase considers it
-            // a struct name, but it may not always be correct (see comment in
-            // glslang.l, check_type()).
-            const TSymbol *symbol = context->symbolTable.find(
-                ImmutableString((yyvsp[0].lex).string), context->getShaderVersion());
-            if (symbol != nullptr && symbol->isStruct())
-            {
-                const TStructure *structure = static_cast<const TStructure *>(symbol);
-                // Temporary check until VK and Metal backends support type name like
-                // gl_DepthRangeParameters.
-                context->checkIsNotReserved((yylsp[0]), ImmutableString((yyvsp[0].lex).string));
-                (yyval.interm.typeSpecifierNonArray)
-                    .initializeStruct(structure, false, false, (yylsp[0]));
-            }
-            else
-            {
-                context->error((yylsp[0]),
-                               "parser limitation: token was lexed as struct name but it is not",
-                               ImmutableString((yyvsp[0].lex).string));
-                YYABORT;
-            }
+            context->error((yylsp[0]), "unsupported type", "__samplerCubeArray");
         }
         (yyval.interm.typeSpecifierNonArray).initialize(EbtSamplerCubeArray, (yylsp[0]));
     }
@@ -4926,621 +4920,631 @@ yyreduce:
   case 262: /* type_specifier_nonarray: TYPE_NAME  */
 #line 1450 "/home/aaaapai/项目/angle/glslang/glslang.y"
                 {
-        // This is for user defined type names. The lexical phase made sure it's a struct name.
+        // This is for user defined type names. The lexical phase considers it
+        // a struct name, but it may not always be correct (see comment in
+        // glslang.l, check_type()).
         const TSymbol* symbol = context->symbolTable.find(ImmutableString((yyvsp[0].lex).string), context->getShaderVersion());
-        const TStructure *structure = static_cast<const TStructure*>(symbol);
-        // Temporary check until VK and Metal backends support type name like gl_DepthRangeParameters.
-        context->checkIsNotReserved((yylsp[0]), ImmutableString((yyvsp[0].lex).string));
-        (yyval.interm.typeSpecifierNonArray).initializeStruct(structure, false, false, (yylsp[0]));
+        if (symbol != nullptr && symbol->isStruct())
+        {
+            const TStructure *structure = static_cast<const TStructure*>(symbol);
+            // Temporary check until VK and Metal backends support type name like gl_DepthRangeParameters.
+            context->checkIsNotReserved((yylsp[0]), ImmutableString((yyvsp[0].lex).string));
+            (yyval.interm.typeSpecifierNonArray).initializeStruct(structure, false, false, (yylsp[0]));
+        }
+        else
+        {
+            context->error((yylsp[0]), "parser limitation: token was lexed as struct name but it is not", ImmutableString((yyvsp[0].lex).string));
+            YYABORT;
+        }
     }
-#line 4931 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 4941 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 263: /* $@6: %empty  */
-#line 1461 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1471 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                    { context->enterStructDeclaration((yylsp[-1]), ImmutableString((yyvsp[-1].lex).string)); }
-#line 4937 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 4947 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 264: /* struct_specifier: STRUCT identifier LEFT_BRACE $@6 struct_declaration_list RIGHT_BRACE  */
-#line 1461 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1471 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                                                                                                             {
         (yyval.interm.typeSpecifierNonArray) = context->addStructure((yylsp[-5]), (yylsp[-4]), ImmutableString((yyvsp[-4].lex).string), (yyvsp[-1].interm.fieldList));
     }
-#line 4945 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 4955 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 265: /* $@7: %empty  */
-#line 1464 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1474 "/home/aaaapai/项目/angle/glslang/glslang.y"
                         { context->enterStructDeclaration((yylsp[0]), kEmptyImmutableString); }
-#line 4951 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 4961 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 266: /* struct_specifier: STRUCT LEFT_BRACE $@7 struct_declaration_list RIGHT_BRACE  */
-#line 1464 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1474 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                                                                                             {
         (yyval.interm.typeSpecifierNonArray) = context->addStructure((yylsp[-4]), (yyloc), kEmptyImmutableString, (yyvsp[-1].interm.fieldList));
     }
-#line 4959 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 4969 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 267: /* struct_declaration_list: struct_declaration  */
-#line 1470 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1480 "/home/aaaapai/项目/angle/glslang/glslang.y"
                          {
         (yyval.interm.fieldList) = context->addStructFieldList((yyvsp[0].interm.fieldList), (yylsp[0]));
     }
-#line 4967 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 4977 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 268: /* struct_declaration_list: struct_declaration_list struct_declaration  */
-#line 1473 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1483 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                  {
         (yyval.interm.fieldList) = context->combineStructFieldLists((yyvsp[-1].interm.fieldList), (yyvsp[0].interm.fieldList), (yylsp[0]));
     }
-#line 4975 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 4985 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 269: /* struct_declaration: type_specifier struct_declarator_list SEMICOLON  */
-#line 1479 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1489 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                       {
         (yyval.interm.fieldList) = context->addStructDeclaratorList((yyvsp[-2].interm.type), (yyvsp[-1].interm.declaratorList));
     }
-#line 4983 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 4993 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 270: /* struct_declaration: type_qualifier type_specifier struct_declarator_list SEMICOLON  */
-#line 1482 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1492 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                                      {
         // ES3 Only, but errors should be handled elsewhere
         (yyval.interm.fieldList) = context->addStructDeclaratorListWithQualifiers(*(yyvsp[-3].interm.typeQualifierBuilder), &(yyvsp[-2].interm.type), (yyvsp[-1].interm.declaratorList));
     }
-#line 4992 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5002 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 271: /* struct_declarator_list: struct_declarator  */
-#line 1489 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1499 "/home/aaaapai/项目/angle/glslang/glslang.y"
                         {
         (yyval.interm.declaratorList) = new TDeclaratorList();
         (yyval.interm.declaratorList)->push_back((yyvsp[0].interm.declarator));
     }
-#line 5001 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5011 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 272: /* struct_declarator_list: struct_declarator_list COMMA struct_declarator  */
-#line 1493 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1503 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                      {
         (yyval.interm.declaratorList)->push_back((yyvsp[0].interm.declarator));
     }
-#line 5009 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5019 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 273: /* struct_declarator: identifier  */
-#line 1499 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1509 "/home/aaaapai/项目/angle/glslang/glslang.y"
                  {
         (yyval.interm.declarator) = context->parseStructDeclarator(ImmutableString((yyvsp[0].lex).string), (yylsp[0]));
     }
-#line 5017 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5027 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 274: /* struct_declarator: identifier array_specifier  */
-#line 1502 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1512 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                  {
         (yyval.interm.declarator) = context->parseStructArrayDeclarator(ImmutableString((yyvsp[-1].lex).string), (yylsp[-1]), (yyvsp[0].interm.arraySizes));
     }
-#line 5025 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5035 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 275: /* initializer: assignment_expression  */
-#line 1508 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1518 "/home/aaaapai/项目/angle/glslang/glslang.y"
                             { (yyval.interm.intermTypedNode) = (yyvsp[0].interm.intermTypedNode); }
-#line 5031 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5041 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 276: /* declaration_statement: declaration  */
-#line 1512 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1522 "/home/aaaapai/项目/angle/glslang/glslang.y"
                   { (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode); }
-#line 5037 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5047 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 277: /* statement: compound_statement_with_scope  */
-#line 1516 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1526 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                     { (yyval.interm.intermNode) = (yyvsp[0].interm.intermBlock); }
-#line 5043 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5053 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 278: /* statement: simple_statement  */
-#line 1517 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1527 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                     { (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode); }
-#line 5049 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5059 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 279: /* simple_statement: declaration_statement  */
-#line 1523 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1533 "/home/aaaapai/项目/angle/glslang/glslang.y"
                             { (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode); }
-#line 5055 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5065 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 280: /* simple_statement: expression_statement  */
-#line 1524 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1534 "/home/aaaapai/项目/angle/glslang/glslang.y"
                             { (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode); }
-#line 5061 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5071 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 281: /* simple_statement: selection_statement  */
-#line 1525 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1535 "/home/aaaapai/项目/angle/glslang/glslang.y"
                             { (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode); }
-#line 5067 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5077 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 282: /* simple_statement: switch_statement  */
-#line 1526 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1536 "/home/aaaapai/项目/angle/glslang/glslang.y"
                             { (yyval.interm.intermNode) = (yyvsp[0].interm.intermSwitch); }
-#line 5073 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5083 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 283: /* simple_statement: case_label  */
-#line 1527 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1537 "/home/aaaapai/项目/angle/glslang/glslang.y"
                             { (yyval.interm.intermNode) = (yyvsp[0].interm.intermCase); }
-#line 5079 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5089 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 284: /* simple_statement: iteration_statement  */
-#line 1528 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1538 "/home/aaaapai/项目/angle/glslang/glslang.y"
                             { (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode); }
-#line 5085 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5095 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 285: /* simple_statement: jump_statement  */
-#line 1529 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1539 "/home/aaaapai/项目/angle/glslang/glslang.y"
                             { (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode); }
-#line 5091 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5101 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 286: /* compound_statement_with_scope: LEFT_BRACE RIGHT_BRACE  */
-#line 1533 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1543 "/home/aaaapai/项目/angle/glslang/glslang.y"
                              {
         (yyval.interm.intermBlock) = new TIntermBlock();
         (yyval.interm.intermBlock)->setLine((yyloc));
     }
-#line 5100 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5110 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 287: /* $@8: %empty  */
-#line 1537 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1547 "/home/aaaapai/项目/angle/glslang/glslang.y"
                  { context->beginNestedScope(); }
-#line 5106 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5116 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 288: /* $@9: %empty  */
-#line 1537 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1547 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                                  { context->endNestedScope(); }
-#line 5112 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5122 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 289: /* compound_statement_with_scope: LEFT_BRACE $@8 statement_list $@9 RIGHT_BRACE  */
-#line 1537 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1547 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                                                                             {
         (yyvsp[-2].interm.intermBlock)->setLine((yyloc));
         (yyval.interm.intermBlock) = (yyvsp[-2].interm.intermBlock);
     }
-#line 5121 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5131 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 290: /* statement_no_new_scope: compound_statement_no_new_scope  */
-#line 1544 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1554 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                       { (yyval.interm.intermNode) = (yyvsp[0].interm.intermBlock); }
-#line 5127 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5137 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 291: /* statement_no_new_scope: simple_statement  */
-#line 1545 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1555 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                       {
         context->endStatementWithValue((yyvsp[0].interm.intermNode));
         (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode);
     }
-#line 5136 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5146 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 292: /* $@10: %empty  */
-#line 1552 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1562 "/home/aaaapai/项目/angle/glslang/glslang.y"
       { context->beginNestedScope(); }
-#line 5142 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5152 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 293: /* statement_with_scope: $@10 compound_statement_no_new_scope  */
-#line 1552 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1562 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                                        { context->endNestedScope(); (yyval.interm.intermNode) = (yyvsp[0].interm.intermBlock); }
-#line 5148 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5158 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 294: /* $@11: %empty  */
-#line 1553 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1563 "/home/aaaapai/项目/angle/glslang/glslang.y"
       { context->beginNestedScope(); }
-#line 5154 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5164 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 295: /* statement_with_scope: $@11 simple_statement  */
-#line 1553 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1563 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                                        {
         context->endStatementWithValue((yyvsp[0].interm.intermNode));
         context->endNestedScope();
         (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode);
     }
-#line 5164 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5174 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 296: /* compound_statement_no_new_scope: LEFT_BRACE RIGHT_BRACE  */
-#line 1562 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1572 "/home/aaaapai/项目/angle/glslang/glslang.y"
                              {
         (yyval.interm.intermBlock) = new TIntermBlock();
         (yyval.interm.intermBlock)->setLine((yyloc));
     }
-#line 5173 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5183 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 297: /* compound_statement_no_new_scope: LEFT_BRACE statement_list RIGHT_BRACE  */
-#line 1566 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1576 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                             {
         (yyvsp[-1].interm.intermBlock)->setLine((yyloc));
         (yyval.interm.intermBlock) = (yyvsp[-1].interm.intermBlock);
     }
-#line 5182 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5192 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 298: /* statement_list: statement  */
-#line 1573 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1583 "/home/aaaapai/项目/angle/glslang/glslang.y"
                 {
         (yyval.interm.intermBlock) = new TIntermBlock();
         context->appendStatement((yyval.interm.intermBlock), (yyvsp[0].interm.intermNode));
     }
-#line 5191 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5201 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 299: /* statement_list: statement_list statement  */
-#line 1577 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1587 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                {
         (yyval.interm.intermBlock) = (yyvsp[-1].interm.intermBlock);
         context->appendStatement((yyval.interm.intermBlock), (yyvsp[0].interm.intermNode));
     }
-#line 5200 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5210 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 300: /* expression_statement: SEMICOLON  */
-#line 1584 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1594 "/home/aaaapai/项目/angle/glslang/glslang.y"
                  { (yyval.interm.intermNode) = context->addEmptyStatement((yyloc)); }
-#line 5206 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5216 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 301: /* expression_statement: expression SEMICOLON  */
-#line 1585 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1595 "/home/aaaapai/项目/angle/glslang/glslang.y"
                             {
         context->checkIsValidExpressionStatement((yyloc), (yyvsp[-1].interm.intermTypedNode));
         (yyval.interm.intermNode) = (yyvsp[-1].interm.intermTypedNode);
     }
-#line 5215 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5225 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 302: /* $@12: %empty  */
-#line 1592 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1602 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                            {
         context->onIfTrueBlockBegin((yyvsp[-1].interm.intermTypedNode), (yylsp[-3]));
     }
-#line 5223 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5233 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 303: /* selection_statement: IF LEFT_PAREN expression RIGHT_PAREN $@12 selection_rest_statement  */
-#line 1594 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1604 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                {
         (yyval.interm.intermNode) = context->addIfElse((yyvsp[-3].interm.intermTypedNode), (yyvsp[0].interm.nodePair), (yylsp[-5]));
     }
-#line 5231 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5241 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 304: /* $@13: %empty  */
-#line 1600 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1610 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                 {
         context->onIfTrueBlockEnd();
         context->onIfFalseBlockBegin();
     }
-#line 5240 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5250 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 305: /* selection_rest_statement: statement_with_scope ELSE $@13 statement_with_scope  */
-#line 1603 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1613 "/home/aaaapai/项目/angle/glslang/glslang.y"
                            {
         context->onIfFalseBlockEnd();
         (yyval.interm.nodePair).node1 = (yyvsp[-3].interm.intermNode);
         (yyval.interm.nodePair).node2 = (yyvsp[0].interm.intermNode);
     }
-#line 5250 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5260 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 306: /* selection_rest_statement: statement_with_scope  */
-#line 1608 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1618 "/home/aaaapai/项目/angle/glslang/glslang.y"
                            {
         context->onIfTrueBlockEnd();
         (yyval.interm.nodePair).node1 = (yyvsp[0].interm.intermNode);
         (yyval.interm.nodePair).node2 = nullptr;
     }
-#line 5260 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5270 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 307: /* $@14: %empty  */
-#line 1618 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1628 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                { context->beginSwitch((yylsp[-3]), (yyvsp[-1].interm.intermTypedNode)); }
-#line 5266 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5276 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 308: /* switch_statement: SWITCH LEFT_PAREN expression RIGHT_PAREN $@14 compound_statement_no_new_scope  */
-#line 1618 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1628 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                                                                                  {
         (yyval.interm.intermSwitch) = context->addSwitch((yyvsp[-3].interm.intermTypedNode), (yyvsp[0].interm.intermBlock), (yylsp[-5]));
     }
-#line 5274 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5284 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 309: /* case_label: CASE constant_expression COLON  */
-#line 1624 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1634 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                      {
         (yyval.interm.intermCase) = context->addCase((yyvsp[-1].interm.intermTypedNode), (yylsp[-2]));
     }
-#line 5282 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5292 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 310: /* case_label: DEFAULT COLON  */
-#line 1627 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1637 "/home/aaaapai/项目/angle/glslang/glslang.y"
                     {
         (yyval.interm.intermCase) = context->addDefault((yylsp[-1]));
     }
-#line 5290 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5300 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 311: /* condition: expression  */
-#line 1633 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1643 "/home/aaaapai/项目/angle/glslang/glslang.y"
                  {
         (yyval.interm.intermNode) = (yyvsp[0].interm.intermTypedNode);
         context->checkIsScalarBool((yyvsp[0].interm.intermTypedNode)->getLine(), (yyvsp[0].interm.intermTypedNode));
     }
-#line 5299 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5309 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 312: /* condition: fully_specified_type identifier EQUAL initializer  */
-#line 1637 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1647 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                         {
         (yyval.interm.intermNode) = context->addConditionInitializer((yyvsp[-3].interm.type), ImmutableString((yyvsp[-2].lex).string), (yyvsp[0].interm.intermTypedNode), (yylsp[-2]));
     }
-#line 5307 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5317 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 313: /* $@15: %empty  */
-#line 1643 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1653 "/home/aaaapai/项目/angle/glslang/glslang.y"
                        {
         context->symbolTable.push(); context->beginLoop(ELoopWhile, (yylsp[-1]));
         context->onLoopConditionBegin(nullptr, (yylsp[-1]));
     }
-#line 5316 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5326 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 314: /* $@16: %empty  */
-#line 1646 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1656 "/home/aaaapai/项目/angle/glslang/glslang.y"
                 {
         context->onLoopConditionEnd((yyvsp[0].interm.intermNode), (yylsp[0]));
     }
-#line 5324 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5334 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 315: /* iteration_statement: WHILE LEFT_PAREN $@15 condition $@16 RIGHT_PAREN statement_no_new_scope  */
-#line 1648 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1658 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                          {
         context->symbolTable.pop();
         (yyval.interm.intermNode) = context->addLoop(ELoopWhile, 0, (yyvsp[-3].interm.intermNode), 0, (yyvsp[0].interm.intermNode), (yylsp[-6]));
     }
-#line 5333 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5343 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 316: /* $@17: %empty  */
-#line 1652 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1662 "/home/aaaapai/项目/angle/glslang/glslang.y"
          {
         context->beginLoop(ELoopDoWhile, (yylsp[0]));
         context->onDoLoopBegin();
     }
-#line 5342 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5352 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 317: /* $@18: %empty  */
-#line 1655 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1665 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                             {
         context->onDoLoopConditionBegin();
     }
-#line 5350 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5360 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 318: /* iteration_statement: DO $@17 statement_with_scope WHILE LEFT_PAREN $@18 expression RIGHT_PAREN SEMICOLON  */
-#line 1657 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1667 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                        {
         (yyval.interm.intermNode) = context->addLoop(ELoopDoWhile, 0, (yyvsp[-2].interm.intermTypedNode), 0, (yyvsp[-6].interm.intermNode), (yylsp[-5]));
     }
-#line 5358 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5368 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 319: /* $@19: %empty  */
-#line 1660 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1670 "/home/aaaapai/项目/angle/glslang/glslang.y"
                      { context->symbolTable.push(); context->beginLoop(ELoopFor, (yylsp[-1])); }
-#line 5364 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5374 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 320: /* $@20: %empty  */
-#line 1660 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1670 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                                                                            {
         context->onLoopConditionBegin((yyvsp[0].interm.intermNode), (yylsp[0]));
     }
-#line 5372 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5382 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 321: /* iteration_statement: FOR LEFT_PAREN $@19 for_init_statement $@20 for_rest_statement RIGHT_PAREN statement_no_new_scope  */
-#line 1662 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1672 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                                             {
         context->symbolTable.pop();
         (yyval.interm.intermNode) = context->addLoop(ELoopFor, (yyvsp[-4].interm.intermNode), (yyvsp[-2].interm.nodePair).node1, reinterpret_cast<TIntermTyped*>((yyvsp[-2].interm.nodePair).node2), (yyvsp[0].interm.intermNode), (yylsp[-7]));
     }
-#line 5381 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5391 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 322: /* for_init_statement: expression_statement  */
-#line 1669 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1679 "/home/aaaapai/项目/angle/glslang/glslang.y"
                            {
         context->endStatementWithValue((yyvsp[0].interm.intermNode));
         (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode);
     }
-#line 5390 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5400 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 323: /* for_init_statement: declaration_statement  */
-#line 1673 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1683 "/home/aaaapai/项目/angle/glslang/glslang.y"
                             {
         (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode);
     }
-#line 5398 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5408 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 324: /* conditionopt: condition  */
-#line 1679 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1689 "/home/aaaapai/项目/angle/glslang/glslang.y"
                 {
         (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode);
     }
-#line 5406 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5416 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 325: /* conditionopt: %empty  */
-#line 1682 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1692 "/home/aaaapai/项目/angle/glslang/glslang.y"
                         {
         (yyval.interm.intermNode) = nullptr;
     }
-#line 5414 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5424 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 326: /* for_rest_statement: conditionopt SEMICOLON  */
-#line 1688 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1698 "/home/aaaapai/项目/angle/glslang/glslang.y"
                              {
         context->onLoopConditionEnd((yyvsp[-1].interm.intermNode), (yylsp[-1]));
         context->onLoopContinueEnd(nullptr, (yylsp[-1]));
         (yyval.interm.nodePair).node1 = (yyvsp[-1].interm.intermNode);
         (yyval.interm.nodePair).node2 = 0;
     }
-#line 5425 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5435 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 327: /* $@21: %empty  */
-#line 1694 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1704 "/home/aaaapai/项目/angle/glslang/glslang.y"
                              {
         context->onLoopConditionEnd((yyvsp[-1].interm.intermNode), (yylsp[-1]));
     }
-#line 5433 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5443 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 328: /* for_rest_statement: conditionopt SEMICOLON $@21 expression  */
-#line 1696 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1706 "/home/aaaapai/项目/angle/glslang/glslang.y"
                  {
         context->onLoopContinueEnd((yyvsp[0].interm.intermTypedNode), (yylsp[0]));
         (yyval.interm.nodePair).node1 = (yyvsp[-3].interm.intermNode);
         (yyval.interm.nodePair).node2 = (yyvsp[0].interm.intermTypedNode);
     }
-#line 5443 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5453 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 329: /* jump_statement: CONTINUE SEMICOLON  */
-#line 1704 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1714 "/home/aaaapai/项目/angle/glslang/glslang.y"
                          {
         (yyval.interm.intermNode) = context->addBranch(EOpContinue, (yylsp[-1]));
     }
-#line 5451 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5461 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 330: /* jump_statement: BREAK SEMICOLON  */
-#line 1707 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1717 "/home/aaaapai/项目/angle/glslang/glslang.y"
                       {
         (yyval.interm.intermNode) = context->addBranch(EOpBreak, (yylsp[-1]));
     }
-#line 5459 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5469 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 331: /* jump_statement: RETURN SEMICOLON  */
-#line 1710 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1720 "/home/aaaapai/项目/angle/glslang/glslang.y"
                        {
         (yyval.interm.intermNode) = context->addBranch(EOpReturn, (yylsp[-1]));
     }
-#line 5467 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5477 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 332: /* jump_statement: RETURN expression SEMICOLON  */
-#line 1713 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1723 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                   {
         (yyval.interm.intermNode) = context->addBranch(EOpReturn, (yyvsp[-1].interm.intermTypedNode), (yylsp[-2]));
     }
-#line 5475 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5485 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 333: /* jump_statement: DISCARD SEMICOLON  */
-#line 1716 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1726 "/home/aaaapai/项目/angle/glslang/glslang.y"
                         {
         (yyval.interm.intermNode) = context->addBranch(EOpKill, (yylsp[-1]));
     }
-#line 5483 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5493 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 334: /* translation_unit: external_declaration  */
-#line 1724 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1734 "/home/aaaapai/项目/angle/glslang/glslang.y"
                            {
         (yyval.interm.intermBlock) = new TIntermBlock();
         (yyval.interm.intermBlock)->setLine((yyloc));
         (yyval.interm.intermBlock)->appendStatement((yyvsp[0].interm.intermNode));
         context->setTreeRoot((yyval.interm.intermBlock));
     }
-#line 5494 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5504 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 335: /* translation_unit: translation_unit external_declaration  */
-#line 1730 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1740 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                             {
         (yyval.interm.intermBlock)->appendStatement((yyvsp[0].interm.intermNode));
     }
-#line 5502 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5512 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 336: /* external_declaration: function_definition  */
-#line 1736 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1746 "/home/aaaapai/项目/angle/glslang/glslang.y"
                           {
         (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode);
     }
-#line 5510 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5520 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 337: /* external_declaration: declaration  */
-#line 1739 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1749 "/home/aaaapai/项目/angle/glslang/glslang.y"
                   {
         (yyval.interm.intermNode) = (yyvsp[0].interm.intermNode);
     }
-#line 5518 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5528 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 338: /* $@22: %empty  */
-#line 1745 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1755 "/home/aaaapai/项目/angle/glslang/glslang.y"
                          {
         context->parseFunctionDefinitionHeader((yylsp[0]), (yyvsp[0].interm).function, &((yyvsp[0].interm).intermFunctionPrototype));
     }
-#line 5526 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5536 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
   case 339: /* function_definition: function_prototype $@22 compound_statement_no_new_scope  */
-#line 1748 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1758 "/home/aaaapai/项目/angle/glslang/glslang.y"
                                     {
         (yyval.interm.intermNode) = context->addFunctionDefinition((yyvsp[-2].interm).intermFunctionPrototype, (yyvsp[0].interm.intermBlock), (yylsp[-2]));
     }
-#line 5534 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5544 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
     break;
 
 
-#line 5538 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
+#line 5548 "/home/aaaapai/项目/angle/glslang/glslang_tab_autogen.cpp"
 
       default: break;
     }
@@ -5738,7 +5742,7 @@ yyreturnlab:
   return yyresult;
 }
 
-#line 1753 "/home/aaaapai/项目/angle/glslang/glslang.y"
+#line 1763 "/home/aaaapai/项目/angle/glslang/glslang.y"
 
 
 int glslang_parse(TParseContext* context) {
