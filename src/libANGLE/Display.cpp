@@ -1689,7 +1689,7 @@ Error Display::initialize()
     ConfigSet &configSet = mConfigSet.getMutable(initKey);
     configSet            = mImplementation->generateConfigs();
         
-    if (mConfigSet.size() == 0) [[unlikely]]
+    if (ConfigSet.size() == 0) [[unlikely]]
     {
         mImplementation->terminate();
         return egl::Error(EGL_NOT_INITIALIZED, "No configs were generated.");
