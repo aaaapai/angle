@@ -404,6 +404,11 @@ void Renderer::ensureCapsInitialized() const
     // Enable EXT_texture_shadow_lod
     mNativeExtensions.textureShadowLodEXT = true;
 
+    // Enable EXT_multi_draw_arrays.  The draw commands are emulated by issuing one draw per
+    // (first, count) / (count, indices) pair through MultiDraw*General, so no Vulkan feature is
+    // required.
+    mNativeExtensions.multiDrawArraysEXT = true;
+
     // Enable EXT_multi_draw_indirect
     mNativeExtensions.multiDrawIndirectEXT = true;
     mNativeLimitations.multidrawEmulated   = false;
