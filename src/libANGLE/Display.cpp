@@ -1688,16 +1688,11 @@ Error Display::initialize()
 
     ConfigSet &configSet = mConfigSet.getMutable(initKey);
     configSet            = mImplementation->generateConfigs();
-    if (mConfigSet.get().empty())
-    {
-        ConfigSet &configSet = mConfigSet.getMutable(initKey);
-        configSet            = mImplementation->generateConfigs();
         
-        if (configSet.empty()) [[unlikely]]
-        {
-            mImplementation->terminate();
-            return egl::Error(EGL_NOT_INITIALIZED, "No configs were generated.");
-        }
+    if (mConfigSet.size() == 0) [[unlikely]]
+    {
+        mImplementation->terminate();
+        return egl::Error(EGL_NOT_INITIALIZED, "No configs were generated.");
     }
 
     // OpenGL ES1 is implemented in the frontend, explicitly add ES1 support to all configs
