@@ -603,15 +603,19 @@ void* try_load_once(std::string_view native_dir,
 
     // 3. Probe the linkerhook ABI.
     //    v1 exports `linker_hook_set_handles`; v2 exports
-    //    `fcl_linkerhook_driver_state` and/or `android_load_sphal_library`.
+    //    `fcl_linkerhook_driver_state`.
+    //    NOTE: `android_load_sphal_library` is exported by BOTH v1 (Zalith /
+    //    Pojav) and v2 (FCL) hooks, so it must not be used to identify v2 —
+    //    doing so misclassifies a v1 hook as v1+v2 and skips both the v1
+    //    handshake and the v2 GLOBAL promotion, leaving the hook with a null
+    //    driver handle.  Only `fcl_linkerhook_driver_state` is v2-exclusive.
     auto v1_set_handles  = reinterpret_cast<void (*)(void*, void*, void*)>(
         xdlsym(linkerhook.get(), "linker_hook_set_handles"));
     auto v2_driver_state = reinterpret_cast<int (*)()>(
         xdlsym(linkerhook.get(), "fcl_linkerhook_driver_state"));
 
     const bool has_v1 = (v1_set_handles  != nullptr);
-    const bool has_v2 = (v2_driver_state != nullptr) ||
-                        (xdlsym(linkerhook.get(), "android_load_sphal_library") != nullptr);
+    const bool has_v2 = (v2_driver_state != nullptr);
 
     if (!has_v1 && !has_v2) {
         dlog("[try] unrecognized liblinkerhook ABI (no v1/v2 markers found)");
@@ -639,7 +643,9 @@ void* try_load_once(std::string_view native_dir,
     //    v2 lazy-loads its own driver on the first android_dlopen_ext("vulkan.*"),
     //    so any explicit preload from us would duplicate work in a different
     //    namespace and can conflict — skip it entirely.
-    if (has_v1 && !has_v2) {
+    //    Prefer v1 whenever its explicit handshake symbol is present: that is
+    //    the only way a Zalith/Pojav-style hook can ever receive a driver handle.
+    if (has_v1) {
         driver = linker_ns_dlopen(driver_path, RTLD_LOCAL | RTLD_NOW);
         if (!driver) {
             dlog("[try] v1: failed to load driver \"{}\"", driver_path);
