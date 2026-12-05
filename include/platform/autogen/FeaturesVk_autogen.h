@@ -1082,6 +1082,12 @@ struct FeaturesVk : FeatureSetBase
         &members,
     };
 
+    FeatureInfo allowGraphicsPipelineLibraryForTesting = {
+        "allowGraphicsPipelineLibraryForTesting",
+        FeatureCategory::VulkanFeatures,
+        &members,
+    };
+
     FeatureInfo preferMonolithicPipelinesOverLibraries = {
         "preferMonolithicPipelinesOverLibraries",
         FeatureCategory::VulkanWorkarounds,
@@ -1883,6 +1889,12 @@ struct FeaturesVk : FeatureSetBase
     FeatureInfo disableRGB888RecordableBit = {
         "disableRGB888RecordableBit",
         FeatureCategory::VulkanAppWorkarounds,
+        &members,
+    };
+
+    FeatureInfo dumpSPIRV = {
+        "dumpSPIRV",
+        FeatureCategory::VulkanFeatures,
         &members,
     };
 

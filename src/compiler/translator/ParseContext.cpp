@@ -20,6 +20,7 @@
 #include <anglebase/sha1.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <array>
 
 #include "common/angleutils.h"
 #include "common/mathutil.h"
@@ -957,6 +958,7 @@ TParseContext::TParseContext(TSymbolTable &symt,
       mDeclaringMain(false),
       mMainFunction(nullptr),
       mIsReturnVisitedInMain(false),
+      mCurrentFunctionReturnCount(0),
       mValidateESSL100Limitations(
           ShouldEnforceESSL100LoopAndIndexingLimitations(spec, mShaderVersion)),
       mFragmentOutputIndex1Used(false),
@@ -1121,89 +1123,66 @@ bool TParseContext::parseVectorFields(const TSourceLoc &line,
     }
     fieldOffsets->resize(fieldCount);
 
-    enum
+    enum VectorFieldSet
     {
         exyzw,
         ergba,
         estpq
-    } fieldSet[4];
+    };
+    std::array<VectorFieldSet, 4> fieldSet;
 
     for (unsigned int i = 0u; i < fieldOffsets->size(); ++i)
     {
         switch (compString[i])
         {
             case 'x':
-                ANGLE_UNSAFE_TODO({
-                    (*fieldOffsets)[i] = 0;
-                    fieldSet[i]        = exyzw;
-                })
+                (*fieldOffsets)[i] = 0;
+                fieldSet[i]        = exyzw;
                 break;
             case 'r':
-                ANGLE_UNSAFE_TODO({
-                    (*fieldOffsets)[i] = 0;
-                    fieldSet[i]        = ergba;
-                })
+                (*fieldOffsets)[i] = 0;
+                fieldSet[i]        = ergba;
                 break;
             case 's':
-                ANGLE_UNSAFE_TODO({
-                    (*fieldOffsets)[i] = 0;
-                    fieldSet[i]        = estpq;
-                })
+                (*fieldOffsets)[i] = 0;
+                fieldSet[i]        = estpq;
                 break;
             case 'y':
-                ANGLE_UNSAFE_TODO({
-                    (*fieldOffsets)[i] = 1;
-                    fieldSet[i]        = exyzw;
-                })
+                (*fieldOffsets)[i] = 1;
+                fieldSet[i]        = exyzw;
                 break;
             case 'g':
-                ANGLE_UNSAFE_TODO({
-                    (*fieldOffsets)[i] = 1;
-                    fieldSet[i]        = ergba;
-                })
+                (*fieldOffsets)[i] = 1;
+                fieldSet[i]        = ergba;
                 break;
             case 't':
-                ANGLE_UNSAFE_TODO({
-                    (*fieldOffsets)[i] = 1;
-                    fieldSet[i]        = estpq;
-                })
+                (*fieldOffsets)[i] = 1;
+                fieldSet[i]        = estpq;
                 break;
             case 'z':
-                ANGLE_UNSAFE_TODO({
-                    (*fieldOffsets)[i] = 2;
-                    fieldSet[i]        = exyzw;
-                })
+                (*fieldOffsets)[i] = 2;
+                fieldSet[i]        = exyzw;
                 break;
             case 'b':
-                ANGLE_UNSAFE_TODO({
-                    (*fieldOffsets)[i] = 2;
-                    fieldSet[i]        = ergba;
-                })
+                (*fieldOffsets)[i] = 2;
+                fieldSet[i]        = ergba;
                 break;
             case 'p':
-                ANGLE_UNSAFE_TODO({
-                    (*fieldOffsets)[i] = 2;
-                    fieldSet[i]        = estpq;
-                })
+                (*fieldOffsets)[i] = 2;
+                fieldSet[i]        = estpq;
                 break;
 
             case 'w':
-                ANGLE_UNSAFE_TODO({
-                    (*fieldOffsets)[i] = 3;
-                    fieldSet[i]        = exyzw;
-                })
+                (*fieldOffsets)[i] = 3;
+                fieldSet[i]        = exyzw;
                 break;
             case 'a':
-                ANGLE_UNSAFE_TODO({
-                    (*fieldOffsets)[i] = 3;
-                    fieldSet[i]        = ergba;
-                })
+                (*fieldOffsets)[i] = 3;
+                fieldSet[i]        = ergba;
                 break;
             case 'q':
-                ANGLE_UNSAFE_TODO({
-                    (*fieldOffsets)[i] = 3;
-                    fieldSet[i]        = estpq;
-                })
+                (*fieldOffsets)[i] = 3;
+                fieldSet[i]        = estpq;
                 break;
             default:
                 error(line, "illegal vector field selection", compString);
@@ -1221,7 +1200,7 @@ bool TParseContext::parseVectorFields(const TSourceLoc &line,
 
         if (i > 0)
         {
-            if (ANGLE_UNSAFE_TODO(fieldSet[i] != fieldSet[i - 1]))
+            if (fieldSet[i] != fieldSet[i - 1])
             {
                 error(line, "illegal - vector component fields not from the same set", compString);
                 return false;
@@ -2283,6 +2262,64 @@ void TParseContext::checkNestingLevel(const TSourceLoc &line)
     if (mControlFlow.size() > static_cast<size_t>(mResources.MaxStatementDepth))
     {
         error(line, "statement is too deeply nested", "");
+    }
+}
+
+void TParseContext::checkControlFlowMergeBranches(TOperator branchOp, const TSourceLoc &line)
+{
+    const uint64_t maxBranches = mResources.MaxControlFlowMergeBranches;
+    bool exceeded              = false;
+
+    const char *token = "";
+    switch (branchOp)
+    {
+        case EOpBreak:
+            token = "break";
+            break;
+        case EOpContinue:
+            token = "continue";
+            break;
+        case EOpReturn:
+            token = "return";
+            if (++mCurrentFunctionReturnCount == maxBranches + 1)
+            {
+                exceeded = true;
+            }
+            break;
+        case EOpKill:
+            // discard does not branch to a control-flow merge point.
+            return;
+        default:
+            UNREACHABLE();
+            break;
+    }
+
+    // Unwind enclosing scopes from innermost to outermost until reaching the branch target.
+    // Every switch or loop exited along the way (including switches crossed by `continue` in IR
+    // and all enclosing switches/loops crossed by `return`) gains a merge branch.
+    for (ControlFlow &controlFlow : angle::Reversed(mControlFlow))
+    {
+        if (controlFlow.type != ControlFlowType::Loop &&
+            controlFlow.type != ControlFlowType::Switch)
+        {
+            continue;
+        }
+
+        if (++controlFlow.mergeBranchCount == maxBranches + 1)
+        {
+            exceeded = true;
+        }
+        if (branchOp == EOpBreak ||
+            (branchOp == EOpContinue && controlFlow.type == ControlFlowType::Loop))
+        {
+            break;
+        }
+    }
+
+    if (exceeded)
+    {
+        error(line, "Number of control-flow merge branches exceeds implementation-defined limit",
+              token);
     }
 }
 
@@ -6810,8 +6847,9 @@ void TParseContext::parseFunctionDefinitionHeader(const TSourceLoc &location,
     }
 
     // Remember the return type for later checking for return statements.
-    mCurrentFunction      = function;
-    mFunctionReturnsValue = false;
+    mCurrentFunction            = function;
+    mFunctionReturnsValue       = false;
+    mCurrentFunctionReturnCount = 0;
     // The function is about to be defined
     mDefinedFunctions.insert(function);
 
@@ -7210,14 +7248,19 @@ TIntermDeclaration *TParseContext::addInterfaceBlock(
     // Ensure there are no duplicate field names
     checkDoesNotHaveDuplicateFieldNames(fieldList, nameLine);
 
-    const bool isGLPerVertex = blockName == "gl_PerVertex";
+    TTypeQualifier typeQualifier = typeQualifierBuilder.getVariableTypeQualifier(mDiagnostics);
+
+    const bool isGLPerVertex =
+        mShaderType != GL_COMPUTE_SHADER && mShaderType != GL_FRAGMENT_SHADER &&
+        blockName == "gl_PerVertex" &&
+        ((IsVaryingOut(typeQualifier.qualifier) && typeQualifier.qualifier != EvqPatchOut) ||
+         (IsVaryingIn(typeQualifier.qualifier) && typeQualifier.qualifier != EvqPatchIn &&
+          mShaderType != GL_VERTEX_SHADER));
     // gl_PerVertex is allowed to be redefined and therefore not reserved
-    if (!isGLPerVertex || mShaderType == GL_COMPUTE_SHADER || mShaderType == GL_FRAGMENT_SHADER)
+    if (!isGLPerVertex)
     {
         checkIsNotReserved(nameLine, blockName);
     }
-
-    TTypeQualifier typeQualifier = typeQualifierBuilder.getVariableTypeQualifier(mDiagnostics);
 
     const bool isUniformOrBuffer =
         typeQualifier.qualifier == EvqUniform || typeQualifier.qualifier == EvqBuffer;
@@ -7638,16 +7681,13 @@ TIntermDeclaration *TParseContext::addInterfaceBlock(
     SymbolType instanceSymbolType = SymbolType::UserDefined;
     if (isGLPerVertex)
     {
-        // Mark gl_PerVertex as built-in if usage is not erroneous.  If it is, there will be failure
-        // elsewhere that validates gl_PerVertex cannot be used when not a built-in.
-        if (IsVaryingOut(typeQualifier.qualifier) && mShaderType != GL_FRAGMENT_SHADER &&
-            mShaderType != GL_COMPUTE_SHADER)
+        // Mark gl_PerVertex as built-in if usage is not erroneous.
+        if (IsVaryingOut(typeQualifier.qualifier))
         {
             instanceSymbolType      = SymbolType::BuiltIn;
             typeQualifier.qualifier = EvqPerVertexOut;
         }
-        else if (IsVaryingIn(typeQualifier.qualifier) && mShaderType != GL_VERTEX_SHADER &&
-                 mShaderType != GL_FRAGMENT_SHADER && mShaderType != GL_COMPUTE_SHADER)
+        else if (IsVaryingIn(typeQualifier.qualifier))
         {
             instanceSymbolType      = SymbolType::BuiltIn;
             typeQualifier.qualifier = EvqPerVertexIn;
@@ -9498,6 +9538,17 @@ bool TParseContext::checkCase(const TSourceLoc &line, int64_t caseValue, const c
         error(line, "case and default labels need to be inside switch statements", caseOrDefault);
         return false;
     }
+    const uint64_t maxBranches = mResources.MaxControlFlowMergeBranches;
+    if (++mControlFlow.back().caseLabelCount > maxBranches)
+    {
+        if (mControlFlow.back().caseLabelCount == maxBranches + 1)
+        {
+            error(line,
+                  "Number of control-flow merge branches exceeds implementation-defined limit",
+                  caseOrDefault);
+        }
+        return false;
+    }
     for (int64_t existingCaseLabel : mControlFlow.back().caseLabels)
     {
         if (caseValue == existingCaseLabel)
@@ -10288,6 +10339,9 @@ TIntermBranch *TParseContext::addBranch(TOperator op,
         }
         mIRBuilder.branchReturnValue();
     }
+
+    checkControlFlowMergeBranches(op, loc);
+
     TIntermBranch *node = new TIntermBranch(op, expression);
     node->setLine(loc);
     return node;

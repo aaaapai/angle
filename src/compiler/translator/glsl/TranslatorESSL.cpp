@@ -121,9 +121,16 @@ bool TranslatorESSL::translate(TIntermBlock *root,
 
         // anglebug.com/42265954: The ESSL spec has a bug with images as function arguments. The
         // recommended workaround is to inline functions that accept image arguments.
-        if (shaderVer >= 310 && !MonomorphizeUnsupportedFunctions(
-                                    this, root, &getSymbolTable(),
-                                    UnsupportedFunctionArgsBitSet{UnsupportedFunctionArgs::Image}))
+        //
+        // Additionally, some drivers don't handle structs with samplers passed to functions
+        // correctly.
+        UnsupportedFunctionArgsBitSet monomorphizeFlags{
+            UnsupportedFunctionArgs::StructContainingSamplers};
+        if (shaderVer >= 310)
+        {
+            monomorphizeFlags.set(UnsupportedFunctionArgs::Image);
+        }
+        if (!MonomorphizeUnsupportedFunctions(this, root, &getSymbolTable(), monomorphizeFlags))
         {
             return false;
         }
@@ -143,6 +150,16 @@ bool TranslatorESSL::translate(TIntermBlock *root,
         {
             return false;
         }
+    }
+
+    // TOutputESSL outputs every precision qualifier as highp with ignorePrecisionQualifiers.  Make
+    // the default precisions highp as well, so that anything still relying on them (such as
+    // expressions without any precision-qualified operand) is evaluated at highp too.  Like the
+    // rest of the translator, this assumes highp support in fragment shaders.
+    if (compileOptions.ignorePrecisionQualifiers)
+    {
+        sink << "precision highp float;\n";
+        sink << "precision highp int;\n";
     }
 
     // Write emulated built-in functions if needed.

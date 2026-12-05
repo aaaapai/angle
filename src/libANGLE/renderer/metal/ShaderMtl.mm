@@ -94,9 +94,15 @@ std::shared_ptr<ShaderTranslateTask> ShaderMtl::compile(const gl::Context *conte
     options->metal.UBOArgumentBufferBindingIndex = mtl::kUBOArgumentBufferBindingIndex;
     options->metal.ssboBindingIndexStart         = mtl::kSSBOBindingIndexStart;
 
-    options->metal.allowSamplerCompareGradient =
-        displayMtl->getFeatures().allowSamplerCompareGradient.enabled;
+    options->metal.emulateSamplerCompareGradient =
+        displayMtl->getFeatures().emulateSamplerCompareGradient.enabled;
     options->metal.writeHelperSampleMask = displayMtl->getFeatures().writeHelperSampleMask.enabled;
+    options->metal.useBarycentricCoordinatesForHelperInvocations =
+        displayMtl->getFeatures().useBarycentricCoordinatesForHelperInvocations.enabled;
+    options->metal.obscureIndirectIndices =
+        displayMtl->getFeatures().obscureIndirectIndices.enabled;
+    options->metal.obscureIndirectIndicesWithExtractBits =
+        displayMtl->getFeatures().obscureIndirectIndicesWithExtractBits.enabled;
 
     // GL_ANGLE_shader_pixel_local_storage.
     if (displayMtl->getNativeExtensions().shaderPixelLocalStorageANGLE)

@@ -206,8 +206,9 @@ class GenMetalTraverser : public TIntermTraverser
     size_t mDriverUniformsBindingIndex     = 0;
     size_t mUBOArgumentBufferBindingIndex  = 0;
     size_t mSSBOBindingIndexStart          = 0;
-    bool mRasterOrderGroupsSupported       = false;
-    bool mWriteHelperSampleMask            = false;
+    bool mRasterOrderGroupsSupported            = false;
+    bool mWriteHelperSampleMask                 = false;
+    bool mObscureIndirectIndicesWithExtractBits = false;
 };
 }  // anonymous namespace
 
@@ -238,7 +239,8 @@ GenMetalTraverser::GenMetalTraverser(const TCompiler &compiler,
       mSSBOBindingIndexStart(compileOptions.metal.ssboBindingIndexStart),
       mRasterOrderGroupsSupported(compileOptions.pls.fragmentSyncType ==
                                   ShFragmentSynchronizationType::RasterOrderGroups_Metal),
-      mWriteHelperSampleMask(ppc.writeHelperSampleMask)
+      mWriteHelperSampleMask(ppc.writeHelperSampleMask),
+      mObscureIndirectIndicesWithExtractBits(ppc.obscureIndirectIndicesWithExtractBits)
 {
     // ES 3.1: 在遍历任何节点之前预注册 compute builtin 的重命名。
     //
@@ -928,6 +930,13 @@ void GenMetalTraverser::emitPostQualifier(const EmitVariableDeclarationConfig &e
             if (evdConfig.isMainParameter)
             {
                 mOut << " [[sample_mask]]";
+            }
+            break;
+
+        case TQualifier::EvqBaryCoordInternal:
+            if (evdConfig.isMainParameter)
+            {
+                mOut << " [[barycentric_coord]]";
             }
             break;
 
@@ -1882,8 +1891,24 @@ bool GenMetalTraverser::visitBinary(Visit, TIntermBinary *binaryNode)
             }
             else
             {
+                const TQualifier qualifier = leftType.getQualifier();
+                const bool obscureWithExtractBits =
+                    mObscureIndirectIndicesWithExtractBits &&
+                    !IsOpaqueType(leftType.getBasicType()) &&
+                    !leftType.isStructureContainingSamplers() && !leftType.isInterfaceBlock() &&
+                    qualifier != EvqFragData && qualifier != EvqSecondaryFragDataEXT &&
+                    qualifier != EvqFragmentOut && qualifier != EvqFragmentInOut &&
+                    qualifier != EvqClipDistance && qualifier != EvqCullDistance;
                 mOut << "ANGLE_int_clamp(";
+                if (obscureWithExtractBits)
+                {
+                    mOut << "metal::extract_bits(";
+                }
                 groupedTraverse(rightNode);
+                if (obscureWithExtractBits)
+                {
+                    mOut << ", 0u, 32u)";
+                }
                 mOut << ", 0, ";
                 if (leftType.isUnsizedArray())
                 {

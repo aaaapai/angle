@@ -282,6 +282,7 @@
 534082926 WIN INTEL VULKAN : TransformFeedbackTestIOBlocks.Interleaved/* = SKIP
 534082926 WIN INTEL VULKAN : TransformFeedbackTestVkEvent.BufferVkEventUAF/* = SKIP
 534082926 WIN INTEL VULKAN : TransformFeedbackTest.StaleBufferBinding/* = SKIP
+534082926 WIN INTEL VULKAN : TransformFeedbackTest.StaleBufferBindingInactiveXfb/* = SKIP
 40096690 WIN INTEL VULKAN : TextureBufferTestES31.UseAsXFBThenAsTextureBuffer/* = SKIP
 
 // Failures on Intel Comet Lake S UHD Graphics 630 (8086:9bc5-31.0.101.2111)
@@ -389,10 +390,6 @@
 390710636 LINUX NVIDIA VULKAN : TextureBorderClampTestES32.CustomBorderColorWithStencil/* = SKIP
 
 // Failures on NVIDIA GTX 1660 driver 31.0.15.4601
-42267037 WIN NVIDIA VULKAN : RobustResourceInitTest.MaskedStencilClear/ES2_Vulkan_AllocateNonZeroMemory = SKIP
-42267037 WIN NVIDIA VULKAN : RobustResourceInitTestES3.MaskedStencilClearBuffer/ES3_Vulkan_AllocateNonZeroMemory = SKIP
-42267037 WIN NVIDIA VULKAN : Texture2DTestES3.TexImageWithStencilData/ES3_Vulkan_AllocateNonZeroMemory = SKIP
-42267037 WIN NVIDIA VULKAN : Texture2DTestES3.TexImageWithStencilPBO/ES3_Vulkan_AllocateNonZeroMemory = SKIP
 42267037 WIN NVIDIA VULKAN : Texture2DTestES3.TexStorage2DSimultaneousUseOfMultipleYuvSourcesNoData/* = SKIP
 42267037 LINUX NVIDIA VULKAN : ParallelShaderCompileTestES31.LinkAndDispatchManyPrograms/ES3_1_Vulkan_EnableParallelCompileAndLink_VaryingsRequireMatchingPrecisionInSpirv = SKIP
 42267037 WIN NVIDIA GLES : TextureCubeTestES3.SpecifyAndSampleFromBaseLevel1/* = SKIP
@@ -423,11 +420,11 @@
 557268102 LINUX NVIDIA VULKAN : GLSLTest_ES3.LiteralInfinityOutput/* = SKIP
 557268102 LINUX NVIDIA VULKAN : GLSLTest_ES3.LiteralNegativeInfinityOutput/* = SKIP
 
-557268102 LINUX NVIDIA VULKAN : RobustResourceInitTest.MaskedStencilClear/ES2_Vulkan_AllocateNonZeroMemory = SKIP
-557268102 LINUX NVIDIA VULKAN : RobustResourceInitTestES3.MaskedStencilClearBuffer/ES3_Vulkan_AllocateNonZeroMemory = SKIP
-557268102 LINUX NVIDIA VULKAN : Texture2DTestES3.TexImageWithStencilData/ES3_Vulkan_AllocateNonZeroMemory = SKIP
-
-557268102 LINUX NVIDIA VULKAN : Texture2DTestES3.TexImageWithStencilPBO/ES3_Vulkan_AllocateNonZeroMemory = SKIP
+557268102 NVIDIA VULKAN : RobustResourceInitTest.MaskedStencilClear/ES2_Vulkan_AllocateNonZeroMemory = SKIP
+557268102 NVIDIA VULKAN : RobustResourceInitTestES3.MaskedStencilClearBuffer/ES3_Vulkan_AllocateNonZeroMemory = SKIP
+557268102 NVIDIA VULKAN : RobustResourceInitTestES3.StencilOnlyMaskedStencilClearBufferfi/ES3_Vulkan_AllocateNonZeroMemory = SKIP
+557268102 NVIDIA VULKAN : Texture2DTestES3.TexImageWithStencilData/ES3_Vulkan_AllocateNonZeroMemory = SKIP
+557268102 NVIDIA VULKAN : Texture2DTestES3.TexImageWithStencilPBO/ES3_Vulkan_AllocateNonZeroMemory = SKIP
 
 557268102 LINUX NVIDIA OPENGL : HardenedTransformFeedbackTest.VertexBufferBoundForTransformFeedback/* = SKIP
 557268102 LINUX NVIDIA OPENGL : SimpleUniformTest.MiddleInactiveUniform/* = SKIP
@@ -760,6 +757,21 @@
 // New failures on MacBookPro16,1 macOS 14.4.1
 369540617 MAC METAL AMD : PolygonModeTest.DrawLinesWithDepthOffset/* = SKIP
 
+// Likely point_size reserves a varying slot
+570876469 MAC METAL AMD : GLSLMaxVaryingDerivativesTest_ES3.*/* = SKIP
+570876469 MAC METAL INTEL : GLSLMaxVaryingDerivativesTest_ES3.*/* = SKIP
+
+// Derivatives differ along the shared edge of two triangles
+570876469 MAC METAL AMD : GLSLHelperInvocationDerivativesTest_ES3.Dfdx/* = SKIP
+570876469 MAC METAL AMD : GLSLHelperInvocationDerivativesTest_ES3.Dfdy/* = SKIP
+570876469 MAC METAL AMD : GLSLHelperInvocationDerivativesTest_ES3.Fwidth/* = SKIP
+570876469 MAC METAL AMD : GLSLHelperInvocationDerivativesTest_ES3.Texture2DBias/* = SKIP
+570876469 MAC METAL AMD : GLSLHelperInvocationDerivativesTest_ES3.Texture2DProjBias/* = SKIP
+570876469 MAC METAL AMD : GLSLHelperInvocationDerivativesTest_ES3.TextureBias/* = SKIP
+570876469 MAC METAL AMD : GLSLHelperInvocationDerivativesTest_ES3.TextureOffsetBias/* = SKIP
+570876469 MAC METAL AMD : GLSLHelperInvocationDerivativesTest_ES3.TextureProjBias/* = SKIP
+570876469 MAC METAL AMD : GLSLHelperInvocationDerivativesTest_ES3.TextureProjOffsetBias/* = SKIP
+
 351275980 MAC METAL : GLSLTest_ES3.DynamicIndexingOfSwizzledLValuesShouldWork2/* = SKIP
 351275980 IOS METAL : GLSLTest_ES3.DynamicIndexingOfSwizzledLValuesShouldWork2/* = SKIP
 
@@ -805,6 +817,10 @@
 581233444 WIN D3D11 : EGLSurfaceTest3.BlitColorDepthStencilWithLargerReadSurface/* = SKIP
 584386494 WIN D3D11 : StateChangeTestES3.BlendFunciBlendEquationiAllAttachments/* = SKIP
 588002787 WIN D3D11 : GLSLTest_ES3.BitwiseShiftAndPrecedence/* = SKIP
+// D3D11 does not support inverted depth ranges (near > far).
+42261135 WIN D3D11 : GLSLTest.InvertedDepthRange/* = SKIP
+// FXC (D3DCompile) is superlinear on thousands of branches inside dynamic loops.
+580898635 WIN D3D11 : GLSLValidationTest_ES3.TooManyControlFlowMergeBranches/* = SKIP
 
 // Android
 42264624 ANDROID GLES : GLSLTest_ES3.InitGlobalComplexConstant/* = SKIP
@@ -866,7 +882,8 @@
 
 // Pixel 4 expectations.
 42264513 PIXEL4ORXL GLES : BlitFramebufferTest.BlitSRGBToRGBOversizedDestArea/* = SKIP
-42261117 PIXEL4ORXL GLES : RobustResourceInitTestES3.MaskedDepthClearBufferfi/* = SKIP
+42261117 PIXEL4ORXL GLES : RobustResourceInitTestES3.DepthStencilMaskedDepthClearBufferfi/* = SKIP
+42261117 PIXEL4ORXL GLES : RobustResourceInitTestES3.DepthOnlyMaskedDepthClearBufferfi/* = SKIP
 42265770 PIXEL4ORXL GLES : BlitFramebufferTest.Blit3D/* = SKIP
 42265770 PIXEL4ORXL GLES : BlitFramebufferTest.Blit2DArray/* = SKIP
 42265770 PIXEL4ORXL GLES : BlitFramebufferTest.Blit3DTo2DArray/* = SKIP
@@ -924,6 +941,7 @@
 42264981 PIXEL4ORXL GLES : RobustResourceInitTestES3.CheckDefaultDepthStencilRenderbufferIsCleared/* = SKIP
 42264981 PIXEL4ORXL GLES : RobustResourceInitTestES3.CheckDepthStencilRenderbufferIsCleared/* = SKIP
 42264981 PIXEL4ORXL GLES : RobustResourceInitTestES3.CheckMultisampleDepthStencilRenderbufferIsCleared/* = SKIP
+479224190 PIXEL4ORXL GLES : SamplerArrayTest.ForLoopIndexingArrayOfStructsWithSamplerArray/* = SKIP
 42264513 PIXEL4ORXL GLES : SimpleStateChangeTestES31.ClearThenSampleWithCompute/* = SKIP
 42264513 PIXEL4ORXL GLES : SimpleStateChangeTestES31.InvalidateThenStorageWriteThenBlend/* = SKIP
 42264513 PIXEL4ORXL GLES : SimpleStateChangeTestES31.TransformFeedbackThenReadWithCompute/* = SKIP
@@ -1050,6 +1068,18 @@
 42267061 PIXEL4ORXL : FramebufferTest_ES31.MultisampleResolveMultipleTimesWithDrawInBetween/* = SKIP
 42267061 PIXEL4ORXL : FramebufferTest_ES31.MultisampleResolveBothAttachments/* = SKIP
 
+// Derivatives differ along the shared edge of two triangles
+570876469 PIXEL4ORXL GLES : GLSLHelperInvocationDerivativesTest_ES3.Dfdx/* = SKIP
+570876469 PIXEL4ORXL GLES : GLSLHelperInvocationDerivativesTest_ES3.Dfdy/* = SKIP
+570876469 PIXEL4ORXL GLES : GLSLHelperInvocationDerivativesTest_ES3.Texture/* = SKIP
+570876469 PIXEL4ORXL GLES : GLSLHelperInvocationDerivativesTest_ES3.Texture2D/* = SKIP
+570876469 PIXEL4ORXL GLES : GLSLHelperInvocationDerivativesTest_ES3.Texture2DProjVec3/* = SKIP
+570876469 PIXEL4ORXL GLES : GLSLHelperInvocationDerivativesTest_ES3.Texture2DProjVec4/* = SKIP
+570876469 PIXEL4ORXL GLES : GLSLHelperInvocationDerivativesTest_ES3.TextureOffset/* = SKIP
+570876469 PIXEL4ORXL GLES : GLSLHelperInvocationDerivativesTest_ES3.TextureProjOffset/* = SKIP
+570876469 PIXEL4ORXL GLES : GLSLHelperInvocationDerivativesTest_ES3.TextureProjVec3/* = SKIP
+570876469 PIXEL4ORXL GLES : GLSLHelperInvocationDerivativesTest_ES3.TextureProjVec4/* = SKIP
+
 // Pixel 6 expectations.
 40096826 PIXEL6 VULKAN : BlitFramebufferTest.OOBWrite/* = SKIP
 40096826 PIXEL6 VULKAN : BufferSubDataTest.MapInvalidateThenBufferSubData/* = SKIP
@@ -1128,7 +1158,8 @@
 42267029 PIXEL6 VULKAN : VulkanPerformanceCounterTest.RenderToTextureDepthStencilTextureShouldNotLoad/* = SKIP
 42267029 PIXEL6 VULKAN : VulkanPerformanceCounterTest_DepthStencilLoadStoreOps.RenderToTextureUninitializedAndUnusedDepthStencil/* = SKIP
 509210196 PIXEL6 VULKAN : FramebufferTest_ES31.AttachToMultipleCubeFacesThenMSRTT/* = SKIP
-509210196 PIXEL10 VULKAN : FramebufferTest_ES31.AttachToMultipleCubeFacesThenMSRTT/* = SKIP
+591236512 PIXEL6 VULKAN : MultiviewSingleSampledRenderTest.TextureUploadThenDraw/* = SKIP
+591236512 PIXEL6 VULKAN : MultiviewSingleSampledRenderTest.TexturePartialUploadThenDraw/* = SKIP
 // New failures after AP1A.240405.002 upgrade
 336847261 PIXEL6 VULKAN : StateChangeTestES3.LineWidth/* = SKIP
 
@@ -1269,7 +1300,6 @@
 480069042 PIXEL10 GLES : GLSLConstantFoldingTest_ES31.NamedArrayOfArrayIndex/* = SKIP
 480069042 PIXEL10 GLES : GLSLTest_ES31.ArrayOfArrayConstantFolding/* = SKIP
 480069042 PIXEL10 GLES : GLSLTest_ES31.ArrayOfArrayConstantFoldingLocal/* = SKIP
-480069042 PIXEL10 GLES : GLSLTest.NestedStructsWithSamplersAsFunctionArg/* = SKIP
 480069042 PIXEL10 GLES : GLSLTest.SwizzledChainedAssign/* = SKIP
 480069042 PIXEL10 GLES : GLSLTest.SwizzledChainedAssignIncrement/* = SKIP
 480069042 PIXEL10 GLES : GLSLTest_ES3.CompoundMultiplyMatrixValidNonSquareDimensions/* = SKIP
@@ -1358,6 +1388,7 @@
 480069042 PIXEL10 GLES : MSRTTTest.RenderbufferCopyTexSubImageTest/* = SKIP
 480069042 PIXEL10 GLES : MSRTTTest.RenderbufferDrawCopyDrawThenMaskedClear/* = SKIP
 480069042 PIXEL10 GLES : MSRTTTest.RenderbufferDrawCopyThenBlend/* = SKIP
+480069042 PIXEL10 GLES : MSRTTES3Test.BlitFramebufferNonZeroLevelTest/* = SKIP
 480069042 PIXEL10 GLES : MipmapTest.DefineValidExtraLevelAndUseItLater/* = SKIP
 480069042 PIXEL10 GLES : MipmapTest.GenerateMipmapAfterModifyingBaseLevel/* = SKIP
 480069042 PIXEL10 GLES : MipmapTest.GenerateMipmapAfterSingleLevelDraw/* = SKIP
@@ -1448,7 +1479,6 @@
 480069042 PIXEL10 GLES : SampleVariablesTest.SampleMask/* = SKIP
 480069042 PIXEL10 GLES : SampleVariablesTest.SampleMaskIn/* = SKIP
 480069042 PIXEL10 GLES : SamplerArrayAsFunctionParameterTest.SamplerArrayAsFunctionParameter/* = SKIP
-480069042 PIXEL10 GLES : SamplerInStructArrayAsFunctionParameterTest.SamplerInStructArrayAsFunctionParameter/* = SKIP
 480069042 PIXEL10 GLES : ShaderStorageBufferTest31.LoadAndStoreBooleanVarAndVec2/* = SKIP
 480069042 PIXEL10 GLES : ShaderStorageBufferTest31.LoadAndStoreBooleanVec3/* = SKIP
 480069042 PIXEL10 GLES : ShaderStorageBufferTest31.UnsizedArrayLength/* = SKIP
@@ -1573,11 +1603,11 @@
 565453056 PIXEL10 GLES : Texture3DTestES3.UploadLayerThenBlend/* = SKIP
 565453056 PIXEL10 GLES : RobustResourceInitTestES3.DrawToSliceOf3DBlendReadback/* = SKIP
 567159166 PIXEL10 GLES : GLSLTest_ES3.StructWithOnlySamplersRHSOfCommaWithSideEffect/* = SKIP
-567159166 PIXEL10 GLES : GLSLTest_ES3.StructWithOnlySamplersRHSOfCommaWithSideEffectAsFuncArg/* = SKIP
 573760547 PIXEL10 GLES : GLSLTest_ES3.SamplerInStructAsFunctionArgInCommaCornerCase/* = SKIP
 573760547 PIXEL10 GLES : GLSLTest_ES3.SamplerInStructAsFunctionArgInCommaCornerCase2/* = SKIP
 573760547 PIXEL10 GLES : GLSLTest_ES3.SamplerInStructAsFunctionArgInCommaCornerCase3/* = SKIP
 573760547 PIXEL10 GLES : GLSLTest_ES3.StructWithSamplerRHSOfCommaWithSideEffectAndIndexed/* = SKIP
+573760547 PIXEL10 GLES : GLSLTest_ES3.StructWithSamplerAfterDeadStructWithSampler/* = SKIP
 578128193 PIXEL10 GLES : RobustResourceInitTestES3.UploadToNonZeroSliceBlendReadback/* = SKIP
 578128193 PIXEL10 GLES : RobustResourceInitTestES3.PBOUploadToNonZeroSliceBlendReadback/* = SKIP
 577540877 PIXEL10 GLES : StateChangeTestES3.SampleCoverage/* = SKIP
@@ -1591,6 +1621,7 @@
 582923452 PIXEL10 GLES : StateChangeTestES3.BlendEnableiAllAttachments/* = SKIP
 582923452 PIXEL10 GLES : StateChangeTestES3.DrawBuffersWithAdvancedBlend/* = SKIP
 580873376 PIXEL10 GLES : GLSLTest_ES3.InterpolateOnVaryingWithPrecisionMismatch/* = SKIP
+589044955 PIXEL10 GLES : GLSLTest_ES3.DynamicIndexingWithCommaAndSideEffects/* = SKIP
 // PowerVR 25.1 GLES fails to compile this nested loop/switch shader when both
 // ensureLoopForwardProgress and the Mali-only emitWhileAsForWithLatch feature are enabled.
 542746807 PIXEL10 GLES : EmitWhileAsForWithLatchTest.NestedForSwitchWhileContinueVectorOut/*_EmitWhileAsForWithLatch* = SKIP
@@ -1607,6 +1638,7 @@
 480069042 PIXEL10 VULKAN : ExternalBufferTestES31.getBufferParameter/* = SKIP
 480069042 PIXEL10 VULKAN : FramebufferTest_ES31.DepthStencilResolveThenDrawWithoutResolve/* = SKIP
 536046166 PIXEL10 VULKAN : FramebufferTest_ES31.MultisampleResolveWithBlitInto3DTexture/* = SKIP
+509210196 PIXEL10 VULKAN : FramebufferTest_ES31.AttachToMultipleCubeFacesThenMSRTT/* = SKIP
 480069042 PIXEL10 VULKAN : GLSLTest_ES31.ArrayOfArrayOfSamplerDynamicIndexEXT/* = SKIP
 480069042 PIXEL10 VULKAN : GLSLTest_ES31.ArrayOfArrayOfSamplerDynamicIndexOES/* = SKIP
 480069042 PIXEL10 VULKAN : GLSLTest_ES31.ArrayOfArrayOfSamplerInStructDynamicIndex/* = SKIP
@@ -1668,6 +1700,8 @@
 456812545 PIXEL10 VULKAN : GLSLTest_ES3.DynamicWriteStaticReadVaryingArray/* = SKIP
 575891844 PIXEL10 VULKAN : StateChangeTestES31.PatchVertices/ES3_1_Vulkan_*NoSupportsExtendedDynamicState2* = SKIP
 577276050 PIXEL10 VULKAN : StateChangeTestES3.DepthClamp/* = SKIP
+591236512 PIXEL10 VULKAN : MultiviewSingleSampledRenderTest.TextureUploadThenDraw/* = SKIP
+591236512 PIXEL10 VULKAN : MultiviewSingleSampledRenderTest.TexturePartialUploadThenDraw/* = SKIP
 
 // Some Metal tests fail on iOS Intel simulator
 40096874 IOS METAL : CubeMapTextureTest.SampleCoordinateTransformGrad/* = SKIP
@@ -1944,6 +1978,8 @@
 
 // Timeout with SwiftShader due to large workloads
 42265860 SWIFTSHADER : Texture2DTest.ManySupersedingTextureUpdates/* = SKIP
+579595687 SWIFTSHADER : DeleteBuffersTest.DeleteBufferFollowedByQueryPollingAndFenceSync/* = SKIP
+579595687 SWIFTSHADER : DeleteBuffersTest.QueuedDeletionWithQueryPollingDoesNotCrash/* = SKIP
 
 // GL, GLES run into issues with cleanup
 42265964 WIN OpenGL : EGLMultiContextTest.ReuseUnterminatedDisplay/* = SKIP
@@ -2709,26 +2745,28 @@
 578990332 WGPU : BlitFramebufferTest.BlitToDepthStencilCubeMapSingleFace/* = SKIP
 42266907 WGPU : DebugMarkerTest.Rendering/* = SKIP
 42266907 WGPU : DepthStencilTest.StencilOnlyEmulatedWithPacked/* = SKIP
-42267100 WGPU : GLSLTest.SwizzledChainedAssignIncrement/* = SKIP
+42267100 AST WGPU : GLSLTest.SwizzledChainedAssignIncrement/* = SKIP
 42267100 AST WGPU : GLSLTest.MaxVaryingVec4_TwoBuiltins/* = SKIP
 42267100 AST WGPU : GLSLTest.MaxVaryingVec4_ThreeBuiltins/* = SKIP
-42267100 WGPU : GLSLTest.MaxVaryingVec3Array/* = SKIP
-42267100 WGPU : GLSLTest.MaxVaryingVec3ArrayAndOneFloatArray/* = SKIP
-42267100 WGPU : GLSLTest.MaxVaryingVec2Arrays/* = SKIP
+42267100 AST WGPU : GLSLTest.MaxVaryingVec3Array/* = SKIP
+42267100 AST WGPU : GLSLTest.MaxVaryingVec3ArrayAndOneFloatArray/* = SKIP
+42267100 AST WGPU : GLSLTest.MaxVaryingVec2Arrays/* = SKIP
 42267100 AST WGPU : GLSLTest.VerifyMaxVertexUniformVectorsWithSamplers/* = SKIP
 42267100 AST WGPU : GLSLTest.TextureLODRewriteInVertexShader/* = SKIP
-42267100 WGPU : GLSLTest.ArrayOfStructContainingArrayOfSamplers/* = SKIP
+42267100 AST WGPU : GLSLTest.ArrayOfStructContainingArrayOfSamplers/* = SKIP
+42267100 WGPU : GLSLTest.ArrayOfArrayOfSamplerVsComma2/* = SKIP
+42267100 WGPU : GLSLTest.ArrayOfArrayOfSamplerVsComma3/* = SKIP
 42267100 AST WGPU : GLSLTest.RenderTrisWithPointCoord/* = SKIP
-42267100 WGPU : GLSLTest.VaryingMatrixArray/* = SKIP
+42267100 AST WGPU : GLSLTest.VaryingMatrixArray/* = SKIP
 42267100 AST WGPU : GLSLTest.InactiveVaryingInVertexActiveInFragment/* = SKIP
 42267100 AST WGPU : GLSLTest.StructsWithSamplersAsFunctionArgWithPrototype/* = SKIP
 42267100 AST WGPU : GLSLTest.StructsWithSamplersAsFunctionArgWithPrototypeAndUnnamedParam/* = SKIP
-42267100 WGPU : GLSLTest.ArrayOfStructsWithSamplersAsFunctionArg/* = SKIP
-42267100 WGPU : GLSLTest.StructWithSamplerArrayAsFunctionArg/* = SKIP
-42267100 WGPU : GLSLTest.SamplerInStructAsFunctionArg/* = SKIP
-42267100 WGPU : GLSLTest.SamplerInStructAsVoidFunctionArg/* = SKIP
+42267100 AST WGPU : GLSLTest.ArrayOfStructsWithSamplersAsFunctionArg/* = SKIP
+42267100 AST WGPU : GLSLTest.StructWithSamplerArrayAsFunctionArg/* = SKIP
+42267100 AST WGPU : GLSLTest.SamplerInStructAsFunctionArg/* = SKIP
+42267100 AST WGPU : GLSLTest.SamplerInStructAsVoidFunctionArg/* = SKIP
 42266907 WGPU : GLSLTest_ES3.StructWithSamplerRHSOfCommaWithSideEffectAndIndexed/* = SKIP
-42267100 WGPU : GLSLTest.SamplersInStructNoNameCollision2/* = SKIP
+42267100 AST WGPU : GLSLTest.SamplersInStructNoNameCollision2/* = SKIP
 42267100 WGPU : GLSLTest.PointCoordConsistency/* = SKIP
 42267100 WGPU : GLSLTest.ScreenFlipCauseStandardDerivativesWrong/* = SKIP
 42267100 AST WGPU : GLSLTest.FragCoordConsistency/* = SKIP
@@ -2755,6 +2793,8 @@
 42267100 AST WGPU : GLSLTest.ConstantFalseLoopConditionControlFlowSideEffects/* = SKIP
 42267100 AST WGPU : GLSLValidationTest.VectorScalarArithmeticWithSideEffectInLoop/* = SKIP
 42267100 AST WGPU : GLSLTestNoValidation.DepthRangeUniforms/* = SKIP
+42267100 AST WGPU : GLSLTest.DepthRangeInShader/* = SKIP
+42267100 AST WGPU : GLSLTest.InvertedDepthRange/* = SKIP
 42266907 WGPU : IncompleteTextureTest.IncompleteTexture2D/* = SKIP
 42266907 WGPU : IncompleteTextureTest.UpdateTexture/* = SKIP
 42266907 WGPU : IndexBufferOffsetTest.DrawArraysLineLoopFollowedByDrawElementsTriangle/* = SKIP
@@ -2781,10 +2821,15 @@
 42266907 WGPU : RobustResourceInitTest.SampleReinitSampleRGB/* = SKIP
 42266907 WGPU : RobustResourceInitTest.TexImageThenSubImage/* = SKIP
 42266907 AST WGPU : Sampler2DAsFunctionParameterTest.Sampler2DAsFunctionParameter/* = SKIP
-42266907 WGPU : SamplerArrayAsFunctionParameterTest.SamplerArrayAsFunctionParameter/* = SKIP
-42266907 WGPU : SamplerArrayTest.SamplerArrayDraw/* = SKIP
-42266907 WGPU : SamplerInNestedStructAsFunctionParameterTest.SamplerInNestedStructAsFunctionParameter/* = SKIP
-42266907 WGPU : SamplerInStructArrayAsFunctionParameterTest.SamplerInStructArrayAsFunctionParameter/* = SKIP
+42266907 AST WGPU : SamplerArrayAsFunctionParameterTest.SamplerArrayAsFunctionParameter/* = SKIP
+42266907 AST WGPU : SamplerArrayTest.SamplerArrayDraw/* = SKIP
+42267100 AST WGPU : SamplerArrayTest.NoNameCollisionWithScalarSampler/* = SKIP
+42267100 AST WGPU : SamplerArrayTest.ForLoopIndexingCubeWithBias/* = SKIP
+42267100 AST WGPU : SamplerArrayTest.ForLoopIndexingArrayOfStructsWithSamplerArray/* = SKIP
+42267100 AST WGPU : SamplerArrayTest.ForLoopIndexing/* = SKIP
+42267100 AST WGPU : SamplerArrayTest.ForLoopIndexingInVertexShader/* = SKIP
+42266907 AST WGPU : SamplerInNestedStructAsFunctionParameterTest.SamplerInNestedStructAsFunctionParameter/* = SKIP
+42266907 AST WGPU : SamplerInStructArrayAsFunctionParameterTest.SamplerInStructArrayAsFunctionParameter/* = SKIP
 42267100 WGPU : GLSLTest_ES3.SamplerInStructAsFunctionArgInCommaCornerCase/* = SKIP
 42267100 WGPU : GLSLTest_ES3.SamplerInStructAsFunctionArgInCommaCornerCase2/* = SKIP
 42267100 WGPU : GLSLTest_ES3.SamplerInStructAsFunctionArgInCommaCornerCase3/* = SKIP
@@ -2806,7 +2851,7 @@
 42266907 WGPU : SixteenBppTextureTest.RGB565Validation/* = SKIP
 42266907 WGPU : SixteenBppTextureTest.RGBA4444Validation/* = SKIP
 42266907 WGPU : SixteenBppTextureTest.RGBA5551Validation/* = SKIP
-42266907 WGPU : StateChangeRenderTest.DepthRangeUpdates/* = SKIP
+42266907 AST WGPU : StateChangeRenderTest.DepthRangeUpdates/* = SKIP
 42266907 WGPU : StateChangeRenderTest.RecreateTexture/* = SKIP
 42266907 WGPU : StateChangeTest.DisablingBufferedVertexAttribute/* = SKIP
 42266907 WGPU : StateChangeTest.MultiContextVertexAttribute/* = SKIP
@@ -2819,7 +2864,7 @@
 42266907 WGPU : TriangleFanDrawTest.DrawTriangleFan/* = SKIP
 42266907 WGPU : TriangleFanDrawTest.DrawTriangleFanElements/* = SKIP
 42266907 AST WGPU : UniformTest.SamplerUniformsAppearOnce/* = SKIP
-42266907 WGPU : UniformTest.UnusedUniformsInSamplerArray/* = SKIP
+42266907 AST WGPU : UniformTest.UnusedUniformsInSamplerArray/* = SKIP
 42266907 WGPU : UnpackAlignmentTest.Alignment1AUByte/* = SKIP
 42266907 WGPU : UnpackAlignmentTest.Alignment1LAUByte/* = SKIP
 42266907 WGPU : UnpackAlignmentTest.Alignment1LUByte/* = SKIP
@@ -2884,27 +2929,39 @@
 418022112 WGPU : ImageTest.SourceCubeAndSameTargetTextureWithEachCubeFace/* = SKIP
 423702346 WGPU : SimpleUniformTestES3.PackUniformFP16Test/* = SKIP
 // GLSLTest_ES3 tests failing on legacy AST WGSL translator
+42267100 AST WGPU : GLSLTest_ES3.AlphaBlendNoAlphaChannelInDst/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.AmbiguousHLSLIntegerFunctionParameters/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.ArrayConstructorStatement/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.ArrayInitializerInForLoopInit/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.ArrayVariableShadowVsMultiDeclarationsInLoop*/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.AssignToSwizzled*/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.BitwiseShiftAndPrecedence/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.CaseFallThroughAfterIf/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.CentroidVaryingMatrixArray/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.CompareEqualityOfArrayOf*/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.CompareInequalityOfArrayOf*/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.ComplexVaryingStructsUsedInFragmentShader/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.ConditionInitializerDeclaresVariable/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.ConstStructInsideExpression/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.DeadCodeIsPruned/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.DerivativeInLoopWithUniformBranch/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.EmptyBodyAfterPrunedIfWithReturn/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.ErrorMessageOfVaryingStructField*/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.FlatVaryingMatrixArray/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.FragCoordZW/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.FragmentShaderOutputArray/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.InactiveVaryingArrayUnusedInFragmentShader/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.InactiveVaryingStructUnusedInFragmentShader/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.InterfaceVsPrivateVariableNameCollision/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.MixFloatFloatBool*/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.MixedPrecisionFragmentInputArrayCopy/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.MixedPrecisionUniformArrayComparison/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.MultipleDeclarationWithCommaOperator*/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.NamelessStructsIdenticalVariableNames/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.NestedFloorWithLargeMultiplierInside/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.NestedSwitchContinueInEnclosingLoop2/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.NestedSwitchContinueInEnclosingLoop3/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.NestedSwitchWithVariableDeclarationInside/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.NonScalarEqualOperator/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.PointCoordBeforeFragCoord/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.SamplerInStructRHSOfCommaWithSideEffect/* = SKIP
@@ -2914,29 +2971,28 @@
 42267100 AST WGPU : GLSLTest_ES3.StructConstructorComplexExpressionWithArrayConstant/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.StructConstructorDefaultReturnWithArrayMember/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.StructWithOnlySamplersRHSOfCommaWithSideEffect/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.StructWithOnlySamplersRHSOfCommaWithSideEffectAsFuncArg/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.SwitchBreakOrReturnInsideBlocks/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.SwitchFallThroughCodeDuplication/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.SwitchFallThroughComplex/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.SwitchFinalCaseHasEmpty*/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.SwitchWithShadowVariableDeclaration*/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.SwitchWithVariableDeclarationInside/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.UintCastToBoolFromInterfaceBlocks/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.UnaryMinusOperatorUnsignedInt/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.UnderscoresWorkWithOutArrays/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.UniformReferencedOnlyInArrayConstructorStatement/* = SKIP
 42267100 AST WGPU : GLSLTest_ES3.VariableDeclaredInCaseDeadCode*/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.VaryingMatrixArrayNaming2/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.VaryingStructNotDeclaredInFragmentShader/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.VaryingStructNotStaticallyUsedInFragmentShader/* = SKIP
+42267100 AST WGPU : GLSLTest_ES3.VaryingStructUsedInFragmentShader/* = SKIP
 // Failing GLSLTest_ES3 tests on WebGPU (both IR and AST)
-42267100 WGPU : GLSLTest_ES3.AlphaBlendNoAlphaChannelInDst/* = SKIP
 42267100 WGPU : GLSLTest_ES3.AlphaBlendNoAlphaChannelInSrcAndDst/* = SKIP
 42267100 WGPU : GLSLTest_ES3.ArrayLengthInVectorConstructor/* = SKIP
-42267100 WGPU : GLSLTest_ES3.CaseFallThroughAfterIf/* = SKIP
-42267100 WGPU : GLSLTest_ES3.CentroidVaryingMatrixArray/* = SKIP
-42267100 WGPU : GLSLTest_ES3.ComplexVaryingStructsUsedInFragmentShader/* = SKIP
-42267100 WGPU : GLSLTest_ES3.DynamicIndexingOfSwizzledLValuesShouldWork/* = SKIP
-42267100 WGPU : GLSLTest_ES3.DynamicIndexingOfSwizzledLValuesShouldWork2/* = SKIP
 42267100 WGPU : GLSLTest_ES3.DynamicWriteStaticReadVaryingArray/* = SKIP
-42267100 WGPU : GLSLTest_ES3.FlatVaryingMatrixArray/* = SKIP
 42267100 WGPU : GLSLTest_ES3.FlatVaryingUsedInFoldedTernary/* = SKIP
-42267100 WGPU : GLSLTest_ES3.FragmentShaderOutputArray/* = SKIP
 42267100 WGPU : GLSLTest_ES3.GLVertexID*/* = SKIP
-42267100 WGPU : GLSLTest_ES3.InactiveVaryingArrayUnusedInFragmentShader/* = SKIP
-42267100 WGPU : GLSLTest_ES3.InactiveVaryingStructUnusedInFragmentShader/* = SKIP
 42267100 WGPU : GLSLTest_ES3.InoutWithArrayRefs/* = SKIP
 42267100 WGPU : GLSLTest_ES3.LiteralInfinityOutput/* = SKIP
 42267100 WGPU : GLSLTest_ES3.LiteralNegativeInfinityOutput/* = SKIP
@@ -2944,35 +3000,20 @@
 42267100 WGPU : GLSLTest_ES3.LotsOfFieldsInStruct/* = SKIP
 42267100 WGPU : GLSLTest_ES3.MaxVaryingWithFeedbackAndGLline/* = SKIP
 42267100 WGPU : GLSLTest_ES3.MixedRowAndColumnMajorMatrices_*/* = SKIP
-42267100 WGPU : GLSLTest_ES3.NamelessStructsIdenticalVariableNames/* = SKIP
 42267100 WGPU : GLSLTest_ES3.NamelessUniformBlockTernary/* = SKIP
-42267100 WGPU : GLSLTest_ES3.NestedSwitchWithVariableDeclarationInside/* = SKIP
 42267100 WGPU : GLSLTest_ES3.NonStructMemberAsFunctionArgument/* = SKIP
 42267100 WGPU : GLSLTest_ES3.RowMajorMatrix_*/* = SKIP
 42267100 WGPU : GLSLTest_ES3.StructInInterfaceBlock/* = SKIP
-42267100 WGPU : GLSLTest_ES3.SwitchFallThroughCodeDuplication/* = SKIP
-42267100 WGPU : GLSLTest_ES3.SwitchWithVariableDeclarationInside/* = SKIP
 42267100 WGPU : GLSLTest_ES3.TextureLODShadowSamplerInDiscontinuousLoop/* = SKIP
-42267100 WGPU : GLSLTest_ES3.UnderscoresWorkWithOutArrays/* = SKIP
 42267100 WGPU : GLSLTest_ES3.UniformBlock*/* = SKIP
 42267100 WGPU : GLSLTest_ES3.UnsuccessfulLinkFollowedByAnotherLink/* = SKIP
 42267100 WGPU : GLSLTest_ES3.UnsuccessfulRelinkWithBindAttribLocation/* = SKIP
 42267100 WGPU : GLSLTest_ES3.VaryingAnonymousStruct*/* = SKIP
-42267100 WGPU : GLSLTest_ES3.VaryingMatrixArrayNaming2/* = SKIP
-42267100 WGPU : GLSLTest_ES3.VaryingStructNotDeclaredInFragmentShader/* = SKIP
-42267100 WGPU : GLSLTest_ES3.VaryingStructNotStaticallyUsedInFragmentShader/* = SKIP
-42267100 WGPU : GLSLTest_ES3.VaryingStructUsedInFragmentShader/* = SKIP
 42267100 WGPU : GLSLTest_ES3.VaryingStructWithInlineDefinition/* = SKIP
 42267100 WGPU : GLSLTest_ES3.VaryingStructWithInlineDefinition2/* = SKIP
-42267100 WGPU : GLSLTest_ES3.WriteIntoDynamicIndexingOfSwizzledVector/* = SKIP
 // Temporary IR skips for GLSLTest_ES3 tests passing on AST, unskipped as IR features land
-42267100 IR WGPU : GLSLTest_ES3.ArrayLengthIn*MatrixConstructor/* = SKIP
 42267100 IR WGPU : GLSLTest_ES3.ArrayVariableShadowVsMultiDeclarationsInLoop2/* = SKIP
 42267100 IR WGPU : GLSLTest_ES3.ErrorMessageOfLinkInterfaceBlock*/* = SKIP
-42267100 IR WGPU : GLSLTest_ES3.MonomorphizeForAndContinue/* = SKIP
-42267100 IR WGPU : GLSLTest_ES3.SamplerInStructRHSOfCommaWithSideEffectWithSelectField/* = SKIP
-42267100 IR WGPU : GLSLTest_ES3.StructWithOnlySamplersRHSOfCommaWithSideEffectAsFuncArg/* = SKIP
-42267100 IR WGPU : GLSLTest_ES3.VaryingMatrices/* = SKIP
 438268609 WGPU : CopyTexImageTest.CopyTex*Cube*/* = SKIP
 // Unimplemented format conversions for image copies
 438268609 WGPU : CopyTexImageTest.RGBAToL*/* = SKIP
@@ -3200,6 +3241,7 @@
 // Untriaged failures on Pixel 10 / GLES
 349994211 IR PIXEL10 GLES : GLSLTest_ES31.StructArraySamplerWithShortCircuitedSideEffectInIndex/* = SKIP
 349994211 IR PIXEL10 GLES : GLSLTest.ConstantFoldedConstantsRetainPrecision/* = SKIP
+349994211 IR PIXEL10 GLES : EmitWhileAsForWithLatchTest.NestedForSwitchWhileContinueVectorOut/* = SKIP
 
 // ClipCullDistance related IR failures on Vulkan
 42264006 IR VULKAN : ClipCullDistanceTest.*GeometryShader/* = SKIP
@@ -3498,13 +3540,6 @@
 42267100 IR WGPU : GLSLTest.OutparamWorksTempArray/* = SKIP
 42267100 IR WGPU : GLSLTest.TernariesWithParams2/* = SKIP
 42267100 IR WGPU : GLSLTest.TernariesWithParams3/* = SKIP
-// Matrix shader I/O not yet implemented
-42267100 IR WGPU : GLSLTest.VaryingMatrix/* = SKIP
-// Multi-element swizzle assignment not yet implemented
-42267100 IR WGPU : GLSLTest.ComplicatedMultielementSwizzle1/* = SKIP
-42267100 IR WGPU : GLSLTest.ComplicatedMultielementSwizzle2/* = SKIP
-// Uniform structs containing arrays of samplers not yet implemented
-42267100 IR WGPU : GLSLTest.InactiveSamplersInStruct/* = SKIP
 
 // D3D11 does not support mixing 3D and non-3D attachments on the same framebuffer.
 574035865 D3D11 : FramebufferTest_ES3.AttachmentWith3DLayers/* = SKIP

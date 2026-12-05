@@ -24,6 +24,8 @@ pub mod rewrite_struct_samplers;
 pub mod scalarize_vec_and_mat_constructor_args;
 pub mod sort_uniforms;
 
+#[cfg(any(angle_enable_hlsl, angle_enable_wgsl))]
+pub mod remove_switch_fall_through;
 #[cfg(any(angle_enable_glsl, angle_enable_hlsl))]
 pub mod rewrite_texel_fetch_offset;
 
@@ -44,13 +46,15 @@ pub mod hlsl {
 pub mod msl {}
 #[cfg(angle_enable_spirv)]
 pub mod spirv {
-    pub mod pass1;
     mod vertex_instance_id;
+    pub mod vertex_pass1;
 }
 #[cfg(angle_enable_wgsl)]
 pub mod wgsl {
     pub mod apply_driver_uniforms;
     pub mod emulate_mutable_function_parameters;
+    pub mod flatten_shader_io;
+    pub mod rewrite_sampler_arrays;
     pub mod rewrite_uniform_layouts;
     pub mod rewrite_unsupported_operations;
 }

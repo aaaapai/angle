@@ -17,9 +17,10 @@ namespace
 {
 // Limits set in sh::InitBuiltInResources().  These are implementation limits that the tests need to
 // be aware of.
-constexpr uint32_t kMaxExpressionComplexity = 256;
-constexpr uint32_t kMaxCallStackDepth       = 256;
-constexpr uint32_t kMaxFunctionParameters   = 255;
+constexpr uint32_t kMaxExpressionComplexity     = 256;
+constexpr uint32_t kMaxControlFlowMergeBranches = 4096;
+constexpr uint32_t kMaxCallStackDepth           = 256;
+constexpr uint32_t kMaxFunctionParameters       = 255;
 
 class GLSLValidationTest : public CompilerTest
 {
@@ -2650,6 +2651,30 @@ void main(){gl_PatchVerticesIn=0;})";
                   "l-value required (can't modify gl_PatchVerticesIn \"gl_PatchVerticesIn\")");
 }
 
+// Test that a uniform/buffer interface block cannot be qualified with patch
+TEST_P(GLSLValidationTest_ES31, PatchInterfaceBlock)
+{
+    ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_EXT_tessellation_shader"));
+
+    {
+        constexpr char kTCS[] = R"(#version 310 es
+#extension GL_EXT_tessellation_shader : require
+    patch uniform Block { float f; };
+    void main(){})";
+        validateError(GL_TESS_CONTROL_SHADER, kTCS,
+                      "'patch' : invalid qualifier: interface blocks must be uniform or buffer");
+    }
+
+    {
+        constexpr char kTES[] = R"(#version 310 es
+#extension GL_EXT_tessellation_shader : require
+    patch buffer Block { float f; };
+    void main(){})";
+        validateError(GL_TESS_EVALUATION_SHADER, kTES,
+                      "'patch' : invalid qualifier: interface blocks must be uniform or buffer");
+    }
+}
+
 // Test that gl_TessCoord cannot be written to.
 TEST_P(GLSLValidationTest_ES31, TessCoordNoWrite)
 {
@@ -3840,6 +3865,319 @@ void main() {
     validateSuccess(GL_COMPUTE_SHADER, kLargeStructArraysInStorageBlockCS);
 }
 
+void AppendConditionalBreakTree(std::ostringstream &stream, int lo, int hi)
+{
+    if (hi - lo == 1)
+    {
+        stream << "if (v != " << lo << ") { x = gl_FragCoord.x + " << (lo + 1) << ".0; break; }\n";
+        return;
+    }
+    const int mid = (lo + hi) / 2;
+    stream << "if (u < " << mid << ") {\n";
+    AppendConditionalBreakTree(stream, lo, mid);
+    stream << "} else {\n";
+    AppendConditionalBreakTree(stream, mid, hi);
+    stream << "}\n";
+}
+
+std::string BuildConditionalBreakTreeFS(int leafCount)
+{
+    std::ostringstream stream;
+    stream << R"(#version 300 es
+precision highp float;
+uniform int u;
+uniform int v;
+out vec4 c;
+void main()
+{
+    float d = gl_FragCoord.y;
+    float x = -1.0;
+    for (;;)
+    {
+)";
+    AppendConditionalBreakTree(stream, 0, leafCount);
+    stream << R"(    }
+    c = vec4(x, d, 0.0, 1.0);
+})";
+    return stream.str();
+}
+
+// Regression test for crbug.com/580898635: verify that shaders with moderate loop-exit fan-in
+// compile cleanly, while shaders exceeding MaxControlFlowMergeBranches (such as the
+// 8,191-predecessor Mesa ACO PoC) are rejected at compile time.
+TEST_P(WebGL2GLSLValidationTest, ExcessiveLoopBreakTreeRejected)
+{
+    const std::string validFS = BuildConditionalBreakTreeFS(64);
+    validateSuccess(GL_FRAGMENT_SHADER, validFS.c_str());
+
+    const std::string overLimitFS = BuildConditionalBreakTreeFS(kMaxControlFlowMergeBranches + 1);
+    validateError(
+        GL_FRAGMENT_SHADER, overLimitFS.c_str(),
+        "'break' : Number of control-flow merge branches exceeds implementation-defined limit");
+
+    const std::string pocFS = BuildConditionalBreakTreeFS(8191);
+    validateError(
+        GL_FRAGMENT_SHADER, pocFS.c_str(),
+        "'break' : Number of control-flow merge branches exceeds implementation-defined limit");
+}
+
+std::string BuildLoopBreakAndContinueFS(uint32_t breakCount, uint32_t continueCount)
+{
+    std::ostringstream s;
+    s << R"(#version 300 es
+precision highp float;
+uniform int u;
+out vec4 c;
+void main()
+{
+    float x = 0.0;
+    for (int iter = 0; iter < u; ++iter)
+    {
+)";
+    for (uint32_t i = 0; i < breakCount; ++i)
+    {
+        s << "        if (u == " << i << ") { x = " << i << ".0; break; }\n";
+    }
+    for (uint32_t i = 0; i < continueCount; ++i)
+    {
+        s << "        if (u == " << (breakCount + i) << ") { x = " << i << ".0; continue; }\n";
+    }
+    s << R"(    }
+    c = vec4(x, 0.0, 0.0, 1.0);
+}
+)";
+    return s.str();
+}
+
+std::string BuildSequentialLoopsFS(uint32_t loopCount, uint32_t breaksPerLoop)
+{
+    std::ostringstream s;
+    s << R"(#version 300 es
+precision highp float;
+uniform int u;
+out vec4 c;
+void main()
+{
+    float x = 0.0;
+)";
+    for (uint32_t loopIdx = 0; loopIdx < loopCount; ++loopIdx)
+    {
+        s << "    for (int i = 0; i < u; ++i) {\n";
+        for (uint32_t i = 0; i < breaksPerLoop; ++i)
+        {
+            s << "        if (u == " << i << ") { x += 1.0; break; }\n";
+        }
+        s << "    }\n";
+    }
+    s << R"(    c = vec4(x, 0.0, 0.0, 1.0);
+}
+)";
+    return s.str();
+}
+
+std::string BuildReturnFS(uint32_t count)
+{
+    std::ostringstream s;
+    s << R"(#version 300 es
+precision highp float;
+uniform int u;
+out vec4 c;
+float helper()
+{
+)";
+    for (uint32_t i = 0; i < count - 1; ++i)
+    {
+        s << "    if (u == " << i << ") { return " << i << ".0; }\n";
+    }
+    s << R"(    return -1.0;
+}
+void main()
+{
+    c = vec4(helper(), 0.0, 0.0, 1.0);
+}
+)";
+    return s.str();
+}
+
+std::string BuildMultipleFunctionsReturnFS(uint32_t functionCount, uint32_t returnsPerFunction)
+{
+    std::ostringstream s;
+    s << R"(#version 300 es
+precision highp float;
+uniform int u;
+out vec4 c;
+)";
+    for (uint32_t fnIdx = 0; fnIdx < functionCount; ++fnIdx)
+    {
+        s << "float helper" << fnIdx << "() {\n";
+        for (uint32_t i = 0; i < returnsPerFunction - 1; ++i)
+        {
+            s << "    if (u == " << i << ") { return " << i << ".0; }\n";
+        }
+        s << R"(    return -1.0;
+}
+)";
+    }
+    s << R"(void main()
+{
+    float x = 0.0;
+)";
+    for (uint32_t fnIdx = 0; fnIdx < functionCount; ++fnIdx)
+    {
+        s << "    x += helper" << fnIdx << "();\n";
+    }
+    s << R"(    c = vec4(x, 0.0, 0.0, 1.0);
+}
+)";
+    return s.str();
+}
+
+std::string BuildLoopBreakAndReturnFS(uint32_t breakCount, uint32_t returnCount)
+{
+    std::ostringstream s;
+    s << R"(#version 300 es
+precision highp float;
+uniform int u;
+out vec4 c;
+float helper()
+{
+    float x = 0.0;
+    for (int iter = 0; iter < u; ++iter)
+    {
+)";
+    for (uint32_t i = 0; i < breakCount; ++i)
+    {
+        s << "        if (u == " << i << ") { x = " << i << ".0; break; }\n";
+    }
+    for (uint32_t i = 0; i < returnCount; ++i)
+    {
+        s << "        if (u == " << (breakCount + i) << ") { return " << i << ".0; }\n";
+    }
+    s << R"(    }
+    return x;
+}
+void main()
+{
+    c = vec4(helper(), 0.0, 0.0, 1.0);
+}
+)";
+    return s.str();
+}
+
+std::string BuildSwitchBreakAndContinueFS(uint32_t breakCount, uint32_t continueCount)
+{
+    std::ostringstream s;
+    s << R"(#version 300 es
+precision highp float;
+uniform int u;
+out vec4 c;
+void main()
+{
+    float x = 0.0;
+    for (int iter = 0; iter < u; ++iter)
+    {
+        switch (u)
+        {
+            default:
+)";
+    for (uint32_t i = 0; i < breakCount; ++i)
+    {
+        s << "                if (u == " << i << ") { x = " << i << ".0; break; }\n";
+    }
+    for (uint32_t i = 0; i < continueCount; ++i)
+    {
+        s << "                if (u == " << (breakCount + i) << ") { x = " << i
+          << ".0; continue; }\n";
+    }
+    s << R"(                break;
+        }
+    }
+    c = vec4(x, 0.0, 0.0, 1.0);
+}
+)";
+    return s.str();
+}
+
+std::string BuildSwitchCaseFS(uint32_t caseCount, bool includeDefault = false)
+{
+    std::ostringstream s;
+    s << R"(#version 300 es
+precision highp float;
+uniform int u;
+out vec4 c;
+void main()
+{
+    float x = 0.0;
+    switch (u)
+    {
+)";
+    for (uint32_t i = 0; i < caseCount; ++i)
+    {
+        s << "        case " << i << ": x = " << i << ".0;\n";
+    }
+    if (includeDefault)
+    {
+        s << "        default: x = -1.0;\n";
+    }
+    s << R"(    }
+    c = vec4(x, 0.0, 0.0, 1.0);
+}
+)";
+    return s.str();
+}
+
+// Verify that MaxControlFlowMergeBranches bounds break, continue, return, switch case labels,
+// and mixed exit paths per merge point while allowing separate loops and functions.
+TEST_P(GLSLValidationTest_ES3, TooManyControlFlowMergeBranches)
+{
+    constexpr char kLimitError[] =
+        "Number of control-flow merge branches exceeds implementation-defined limit";
+
+    validateSuccess(GL_FRAGMENT_SHADER, BuildLoopBreakAndContinueFS(64, 0).c_str());
+    validateError(GL_FRAGMENT_SHADER,
+                  BuildLoopBreakAndContinueFS(kMaxControlFlowMergeBranches + 1, 0).c_str(),
+                  kLimitError);
+
+    validateSuccess(GL_FRAGMENT_SHADER,
+                    BuildLoopBreakAndContinueFS(kMaxControlFlowMergeBranches, 0).c_str());
+
+    // Separate sequential loops and separate functions have independent merge points and should
+    // not share branch counts.
+    // 80 * 64 = 5,120 > kMaxControlFlowMergeBranches
+    validateSuccess(GL_FRAGMENT_SHADER, BuildSequentialLoopsFS(80, 64).c_str());
+    validateSuccess(GL_FRAGMENT_SHADER, BuildMultipleFunctionsReturnFS(80, 64).c_str());
+
+    validateSuccess(GL_FRAGMENT_SHADER, BuildLoopBreakAndContinueFS(0, 64).c_str());
+    validateError(GL_FRAGMENT_SHADER,
+                  BuildLoopBreakAndContinueFS(0, kMaxControlFlowMergeBranches + 1).c_str(),
+                  kLimitError);
+
+    validateSuccess(GL_FRAGMENT_SHADER, BuildReturnFS(64).c_str());
+    validateError(GL_FRAGMENT_SHADER, BuildReturnFS(kMaxControlFlowMergeBranches + 1).c_str(),
+                  kLimitError);
+
+    // Mixed break + continue inside one loop share the loop's merge branch count.
+    validateSuccess(GL_FRAGMENT_SHADER, BuildLoopBreakAndContinueFS(32, 32).c_str());
+    validateError(GL_FRAGMENT_SHADER, BuildLoopBreakAndContinueFS(2048, 2049).c_str(), kLimitError);
+
+    // Mixed break + return inside one loop exits the same loop merge point.
+    validateSuccess(GL_FRAGMENT_SHADER, BuildLoopBreakAndReturnFS(32, 32).c_str());
+    validateError(GL_FRAGMENT_SHADER, BuildLoopBreakAndReturnFS(2048, 2049).c_str(), kLimitError);
+
+    // Mixed break + continue inside a switch nested in a loop both exit the switch merge point
+    // when lowered in IR.
+    validateSuccess(GL_FRAGMENT_SHADER, BuildSwitchBreakAndContinueFS(31, 32).c_str());
+    validateError(GL_FRAGMENT_SHADER, BuildSwitchBreakAndContinueFS(2048, 2048).c_str(),
+                  kLimitError);
+
+    validateSuccess(GL_FRAGMENT_SHADER, BuildSwitchCaseFS(64, true).c_str());
+    validateError(GL_FRAGMENT_SHADER, BuildSwitchCaseFS(kMaxControlFlowMergeBranches + 1).c_str(),
+                  kLimitError);
+    validateError(
+        GL_FRAGMENT_SHADER, BuildSwitchCaseFS(kMaxControlFlowMergeBranches, true).c_str(),
+        "'default' : Number of control-flow merge branches exceeds implementation-defined limit");
+}
+
 // Test that too large color outputs are rejected
 TEST_P(WebGL2GLSLValidationTest, LargeColorOutput)
 {
@@ -3943,6 +4281,33 @@ void main() {})";
     }
 
     {
+        // Cannot use gl_PerVertex as struct
+        constexpr char kVS[] = R"(#version 310 es
+#extension GL_EXT_shader_io_blocks : require
+struct gl_PerVertex{vec4 foo;};
+void main() {})";
+        validateError(GL_VERTEX_SHADER, kVS, "'gl_PerVertex' : reserved built-in name");
+    }
+
+    {
+        // Cannot use gl_PerVertex as uniform block
+        constexpr char kVS[] = R"(#version 310 es
+#extension GL_EXT_shader_io_blocks : require
+uniform gl_PerVertex{vec4 gl_Position;};
+void main() {})";
+        validateError(GL_VERTEX_SHADER, kVS, "'gl_PerVertex' : reserved built-in name");
+    }
+
+    {
+        // Cannot use gl_PerVertex as uniform block with an instance name
+        constexpr char kVS[] = R"(#version 310 es
+#extension GL_EXT_shader_io_blocks : require
+uniform gl_PerVertex{vec4 gl_Position;} instance;
+void main() {})";
+        validateError(GL_VERTEX_SHADER, kVS, "'gl_PerVertex' : reserved built-in name");
+    }
+
+    {
         // out gl_PerVertex without a name is ok.
         constexpr char kVS[] = R"(#version 310 es
 #extension GL_EXT_shader_io_blocks : require
@@ -4034,6 +4399,49 @@ layout (vertices=4) out;
 in gl_PerVertex{vec4 gl_Position;} gl_in;
 void main() {})";
         validateError(GL_TESS_CONTROL_SHADER, kTCS, "'gl_PerVertex' : type must be an array");
+    }
+
+    {
+        // Cannot use out gl_PerVertex with a patch qualifier
+        constexpr char kTCS[] = R"(#version 310 es
+#extension GL_EXT_tessellation_shader : require
+layout (vertices=4) out;
+patch out gl_PerVertex{vec4 gl_Position;} gl_out[];
+void main() {})";
+        validateError(GL_TESS_CONTROL_SHADER, kTCS, "'gl_PerVertex' : reserved built-in name");
+    }
+
+    {
+        // Cannot use in gl_PerVertex with a patch qualifier
+        constexpr char kTCS[] = R"(#version 310 es
+#extension GL_EXT_tessellation_shader : require
+layout (vertices=4) out;
+patch in gl_PerVertex{vec4 gl_Position;} gl_in[];
+void main() {})";
+        validateError(GL_TESS_CONTROL_SHADER, kTCS, "'in' : invalid qualifier combination");
+    }
+
+    {
+        // Cannot use out gl_PerVertex with a flat qualifier
+        constexpr char kTCS[] = R"(#version 310 es
+#extension GL_EXT_tessellation_shader : require
+layout (vertices=4) out;
+flat out gl_PerVertex{vec4 gl_Position;} gl_out[];
+void main() {})";
+        validateError(GL_TESS_CONTROL_SHADER, kTCS,
+                      "'flat out' : invalid qualifier: interface blocks must be uniform or buffer");
+    }
+
+    {
+        // Cannot use in gl_PerVertex with a smooth qualifier
+        constexpr char kTCS[] = R"(#version 310 es
+#extension GL_EXT_tessellation_shader : require
+layout (vertices=4) out;
+smooth in gl_PerVertex{vec4 gl_Position;} gl_in[];
+void main() {})";
+        validateError(
+            GL_TESS_CONTROL_SHADER, kTCS,
+            "'smooth in' : invalid qualifier: interface blocks must be uniform or buffer");
     }
 
     {
@@ -4131,6 +4539,50 @@ layout (isolines, point_mode) in;
 in gl_PerVertex{vec4 gl_Position;} gl_in;
 void main() {})";
         validateError(GL_TESS_EVALUATION_SHADER, kTES, "'gl_PerVertex' : type must be an array");
+    }
+
+    {
+        // Cannot use out gl_PerVertex with a patch qualifier
+        constexpr char kTES[] = R"(#version 310 es
+#extension GL_EXT_tessellation_shader : require
+layout (isolines, point_mode) in;
+patch out gl_PerVertex{vec4 gl_Position;};
+void main() {})";
+        validateError(GL_TESS_EVALUATION_SHADER, kTES,
+                      "'patch' : invalid qualifier: interface blocks must be uniform or buffer");
+    }
+
+    {
+        // Cannot use in gl_PerVertex with a patch qualifier
+        constexpr char kTES[] = R"(#version 310 es
+#extension GL_EXT_tessellation_shader : require
+layout (isolines, point_mode) in;
+patch in gl_PerVertex{vec4 gl_Position;} gl_in[];
+void main() {})";
+        validateError(GL_TESS_EVALUATION_SHADER, kTES, "'gl_PerVertex' : reserved built-in name");
+    }
+
+    {
+        // Cannot use out gl_PerVertex with a smooth qualifier
+        constexpr char kTES[] = R"(#version 310 es
+#extension GL_EXT_tessellation_shader : require
+layout (isolines, point_mode) in;
+smooth out gl_PerVertex{vec4 gl_Position;};
+void main() {})";
+        validateError(
+            GL_TESS_EVALUATION_SHADER, kTES,
+            "'smooth out' : invalid qualifier: interface blocks must be uniform or buffer");
+    }
+
+    {
+        // Cannot use in gl_PerVertex with a flat qualifier
+        constexpr char kTES[] = R"(#version 310 es
+#extension GL_EXT_tessellation_shader : require
+layout (isolines, point_mode) in;
+flat in gl_PerVertex{vec4 gl_Position;} gl_in[];
+void main() {})";
+        validateError(GL_TESS_EVALUATION_SHADER, kTES,
+                      "'flat in' : invalid qualifier: interface blocks must be uniform or buffer");
     }
 
     {
@@ -7429,6 +7881,40 @@ void main()
               + texture(s.textures[1], vec2(0));
 })";
     validateError(GL_FRAGMENT_SHADER, kFS, "arrays of external samplers are currently unsupported");
+}
+
+// Test a corner case bug with the lexer.  The lexer is context sensitive when deciding if an
+// identifier is actually a struct name; it becomes context sensitive by looking up the identifier
+// in the symbol table.  However, this is not always correct because lexing is done before the
+// parser chooses a shift/reduce rule as a result of which it might have closed a scope.
+TEST_P(GLSLValidationTest_ES3, LexerContextSensitiveBug)
+{
+    {
+        // Look up considers |S| as struct name, but it's actually variable
+        constexpr char kFS[] =
+            R"(#version 300 es
+    precision mediump float;
+    void main() {
+        int S;
+        for (struct S { float f; } s;;) if (s.f != 0.);
+        S = 0;  // Note: No tokens between ; in the previous line and S
+    })";
+        validateError(GL_FRAGMENT_SHADER, kFS,
+                      "parser limitation: token was lexed as struct name but it is not");
+    }
+
+    {
+        // Look up considers |S| as struct name, but it's actually undefined
+        constexpr char kFS[] =
+            R"(#version 300 es
+    precision mediump float;
+    void main() {
+        for (struct S { float f; } s;;) if (s.f != 0.);
+        S = 0;  // Note: No tokens between ; in the previous line and S
+    })";
+        validateError(GL_FRAGMENT_SHADER, kFS,
+                      "parser limitation: token was lexed as struct name but it is not");
+    }
 }
 
 class WebGLGLSLValidationExtensionDisableTest : public WebGLGLSLValidationTest

@@ -243,14 +243,7 @@ angle_test("angle_unittests") {
   }
 
   if (angle_enable_vulkan) {
-    sources += [ "compiler_tests/Precise_test.cpp" ]
     sources += angle_unittests_vulkan_sources
-    deps += [
-      "$angle_root/src/common/spirv:angle_spirv_base",
-      "$angle_root/src/common/spirv:angle_spirv_headers",
-      "$angle_root/src/common/spirv:angle_spirv_parser",
-      "${angle_spirv_headers_dir}:spv_headers",
-    ]
   }
 
   if (!is_android && !is_fuchsia && !is_ios) {
@@ -766,6 +759,24 @@ if (build_angle_perftests) {
     if (angle_build_mesa) {
       data_deps += [ "$angle_root/third_party/mesa" ]
     }
+    if (angle_standalone && angle_enable_vulkan && is_android) {
+      data_deps += [ ":wrap_android_blobcache_perf" ]
+    }
+  }
+
+  # android_blobcache_perf.py runs VulkanPipelineBinaryPerf on Android with the
+  # blob cache limits raised. Like the other wrappers, it's for standalone
+  # ANGLE.
+  if (angle_standalone && angle_enable_vulkan && is_android) {
+    action("wrap_android_blobcache_perf") {
+      script = "//scripts/angle_test_wrapper.py"
+
+      outputs = [ "$root_build_dir/android_blobcache_perf" ]
+      args = [
+        rebase_path(outputs[0], root_build_dir),
+        "src/tests/perf_tests/android_blobcache_perf.py",
+      ]
+    }
   }
 }
 
@@ -852,6 +863,7 @@ if (build_angle_trace_tests) {
       "$angle_root/scripts/process_angle_perf_results.py",
       "$angle_root/src/tests/py_utils/angle_metrics.py",
       "$angle_root/src/tests/py_utils/angle_path_util.py",
+      "$angle_root/src/tests/restricted_traces/frame_times_summary.py",
       "$angle_root/src/tests/restricted_traces/restricted_trace_perf.py",
       "$angle_root/src/tests/run_perf_tests.py",
     ]

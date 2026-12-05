@@ -28,6 +28,7 @@
 #include "libANGLE/renderer/vulkan/vk_helpers.h"
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
 
+#include <array>
 #include <type_traits>
 
 namespace rx
@@ -516,13 +517,15 @@ void DeriveRenderingInfo(Renderer *renderer,
     }
 }
 
-void AttachPipelineRenderingInfo(ErrorContext *context,
-                                 const RenderPassDesc &desc,
-                                 DynamicRenderingInfo &renderingInfo,
-                                 GraphicsPipelineSubset subset,
-                                 VkPipelineRenderingCreateInfoKHR *pipelineRenderingInfoOut,
-                                 VkPipelineCreateFlags2CreateInfoKHR *createFlags2,
-                                 VkGraphicsPipelineCreateInfo *createInfoOut)
+void AttachPipelineRenderingInfo(
+    ErrorContext *context,
+    const RenderPassDesc &desc,
+    DynamicRenderingInfo &renderingInfo,
+    GraphicsPipelineSubset subset,
+    VkPipelineRenderingCreateInfoKHR *pipelineRenderingInfoOut,
+    VkRenderingInputAttachmentIndexInfoKHR *inputAttachmentIndexInfoOut,
+    VkPipelineCreateFlags2CreateInfoKHR *createFlags2,
+    VkGraphicsPipelineCreateInfo *createInfoOut)
 {
     *pipelineRenderingInfoOut          = {};
     pipelineRenderingInfoOut->sType    = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
@@ -538,6 +541,24 @@ void AttachPipelineRenderingInfo(ErrorContext *context,
         pipelineRenderingInfoOut->stencilAttachmentFormat = renderingInfo.stencilAttachmentFormat;
     }
     AddToPNextChain(createInfoOut, pipelineRenderingInfoOut);
+
+    // With VK_KHR_dynamic_rendering_local_read, framebuffer fetch reads the color attachments as
+    // input attachments.  Without VkRenderingInputAttachmentIndexInfoKHR, the color attachments
+    // that can be read this way are determined by VkPipelineRenderingCreateInfo's
+    // colorAttachmentCount, which is not provided to the shaders subset, as it should not depend on
+    // the attachment formats.  Instead, the count is provided through
+    // VkRenderingInputAttachmentIndexInfoKHR, leaving the input attachment indices as nullptr to
+    // keep the default identity mapping.
+    if (!GraphicsPipelineHasFragmentOutput(subset) && desc.hasColorFramebufferFetch() &&
+        context->getFeatures().supportsDynamicRenderingLocalRead.enabled)
+    {
+        *inputAttachmentIndexInfoOut = {};
+        inputAttachmentIndexInfoOut->sType =
+            VK_STRUCTURE_TYPE_RENDERING_INPUT_ATTACHMENT_INDEX_INFO_KHR;
+        inputAttachmentIndexInfoOut->colorAttachmentCount =
+            renderingInfo.renderingInfo.colorAttachmentCount;
+        AddToPNextChain(createInfoOut, inputAttachmentIndexInfoOut);
+    }
 
     if (desc.hasFragmentShadingAttachment())
     {
@@ -1613,17 +1634,19 @@ constexpr size_t kTransitionBitShift = kTransitionByteShift + gl::log2(kBitsPerB
 #define ANGLE_GET_INDEXED_TRANSITION_BIT(Member, Index, BitWidth) \
     (((BitWidth * Index) >> kTransitionBitShift) + ANGLE_GET_TRANSITION_BIT(Member))
 
-constexpr char kDescriptorTypeNameMap[][30] = {"sampler",
-                                               "combined image sampler",
-                                               "sampled image",
-                                               "storage image",
-                                               "uniform texel buffer",
-                                               "storage texel buffer",
-                                               "uniform buffer",
-                                               "storage buffer",
-                                               "uniform buffer dynamic",
-                                               "storage buffer dynamic",
-                                               "input attachment"};
+constexpr std::array kDescriptorTypeNameMap = {
+    "sampler",
+    "combined image sampler",
+    "sampled image",
+    "storage image",
+    "uniform texel buffer",
+    "storage texel buffer",
+    "uniform buffer",
+    "storage buffer",
+    "uniform buffer dynamic",
+    "storage buffer dynamic",
+    "input attachment",
+};
 
 // Helpers for creating a readable dump of the graphics pipeline graph.  Each program generates a
 // group of nodes.  The group's description is the common state among all nodes.  Each node contains
@@ -2536,10 +2559,10 @@ void DumpPipelineCacheGraph(
         const char *feedbackDesc = "";
         switch (descAndPipeline.second.getCacheLookUpFeedback())
         {
-            case CacheLookUpFeedback::Hit:
+            case CacheLookUpFeedback::DrawHit:
                 // Default is green already
                 break;
-            case CacheLookUpFeedback::Miss:
+            case CacheLookUpFeedback::DrawMiss:
                 style = "[color=red]";
                 break;
             case CacheLookUpFeedback::LinkedDrawHit:
@@ -2567,6 +2590,14 @@ void DumpPipelineCacheGraph(
             case CacheLookUpFeedback::UtilsMiss:
                 style        = "[color=purple]";
                 feedbackDesc = "(utils)\\n";
+                break;
+            case CacheLookUpFeedback::DispatchHit:
+                style        = "[color=blue]";
+                feedbackDesc = "(dispatch)\\n";
+                break;
+            case CacheLookUpFeedback::DispatchMiss:
+                style        = "[color=orange]";
+                feedbackDesc = "(dispatch)\\n";
                 break;
             default:
                 // No feedback available
@@ -2643,6 +2674,40 @@ FramebufferFetchMode GetProgramFramebufferFetchMode(const gl::ProgramExecutable 
     {
         return hasColorFramebufferFetch ? FramebufferFetchMode::Color : FramebufferFetchMode::None;
     }
+}
+
+CacheLookUpFeedback GetCacheLookUpFeedbackForPipelineSource(const PipelineSource source,
+                                                            const bool isCacheHit)
+{
+    CacheLookUpFeedback feedback = CacheLookUpFeedback::InvalidEnum;
+    switch (source)
+    {
+        case PipelineSource::Draw:
+            feedback = isCacheHit ? CacheLookUpFeedback::DrawHit : CacheLookUpFeedback::DrawMiss;
+            break;
+        case PipelineSource::WarmUp:
+            feedback =
+                isCacheHit ? CacheLookUpFeedback::WarmUpHit : CacheLookUpFeedback::WarmUpMiss;
+            break;
+        case PipelineSource::Utils:
+            feedback = isCacheHit ? CacheLookUpFeedback::UtilsHit : CacheLookUpFeedback::UtilsMiss;
+            break;
+        case PipelineSource::DrawLinked:
+            feedback = isCacheHit ? CacheLookUpFeedback::LinkedDrawHit
+                                  : CacheLookUpFeedback::LinkedDrawMiss;
+            break;
+        case PipelineSource::Dispatch:
+            feedback =
+                isCacheHit ? CacheLookUpFeedback::DispatchHit : CacheLookUpFeedback::DispatchMiss;
+            break;
+        default:
+            UNREACHABLE();
+            break;
+    }
+
+    ASSERT(feedback != CacheLookUpFeedback::InvalidEnum);
+
+    return feedback;
 }
 
 GraphicsPipelineTransitionBits GetGraphicsPipelineTransitionBitsMask(GraphicsPipelineSubset subset)
@@ -3332,6 +3397,7 @@ VkResult GraphicsPipelineDesc::initializePipeline(ErrorContext *context,
                                                   const RenderPass &compatibleRenderPass,
                                                   const PipelineLayout &pipelineLayout,
                                                   const GraphicsPipelineShadersInfo &shaders,
+                                                  PipelineSource source,
                                                   Pipeline *pipelineOut,
                                                   CacheLookUpFeedback *feedbackOut) const
 {
@@ -3491,6 +3557,7 @@ VkResult GraphicsPipelineDesc::initializePipeline(ErrorContext *context,
     // other flag is set.
     DynamicRenderingInfo renderingInfo;
     VkPipelineRenderingCreateInfoKHR pipelineRenderingInfo;
+    VkRenderingInputAttachmentIndexInfoKHR inputAttachmentIndexInfo;
     VkPipelineCreateFlags2CreateInfoKHR createFlags2 = {};
     if (context->getFeatures().preferDynamicRendering.enabled)
     {
@@ -3498,7 +3565,8 @@ VkResult GraphicsPipelineDesc::initializePipeline(ErrorContext *context,
                             DynamicRenderingInfoSubset::Pipeline, {}, VK_SUBPASS_CONTENTS_INLINE,
                             {}, {}, {}, 0, &renderingInfo, nullptr);
         AttachPipelineRenderingInfo(context, getRenderPassDesc(), renderingInfo, subset,
-                                    &pipelineRenderingInfo, &createFlags2, &createInfo);
+                                    &pipelineRenderingInfo, &inputAttachmentIndexInfo,
+                                    &createFlags2, &createInfo);
     }
 
     // Pipeline binaries need flags2, which dynamic rendering may have chained already
@@ -3515,8 +3583,8 @@ VkResult GraphicsPipelineDesc::initializePipeline(ErrorContext *context,
             (feedback.flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT) !=
             0;
 
-        *feedbackOut = cacheHit ? CacheLookUpFeedback::Hit : CacheLookUpFeedback::Miss;
-        ApplyPipelineCreationFeedback(context, feedback);
+        *feedbackOut = GetCacheLookUpFeedbackForPipelineSource(source, cacheHit);
+        ApplyPipelineCreationFeedback(context, feedback, subset, *feedbackOut);
     }
 
     return result;
@@ -5049,7 +5117,7 @@ void CreateMonolithicPipelineTask::operator()()
     ANGLE_TRACE_EVENT0("gpu.angle", "CreateMonolithicPipelineTask");
     mResult = mDesc.initializePipeline(this, &mPipelineCache, vk::GraphicsPipelineSubset::Complete,
                                        *compatibleRenderPass, mPipelineLayout, {&mShaders},
-                                       &mPipeline, &mFeedback);
+                                       PipelineSource::Draw, &mPipeline, &mFeedback);
 
     if (mRenderer->getFeatures().slowDownMonolithicPipelineCreationForTesting.enabled)
     {
@@ -5151,6 +5219,8 @@ angle::Result PipelineHelper::getPreferredPipeline(ContextVk *contextVk,
         {
             CreateMonolithicPipelineTask *task = &*mMonolithicPipelineCreationTask.getTask();
             ANGLE_VK_TRY(contextVk, task->getResult());
+
+            contextVk->accumulateFromTaskContext(*task);
 
             mMonolithicCacheLookUpFeedback = task->getFeedback();
 
@@ -8209,8 +8279,11 @@ angle::Result ComputePipelineCache::createPipeline(vk::ErrorContext *context,
             (feedback.flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT) !=
             0;
 
-        lookUpFeedback = cacheHit ? vk::CacheLookUpFeedback::Hit : vk::CacheLookUpFeedback::Miss;
-        ApplyPipelineCreationFeedback(context, feedback);
+        lookUpFeedback = vk::GetCacheLookUpFeedbackForPipelineSource(source, cacheHit);
+        // Consider Compute pipelines to be GraphicsPipelineSubset::Complete for the purpose of
+        // logging perf counters
+        ApplyPipelineCreationFeedback(context, feedback, vk::GraphicsPipelineSubset::Complete,
+                                      lookUpFeedback);
     }
     vk::PipelineHelper computePipeline = vk::PipelineHelper();
     computePipeline.setComputePipeline(std::move(pipeline), lookUpFeedback);
@@ -8252,6 +8325,8 @@ void GraphicsPipelineCache<Hash>::release(vk::ErrorContext *context)
         vk::DumpPipelineCacheGraph<Hash>(context, mPayload);
     }
 
+    accumulateCacheStats(context->getRenderer());
+
     for (auto &item : mPayload)
     {
         vk::PipelineHelper &pipeline = item.second;
@@ -8282,9 +8357,9 @@ angle::Result GraphicsPipelineCache<Hash>::createPipeline(
         constexpr vk::GraphicsPipelineSubset kSubset =
             GraphicsPipelineCacheTypeHelper<Hash>::kSubset;
 
-        ANGLE_VK_TRY(context,
-                     desc.initializePipeline(context, pipelineCache, kSubset, compatibleRenderPass,
-                                             pipelineLayout, shaders, &newPipeline, &feedback));
+        ANGLE_VK_TRY(context, desc.initializePipeline(context, pipelineCache, kSubset,
+                                                      compatibleRenderPass, pipelineLayout, shaders,
+                                                      source, &newPipeline, &feedback));
     }
 
     if (source == PipelineSource::WarmUp)
@@ -8318,27 +8393,6 @@ void GraphicsPipelineCache<Hash>::addToCache(PipelineSource source,
     ASSERT(mPayload.find(desc) == mPayload.end());
 
     mCacheStats.missAndIncrementSize();
-
-    switch (source)
-    {
-        case PipelineSource::WarmUp:
-            feedback = feedback == vk::CacheLookUpFeedback::Hit
-                           ? vk::CacheLookUpFeedback::WarmUpHit
-                           : vk::CacheLookUpFeedback::WarmUpMiss;
-            break;
-        case PipelineSource::DrawLinked:
-            feedback = feedback == vk::CacheLookUpFeedback::Hit
-                           ? vk::CacheLookUpFeedback::LinkedDrawHit
-                           : vk::CacheLookUpFeedback::LinkedDrawMiss;
-            break;
-        case PipelineSource::Utils:
-            feedback = feedback == vk::CacheLookUpFeedback::Hit
-                           ? vk::CacheLookUpFeedback::UtilsHit
-                           : vk::CacheLookUpFeedback::UtilsMiss;
-            break;
-        default:
-            break;
-    }
 
     auto insertedItem = mPayload.emplace(std::piecewise_construct, std::forward_as_tuple(desc),
                                          std::forward_as_tuple(std::move(pipeline), feedback));

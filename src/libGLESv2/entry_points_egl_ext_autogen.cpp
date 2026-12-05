@@ -649,9 +649,9 @@ const char *EGLAPIENTRY EGL_QueryStringiANGLE(EGLDisplay dpy, EGLint name, EGLin
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     const char *returnValue;
     {
-        egl::Display *dpyPacked                    = PackParam<egl::Display *>(dpy);
-        egl::ScopedDisplayLockAndRef dpyPackedLock = GetDisplayAndLockIfValid(dpyPacked);
-        const egl::Display *validDisplay           = dpyPackedLock.get();
+        egl::Display *dpyPacked                      = PackParam<egl::Display *>(dpy);
+        egl::ScopedThreadSafeDisplayRef dpyPackedRef = GetThreadSafeDisplayIfValid(dpyPacked);
+        egl::ThreadSafeDisplay *validDisplay         = dpyPackedRef.get();
 
         EGL_EVENT(QueryStringiANGLE, "dpy = 0x%016" PRIxPTR ", name = %d, index = %d",
                   (uintptr_t)dpy, name, index);
@@ -667,7 +667,7 @@ const char *EGLAPIENTRY EGL_QueryStringiANGLE(EGLDisplay dpy, EGLint name, EGLin
             {
             }
 
-            returnValue = QueryStringiANGLE(thread, dpyPacked, name, index);
+            returnValue = QueryStringiANGLE(thread, validDisplay, name, index);
         }
 
         ANGLE_CAPTURE_EGL(QueryStringiANGLE, true, thread, dpyPacked, name, index, returnValue);
@@ -685,9 +685,9 @@ EGLBoolean EGLAPIENTRY EGL_QueryDisplayAttribANGLE(EGLDisplay dpy,
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     EGLBoolean returnValue;
     {
-        egl::Display *dpyPacked                    = PackParam<egl::Display *>(dpy);
-        egl::ScopedDisplayLockAndRef dpyPackedLock = GetDisplayAndLockIfValid(dpyPacked);
-        const egl::Display *validDisplay           = dpyPackedLock.get();
+        egl::Display *dpyPacked                      = PackParam<egl::Display *>(dpy);
+        egl::ScopedThreadSafeDisplayRef dpyPackedRef = GetThreadSafeDisplayIfValid(dpyPacked);
+        egl::ThreadSafeDisplay *validDisplay         = dpyPackedRef.get();
 
         EGL_EVENT(QueryDisplayAttribANGLE,
                   "dpy = 0x%016" PRIxPTR ", attribute = %d, value = 0x%016" PRIxPTR "",
@@ -704,7 +704,7 @@ EGLBoolean EGLAPIENTRY EGL_QueryDisplayAttribANGLE(EGLDisplay dpy,
             {
             }
 
-            returnValue = QueryDisplayAttribANGLE(thread, dpyPacked, attribute, value);
+            returnValue = QueryDisplayAttribANGLE(thread, validDisplay, attribute, value);
         }
 
         ANGLE_CAPTURE_EGL(QueryDisplayAttribANGLE, true, thread, dpyPacked, attribute, value,
@@ -1506,9 +1506,9 @@ EGLBoolean EGLAPIENTRY EGL_QueryDisplayAttribEXT(EGLDisplay dpy, EGLint attribut
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     EGLBoolean returnValue;
     {
-        egl::Display *dpyPacked                    = PackParam<egl::Display *>(dpy);
-        egl::ScopedDisplayLockAndRef dpyPackedLock = GetDisplayAndLockIfValid(dpyPacked);
-        const egl::Display *validDisplay           = dpyPackedLock.get();
+        egl::Display *dpyPacked                      = PackParam<egl::Display *>(dpy);
+        egl::ScopedThreadSafeDisplayRef dpyPackedRef = GetThreadSafeDisplayIfValid(dpyPacked);
+        egl::ThreadSafeDisplay *validDisplay         = dpyPackedRef.get();
 
         EGL_EVENT(QueryDisplayAttribEXT,
                   "dpy = 0x%016" PRIxPTR ", attribute = %d, value = 0x%016" PRIxPTR "",
@@ -1525,7 +1525,7 @@ EGLBoolean EGLAPIENTRY EGL_QueryDisplayAttribEXT(EGLDisplay dpy, EGLint attribut
             {
             }
 
-            returnValue = QueryDisplayAttribEXT(thread, dpyPacked, attribute, value);
+            returnValue = QueryDisplayAttribEXT(thread, validDisplay, attribute, value);
         }
 
         ANGLE_CAPTURE_EGL(QueryDisplayAttribEXT, true, thread, dpyPacked, attribute, value,
@@ -1546,9 +1546,9 @@ EGLBoolean EGLAPIENTRY EGL_QueryDmaBufFormatsEXT(EGLDisplay dpy,
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     EGLBoolean returnValue;
     {
-        egl::Display *dpyPacked                    = PackParam<egl::Display *>(dpy);
-        egl::ScopedDisplayLockAndRef dpyPackedLock = GetDisplayAndLockIfValid(dpyPacked);
-        const egl::Display *validDisplay           = dpyPackedLock.get();
+        egl::Display *dpyPacked                      = PackParam<egl::Display *>(dpy);
+        egl::ScopedThreadSafeDisplayRef dpyPackedRef = GetThreadSafeDisplayIfValid(dpyPacked);
+        egl::ThreadSafeDisplay *validDisplay         = dpyPackedRef.get();
 
         EGL_EVENT(QueryDmaBufFormatsEXT,
                   "dpy = 0x%016" PRIxPTR ", max_formats = %d, formats = 0x%016" PRIxPTR
@@ -1567,7 +1567,7 @@ EGLBoolean EGLAPIENTRY EGL_QueryDmaBufFormatsEXT(EGLDisplay dpy,
             }
 
             returnValue =
-                QueryDmaBufFormatsEXT(thread, dpyPacked, max_formats, formats, num_formats);
+                QueryDmaBufFormatsEXT(thread, validDisplay, max_formats, formats, num_formats);
         }
 
         ANGLE_CAPTURE_EGL(QueryDmaBufFormatsEXT, true, thread, dpyPacked, max_formats, formats,
@@ -1589,9 +1589,9 @@ EGLBoolean EGLAPIENTRY EGL_QueryDmaBufModifiersEXT(EGLDisplay dpy,
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     EGLBoolean returnValue;
     {
-        egl::Display *dpyPacked                    = PackParam<egl::Display *>(dpy);
-        egl::ScopedDisplayLockAndRef dpyPackedLock = GetDisplayAndLockIfValid(dpyPacked);
-        const egl::Display *validDisplay           = dpyPackedLock.get();
+        egl::Display *dpyPacked                      = PackParam<egl::Display *>(dpy);
+        egl::ScopedThreadSafeDisplayRef dpyPackedRef = GetThreadSafeDisplayIfValid(dpyPacked);
+        egl::ThreadSafeDisplay *validDisplay         = dpyPackedRef.get();
 
         EGL_EVENT(QueryDmaBufModifiersEXT,
                   "dpy = 0x%016" PRIxPTR
@@ -1612,7 +1612,7 @@ EGLBoolean EGLAPIENTRY EGL_QueryDmaBufModifiersEXT(EGLDisplay dpy,
             {
             }
 
-            returnValue = QueryDmaBufModifiersEXT(thread, dpyPacked, format, max_modifiers,
+            returnValue = QueryDmaBufModifiersEXT(thread, validDisplay, format, max_modifiers,
                                                   modifiers, external_only, num_modifiers);
         }
 
@@ -1769,9 +1769,9 @@ EGLBoolean EGLAPIENTRY EGL_QuerySupportedCompressionRatesEXT(EGLDisplay dpy,
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     EGLBoolean returnValue;
     {
-        egl::Display *dpyPacked                    = PackParam<egl::Display *>(dpy);
-        egl::ScopedDisplayLockAndRef dpyPackedLock = GetDisplayAndLockIfValid(dpyPacked);
-        const egl::Display *validDisplay           = dpyPackedLock.get();
+        egl::Display *dpyPacked                      = PackParam<egl::Display *>(dpy);
+        egl::ScopedThreadSafeDisplayRef dpyPackedRef = GetThreadSafeDisplayIfValid(dpyPacked);
+        egl::ThreadSafeDisplay *validDisplay         = dpyPackedRef.get();
 
         EGL_EVENT(QuerySupportedCompressionRatesEXT,
                   "dpy = 0x%016" PRIxPTR ", config = 0x%016" PRIxPTR
@@ -1795,7 +1795,7 @@ EGLBoolean EGLAPIENTRY EGL_QuerySupportedCompressionRatesEXT(EGLDisplay dpy,
             }
 
             returnValue = QuerySupportedCompressionRatesEXT(
-                thread, dpyPacked, configPacked, attrib_list, rates, rate_size, num_rates);
+                thread, validDisplay, configPacked, attrib_list, rates, rate_size, num_rates);
         }
 
         ANGLE_CAPTURE_EGL(QuerySupportedCompressionRatesEXT, true, thread, dpyPacked, configPacked,
@@ -1853,9 +1853,10 @@ EGLint EGLAPIENTRY EGL_LabelObjectKHR(EGLDisplay display,
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     EGLint returnValue;
     {
-        egl::Display *displayPacked                    = PackParam<egl::Display *>(display);
-        egl::ScopedDisplayLockAndRef displayPackedLock = GetDisplayAndLockIfValid(displayPacked);
-        const egl::Display *validDisplay               = displayPackedLock.get();
+        egl::Display *displayPacked = PackParam<egl::Display *>(display);
+        egl::ScopedThreadSafeDisplayRef displayPackedRef =
+            GetThreadSafeDisplayIfValid(displayPacked);
+        egl::ThreadSafeDisplay *validDisplay = displayPackedRef.get();
 
         EGL_EVENT(LabelObjectKHR,
                   "display = 0x%016" PRIxPTR ", objectType = 0x%X, object = 0x%016" PRIxPTR
@@ -1863,8 +1864,8 @@ EGLint EGLAPIENTRY EGL_LabelObjectKHR(EGLDisplay display,
                   (uintptr_t)display, objectType, (uintptr_t)object, (uintptr_t)label);
 
         ObjectType objectTypePacked = PackParam<ObjectType>(objectType);
-        egl::ScopedLabeledObjectRef labeledObjectRef(thread, displayPackedLock.get(),
-                                                     objectTypePacked, object);
+        egl::ScopedLabeledObjectRef labeledObjectRef(thread, validDisplay, objectTypePacked,
+                                                     object);
         egl::LabeledObject *labeledObject = labeledObjectRef.get();
 
         {
@@ -1879,7 +1880,7 @@ EGLint EGLAPIENTRY EGL_LabelObjectKHR(EGLDisplay display,
             }
 
             returnValue =
-                LabelObjectKHR(thread, displayPacked, objectTypePacked, labeledObject, label);
+                LabelObjectKHR(thread, validDisplay, objectTypePacked, labeledObject, label);
         }
 
         ANGLE_CAPTURE_EGL(LabelObjectKHR, true, thread, displayPacked, objectTypePacked, object,
