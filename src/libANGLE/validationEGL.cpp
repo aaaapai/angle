@@ -1191,11 +1191,21 @@ bool ValidateDisplay(const ValidationContext *val, const ThreadSafeDisplay *disp
 
     if (!display->isInitializedAndNotTerminating())
     {
-        if (val)
+       (void)const_cast<egl::Display *>(display)->tryReinitializeIfTerminated();
+
+        if (!display->isInitializedAndNotTerminating())
         {
-            val->setError(EGL_NOT_INITIALIZED, "display is not initialized.");
+            if (val)
+            {
+                val->setError(EGL_NOT_INITIALIZED, "display is not initialized.");
+            }
+            return false;
         }
-        return false;
+        else
+        {
+            WARN() << "eglCreateContext called on terminated display, implicitly re-initializing. "
+                   "This is a compatibility relaxation over EGL spec.";
+        }
     }
 
     if (display->isDeviceLost())

@@ -82,6 +82,8 @@ struct ShCompileOptionsMetal
     int defaultUniformsBindingIndex = 0;
     // Binding index for UBO's argument buffer
     int UBOArgumentBufferBindingIndex = 0;
+    // First buffer binding index available for compute shader SSBOs:
+    int ssboBindingIndexStart = 0;
 
     // Emulate sample_compare with gradients in shadow textureGrad functions by converting the
     // gradients to an explicit level of detail.

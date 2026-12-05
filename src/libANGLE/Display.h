@@ -560,6 +560,7 @@ class Display final : public angle::ObserverInterface, public ThreadSafeDisplay
     void onSubjectStateChange(angle::SubjectIndex index, angle::SubjectMessage message) override;
 
     Error initialize();
+    Error tryReinitializeIfTerminated();
 
     enum class TerminateReason
     {

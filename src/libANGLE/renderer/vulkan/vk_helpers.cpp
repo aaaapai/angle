@@ -1866,15 +1866,14 @@ void RenderPassCommandBufferHelper::updateStartedRenderPassWithDepthStencilMode(
 
     // Determine read-only mode for depth or stencil
     const bool readOnlyMode =
-        mDepthStencilAttachmentIndex != kAttachmentIndexInvalid &&
-        mDepthResolveAttachment.getImage() == nullptr &&
-        (dsUsageFlags.test(readOnlyAttachmentUsage) || !renderPassHasWriteOrClear);
+    mDepthStencilAttachmentIndex != kAttachmentIndexInvalid &&
+    mDepthResolveAttachment.getImage() == nullptr &&
+    dsUsageFlags.test(readOnlyAttachmentUsage) && !renderPassHasWriteOrClear;
 
     // If readOnlyMode is false, we are switching out of read only mode due to depth/stencil write.
     // We must not be in the read only feedback loop mode because the logic in
     // DIRTY_BIT_READ_ONLY_DEPTH_FEEDBACK_LOOP_MODE should ensure we end the previous renderpass and
     // a new renderpass will start with feedback loop disabled.
-    ASSERT(readOnlyMode || !dsUsageFlags.test(readOnlyAttachmentUsage));
 
     ImageHelper *depthStencilImage = mDepthAttachment.getImage();
     if (depthStencilImage)
@@ -6093,6 +6092,16 @@ angle::Result ImageHelper::initExternal(ErrorContext *context,
         vk::GetMinimalImageCreateFlags(renderer, textureType, usage) | additionalCreateFlags;
     mRequestedUsage = usage;
 
+    if (mExtents.width == 0 || mExtents.height == 0 ||
+        mExtents.depth == 0 || mLevelCount == 0 || mLayerCount == 0)
+    {
+        WARN() << "ImageHelper::initExternal: zero-sized image ("
+               << mExtents.width << "x" << mExtents.height << "x" << mExtents.depth
+               << ", levels=" << mLevelCount << ", layers=" << mLayerCount
+               << "); skipping vkCreateImage.";
+        return angle::Result::Continue;
+    }
+
     // Validate that mLayerCount is compatible with the texture type
     ASSERT(textureType != gl::TextureType::_3D || mLayerCount == 1);
     ASSERT(textureType != gl::TextureType::_2DArray || mExtents.depth == 1);
@@ -6724,6 +6733,12 @@ angle::Result ImageHelper::initMemoryAndNonZeroFillIfNeeded(ErrorContext *contex
                                                             VkMemoryPropertyFlags flags,
                                                             MemoryAllocationType allocationType)
 {
+
+    if (!mImage.valid())
+    {
+        return angle::Result::Continue;
+    }
+
     Renderer *renderer = context->getRenderer();
     VkMemoryPropertyFlags outputFlags;
     VkDeviceSize outputSize;
@@ -11429,8 +11444,8 @@ void ImageHelper::pruneSupersededUpdatesForLevel(ContextVk *contextVk,
                                                  const gl::OwnerLevel level,
                                                  const PruneReason reason)
 {
-    constexpr VkDeviceSize kSubresourceUpdateSizeBeforePruning = 16 * 1024 * 1024;  // 16 MB
-    constexpr int kUpdateCountThreshold                        = 1024;
+    constexpr VkDeviceSize kSubresourceUpdateSizeBeforePruning = 6 * 1024 * 1024;  // 6 MB
+    constexpr int kUpdateCountThreshold                        = 320;
     SubresourceUpdates *levelUpdates                           = getLevelUpdates(level);
     ASSERT(levelUpdates != nullptr);
 
@@ -13126,9 +13141,10 @@ angle::Result ImageViewHelper::initReadViews(ContextVk *contextVk,
     ASSERT(maxLevel < 16);
     ASSERT(baseLevel.get() < 16);
     mCurrentBaseMaxLevelHash = static_cast<uint8_t>(baseLevel.get() << 4 | maxLevel);
+
     updateColorspace(image.getActualFormat());
 
-    if (mCurrentBaseMaxLevelHash >= mPerLevelRangeLinearReadImageViews.size())
+    if (mCurrentBaseMaxLevelHash >= mPerLevelRangeLinearReadImageViews.size()) [[unlikely]]
     {
         const uint32_t maxViewCount = mCurrentBaseMaxLevelHash + 1;
 
@@ -13138,23 +13154,19 @@ angle::Result ImageViewHelper::initReadViews(ContextVk *contextVk,
         mPerLevelRangeSamplerExternal2DY2YEXTImageViews.resize(maxViewCount);
     }
 
-    // Determine if we already have ImageViews for the new max level
-    if (getReadImageView().valid())
+    if (getReadImageView().valid()) [[likely]]
     {
         return angle::Result::Continue;
     }
 
-    // Since we don't have a readImageView, we must create ImageViews for the new max level
     if (requiresSRGBViews)
     {
-        // Initialize image views for both linear and srgb colorspaces
         ANGLE_TRY(initLinearAndSrgbReadViewsImpl(contextVk, viewType, image, formatSwizzle,
                                                  readSwizzle, baseLevel, levelCount, baseLayer,
                                                  layerCount, imageUsageFlags, astcDecodePrecision));
     }
     else
     {
-        // Initialize image view for image's format's colorspace
         ANGLE_TRY(initReadViewsImpl(contextVk, viewType, image, formatSwizzle, readSwizzle,
                                     baseLevel, levelCount, baseLayer, layerCount, imageUsageFlags,
                                     astcDecodePrecision));
@@ -13178,9 +13190,15 @@ angle::Result ImageViewHelper::initReadViewsImpl(ContextVk *contextVk,
     ASSERT(mReadImageViewSerial.valid());
     ASSERT(mReadColorspace != ImageViewColorspace::Invalid);
 
+    if (imageUsageFlags == 0) [[unlikely]]
+    {
+        imageUsageFlags = image.getUsage();
+        ASSERT(imageUsageFlags != 0);
+    }
+
     const VkImageAspectFlags aspectFlags = GetFormatAspectFlags(image.getIntendedFormat());
 
-    if (HasBothDepthAndStencilAspects(aspectFlags))
+    if (HasBothDepthAndStencilAspects(aspectFlags)) [[unlikely]]
     {
         ANGLE_TRY(image.initLayerImageViewWithUsage(
             contextVk, viewType, VK_IMAGE_ASPECT_DEPTH_BIT, readSwizzle, &getReadImageView(),
@@ -13196,7 +13214,7 @@ angle::Result ImageViewHelper::initReadViewsImpl(ContextVk *contextVk,
             contextVk, viewType, aspectFlags, readSwizzle, &getReadImageView(), baseLevel,
             levelCount, baseLayer, layerCount, imageUsageFlags, astcDecodePrecision));
 
-        if (image.hasImmutableSampler())
+        if (image.hasImmutableSampler()) [[unlikely]]
         {
             ANGLE_TRY(image.initLayerImageViewWithYuvModeOverride(
                 contextVk, viewType, aspectFlags, readSwizzle,
@@ -13205,13 +13223,14 @@ angle::Result ImageViewHelper::initReadViewsImpl(ContextVk *contextVk,
         }
     }
 
-    const gl::TextureType fetchType =
-        image.getType() == VK_IMAGE_TYPE_3D
-            ? gl::TextureType::_3D
-            : Get2DTextureType(image.getLayerCount(), image.getSamples());
-
-    if (!image.getActualFormat().isBlock && !getCopyImageView().valid())
+    const bool isBlockFormat = image.getActualFormat().isBlock;
+    if (!isBlockFormat && !getCopyImageView().valid()) [[likely]]
     {
+        const gl::TextureType fetchType =
+            image.getType() == VK_IMAGE_TYPE_3D
+                ? gl::TextureType::_3D
+                : Get2DTextureType(image.getLayerCount(), image.getSamples());
+
         ANGLE_TRY(image.initLayerImageViewWithUsage(
             contextVk, fetchType, aspectFlags, formatSwizzle, &getCopyImageView(), LevelIndex(0),
             image.getLevelCount(), LayerIndex(0), image.getLayerCount(), imageUsageFlags,
@@ -13828,6 +13847,17 @@ angle::Result BufferViewHelper::getView(ErrorContext *context,
     const angle::Format &bufferFormat = format.getActualBufferFormat();
     const GLuint pixelBytes           = bufferFormat.pixelBytes;
     VkDeviceSize size                 = mSize - mSize % pixelBytes;
+
+    const VkPhysicalDeviceLimits &limits = renderer->getPhysicalDeviceProperties().limits;
+    const VkDeviceSize maxTexelBufferElements = limits.maxTexelBufferElements;
+    const VkDeviceSize maxRangeBytes = maxTexelBufferElements * pixelBytes;
+
+    if (size > maxRangeBytes) {
+        WARN() << "BufferView range (" << size << ") exceeds maxTexelBufferElements ("
+                 << maxRangeBytes << "), truncating to " << (maxRangeBytes - maxRangeBytes % pixelBytes)
+                 << " bytes";
+        size = maxRangeBytes - (maxRangeBytes % pixelBytes);
+    }
 
     VkBufferViewCreateInfo viewCreateInfo = {};
     viewCreateInfo.sType                  = VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO;

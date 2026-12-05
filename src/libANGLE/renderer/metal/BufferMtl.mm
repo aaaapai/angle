@@ -403,8 +403,17 @@ ConversionBufferMtl *BufferMtl::getVertexConversionBuffer(ContextMtl *context,
 {
     for (VertexConversionBufferMtl &buffer : mVertexConversionBuffers)
     {
-        if (buffer.formatID == formatID && buffer.stride == stride && buffer.offset <= offset &&
-            buffer.offset % buffer.stride == offset % stride)
+        if (buffer.formatID != formatID || buffer.stride != stride || buffer.offset > offset)
+        {
+            continue;
+        }
+
+        // Conversion buffers are shared by attributes whose offsets are congruent modulo the
+        // stride.  With a zero stride every vertex reads the same element, so only an exact
+        // offset match can reuse the conversion.
+        const bool offsetMatches =
+            stride == 0 ? buffer.offset == offset : ((offset - buffer.offset) % stride) == 0;
+        if (offsetMatches)
         {
             return &buffer;
         }

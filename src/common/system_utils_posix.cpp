@@ -220,6 +220,11 @@ void *OpenSystemLibraryWithExtensionAndGetError(const char *libraryName,
     return OpenPosixLibrary(fullPath, extraFlags, errorOut);
 }
 
+void *OpenSystemLibraryFromPath(const char *libraryPath)
+{
+    return OpenPosixLibrary(libraryPath, 0, nullptr);
+}
+
 void *GetLibrarySymbol(void *libraryHandle, const char *symbolName)
 {
     if (!libraryHandle)
