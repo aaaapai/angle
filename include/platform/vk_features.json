@@ -8,6 +8,22 @@
     ],
     "features": [
         {
+            "name": "prefer_bgra8_to_rgba8",
+            "category": "Workarounds",
+            "description": [
+                "Prefer BGRA8 swapchain format over RGBA8 so present is a straight copy."
+            ],
+            "issue": "http://anglebug.com/42264951"
+        },
+        {
+            "name": "support_no_perspective",
+            "category": "Workarounds",
+            "description": [
+                "Support the noperspective interpolation qualifier."
+            ],
+            "issue": "http://anglebug.com/42264951"
+        },
+        {
             "name": "append_aliased_memory_decorations",
             "category": "Workarounds",
             "description": [
@@ -276,6 +292,15 @@
             "category": "Features",
             "description": [
                 "VkDevice supports the multiDrawIndirect extension"
+            ],
+            "issue": "http://anglebug.com/42264951"
+        },
+        {
+            "name": "supports_multi_draw",
+            "category": "Features",
+            "description": [
+                "VkDevice supports the VK_EXT_multi_draw extension, which allows a single",
+                "vkCmdDrawMultiIndexedEXT call to replace a loop of index draws."
             ],
             "issue": "http://anglebug.com/42264951"
         },

@@ -1102,6 +1102,20 @@ angle::Result ContextMtl::multiDrawElements(const gl::Context *context,
     return rx::MultiDrawElementsGeneral(this, context, mode, counts, type, indices, drawcount);
 }
 
+angle::Result ContextMtl::multiDrawElementsBaseVertex(const gl::Context *context,
+                                                      gl::PrimitiveMode mode,
+                                                      const GLsizei *counts,
+                                                      gl::DrawElementsType type,
+                                                      const GLvoid *const *indices,
+                                                      GLsizei drawcount,
+                                                      const GLint *baseVertices)
+{
+    // Metal has no multi-draw command and no base-vertex variant.  Emulate with a loop over
+    // drawElementsBaseVertex, exactly like the other multi-draw entry points above.
+    return rx::MultiDrawElementsBaseVertexGeneral(this, context, mode, counts, type, indices,
+                                                  baseVertices, drawcount);
+}
+
 angle::Result ContextMtl::multiDrawElementsInstanced(const gl::Context *context,
                                                      gl::PrimitiveMode mode,
                                                      const GLsizei *counts,

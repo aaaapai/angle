@@ -315,6 +315,12 @@ class Renderer : angle::NonCopyable
 
     const angle::FeaturesVk &getFeatures() const { return mFeatures; }
     uint32_t getMaxVertexAttribDivisor() const { return mMaxVertexAttribDivisor; }
+    // Maximum number of draws allowed in a single vkCmdDrawMultiEXT/vkCmdDrawMultiIndexedEXT.
+    // Zero means the implementation imposes no limit.
+    uint32_t getMaxMultiDrawCount() const
+    {
+        return mFeatures.supportsMultiDraw.enabled ? mMultiDrawProperties.maxMultiDrawCount : 1;
+    }
     VkDeviceSize padVertexAttribBufferSizeIfNeeded(VkDeviceSize bufferSize);
     gl::DrawBufferMask getValidDrawBuffers() const { return mValidDrawBuffers; }
     uint32_t getMaxColorInputAttachmentCount() const { return mMaxColorInputAttachmentCount; }
@@ -946,6 +952,8 @@ class Renderer : angle::NonCopyable
     VkPhysicalDeviceVertexAttributeDivisorPropertiesEXT mVertexAttributeDivisorPropertiesEXT;
     VkPhysicalDeviceTransformFeedbackFeaturesEXT mTransformFeedbackFeatures;
     VkPhysicalDeviceIndexTypeUint8Features mIndexTypeUint8Features;
+    VkPhysicalDeviceMultiDrawFeaturesEXT mMultiDrawFeatures;
+    VkPhysicalDeviceMultiDrawPropertiesEXT mMultiDrawProperties;
     VkPhysicalDeviceSubgroupProperties mSubgroupProperties;
     VkPhysicalDeviceShaderSubgroupExtendedTypesFeaturesKHR mSubgroupExtendedTypesFeatures;
     VkPhysicalDeviceDeviceMemoryReportFeaturesEXT mMemoryReportFeatures;

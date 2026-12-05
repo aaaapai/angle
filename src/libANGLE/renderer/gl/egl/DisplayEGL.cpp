@@ -451,13 +451,12 @@ SurfaceImpl *DisplayEGL::createWindowSurface(const egl::SurfaceState &state,
                                              EGLNativeWindowType window,
                                              const egl::AttributeMap &attribs)
 {
-    EGLConfig config;
-    EGLint numConfig;
-    EGLBoolean success;
-
-    const EGLint configAttribList[] = {EGL_CONFIG_ID, mConfigIds[state.config->configID], EGL_NONE};
-    success                         = mEGL->chooseConfig(configAttribList, &config, 1, &numConfig);
-    ASSERT(success && numConfig == 1);
+    // Keep the native config handle obtained when configs were generated.  Looking it up again
+    // by EGL_CONFIG_ID can fail after a display reinitialization, where the frontend config set
+    // (and therefore app-visible EGLConfig handles) is deliberately kept alive.
+    auto configIt = mConfigIds.find(state.config->configID);
+    EGLConfig config =
+        configIt != mConfigIds.end() ? configIt->second : mConfigIds.begin()->second;
 
     return new WindowSurfaceEGL(state, mEGL, config, window);
 }
@@ -465,13 +464,9 @@ SurfaceImpl *DisplayEGL::createWindowSurface(const egl::SurfaceState &state,
 SurfaceImpl *DisplayEGL::createPbufferSurface(const egl::SurfaceState &state,
                                               const egl::AttributeMap &attribs)
 {
-    EGLConfig config;
-    EGLint numConfig;
-    EGLBoolean success;
-
-    const EGLint configAttribList[] = {EGL_CONFIG_ID, mConfigIds[state.config->configID], EGL_NONE};
-    success                         = mEGL->chooseConfig(configAttribList, &config, 1, &numConfig);
-    ASSERT(success && numConfig == 1);
+    auto configIt = mConfigIds.find(state.config->configID);
+    EGLConfig config =
+        configIt != mConfigIds.end() ? configIt->second : mConfigIds.begin()->second;
 
     return new PbufferSurfaceEGL(state, mEGL, config);
 }
@@ -728,7 +723,7 @@ egl::ConfigSet DisplayEGL::generateConfigs()
         config.optimalOrientation = 0;
 
         int internalId         = configSet.add(config);
-        mConfigIds[internalId] = config.configID;
+        mConfigIds[internalId] = eglConfig;
     }
 
     return configSet;

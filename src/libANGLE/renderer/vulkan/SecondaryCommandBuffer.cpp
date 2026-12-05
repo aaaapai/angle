@@ -95,6 +95,8 @@ const char *GetCommandString(CommandID id)
             return "DrawIndexedInstancedBaseVertex";
         case CommandID::DrawIndexedInstancedBaseVertexBaseInstance:
             return "DrawIndexedInstancedBaseVertexBaseInstance";
+        case CommandID::DrawIndexedMulti:
+            return "DrawIndexedMulti";
         case CommandID::DrawIndirect:
             return "DrawIndirect";
         case CommandID::DrawInstanced:
@@ -583,6 +585,17 @@ void SecondaryCommandBuffer::executeCommands(PrimaryCommandBuffer *primary)
                     vkCmdDrawIndexed(cmdBuffer, params->indexCount, params->instanceCount,
                                      params->firstIndex, params->vertexOffset,
                                      params->firstInstance);
+                    break;
+                }
+                case CommandID::DrawIndexedMulti:
+                {
+                    const DrawIndexedMultiParams *params =
+                        getParamPtr<DrawIndexedMultiParams>(currentCommand);
+                    const VkMultiDrawIndexedInfoEXT *indexInfo =
+                        GetFirstArrayParameter<VkMultiDrawIndexedInfoEXT>(params);
+                    vkCmdDrawMultiIndexedEXT(cmdBuffer, params->drawCount, indexInfo,
+                                             params->instanceCount, params->firstInstance,
+                                             params->stride, nullptr);
                     break;
                 }
                 case CommandID::DrawIndirect:

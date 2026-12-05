@@ -155,6 +155,13 @@ class ContextMtl : public ContextImpl, public mtl::Context
                                     gl::DrawElementsType type,
                                     const GLvoid *const *indices,
                                     GLsizei drawcount) override;
+    angle::Result multiDrawElementsBaseVertex(const gl::Context *context,
+                                              gl::PrimitiveMode mode,
+                                              const GLsizei *counts,
+                                              gl::DrawElementsType type,
+                                              const GLvoid *const *indices,
+                                              GLsizei drawcount,
+                                              const GLint *baseVertices) override;
     angle::Result multiDrawElementsInstanced(const gl::Context *context,
                                              gl::PrimitiveMode mode,
                                              const GLsizei *counts,

@@ -214,7 +214,7 @@ class DisplayEGL : public DisplayGL, public ThreadSafeDisplayEGL
 
     void generateCaps(egl::Caps *outCaps) const override;
 
-    std::map<EGLint, EGLint> mConfigIds;
+    std::map<EGLint, EGLConfig> mConfigIds;
 
     bool mHasEXTCreateContextRobustness   = false;
     bool mHasNVRobustnessVideoMemoryPurge = false;

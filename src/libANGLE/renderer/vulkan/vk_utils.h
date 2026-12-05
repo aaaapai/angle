@@ -1534,6 +1534,9 @@ void InitDynamicRenderingFunctions(VkDevice device);
 void InitFragmentShadingRateKHRInstanceFunction(VkInstance instance);
 void InitFragmentShadingRateKHRDeviceFunction(VkDevice device);
 
+// VK_EXT_multi_draw
+void InitMultiDrawFunctions(VkDevice device);
+
 // VK_KHR_maintenance5
 void InitMaintenance5Functions(VkDevice device);
 

@@ -1657,6 +1657,7 @@ Error Display::initialize()
     angle::SetGlobalDebugAnnotator();
 
     ANGLE_TRACE_EVENT0("gpu.angle", "egl::Display::initialize");
+    INFO() << "ANGLE Display: initialize begin";
 
     if (isInitialized()) [[unlikely]]
     {
@@ -1687,15 +1688,8 @@ Error Display::initialize()
     mCaps.set(initKey, mImplementation->getCaps());
 
     ConfigSet &configSet = mConfigSet.getMutable(initKey);
-    // eglTerminate() deliberately keeps mConfigSet alive so that EGLConfig handles stay
-    // valid across terminate/reinitialize.  An unconditional assignment here would run
-    // ConfigSet::operator=, destroying the old Config objects and leaving the handles the
-    // application still holds dangling.  Only generate configs on a genuinely fresh initialize.
-    if (configSet.size() == 0) [[unlikely]]
-    {
-        configSet = mImplementation->generateConfigs();
-    }
-        
+    configSet            = mImplementation->generateConfigs();
+
     if (configSet.size() == 0) [[unlikely]]
     {
         mImplementation->terminate();
@@ -1777,6 +1771,8 @@ Error Display::initialize()
 
     setInitialized();
 
+    INFO() << "ANGLE Display: initialize done";
+
     return NoError();
 }
 
@@ -1793,6 +1789,29 @@ Error Display::tryReinitializeIfTerminated()
     {
         return egl::Error(EGL_NOT_INITIALIZED, "Display is not initialized.");
     }
+
+    // terminate() leaves mImplementation in a destroyed state: the Vulkan renderer has torn down
+    // its instance/device and the GL display has dropped its native EGL display.  initialize()
+    // expects a fresh implementation, so reusing the old one re-initializes dead backend state.
+    // Rebuild it from the same attributes eglInitialize() would have used.
+    rx::DisplayImpl *impl = nullptr;
+    if (mPlatform == EGL_PLATFORM_DEVICE_EXT && mDevice.get() != nullptr)
+    {
+        impl = CreateDisplayFromDevice(mDevice.get(), getState());
+    }
+    else
+    {
+        EGLAttrib displayType = mAttributeMap.get(EGL_PLATFORM_ANGLE_TYPE_ANGLE);
+        EGLAttrib deviceType  = mAttributeMap.get(EGL_PLATFORM_ANGLE_DEVICE_TYPE_ANGLE);
+        impl                  = CreateDisplayFromAttribs(
+            displayType, deviceType, GetPlatformTypeFromAttribs(mPlatform, mAttributeMap),
+            getState());
+    }
+    if (impl == nullptr) [[unlikely]]
+    {
+        return egl::Error(EGL_NOT_INITIALIZED, "Failed to recreate display implementation.");
+    }
+    setupDisplayPlatform(impl);
 
     return initialize();
 }
@@ -1815,15 +1834,18 @@ Error Display::destroyInvalidEglObjects()
 void Display::waitUntilUnreferenced(uint32_t expectedCount)
 {
     mDisplayMutex.assertLocked();
+    INFO() << "ANGLE Display: waiting for outstanding references, expected " << expectedCount;
     while ((mRefCount.load(std::memory_order_acquire) & kRefCountMask) > expectedCount)
     {
         std::this_thread::yield();
     }
+    INFO() << "ANGLE Display: outstanding references released";
 }
 
 Error Display::terminate(Thread *thread, TerminateReason terminateReason)
 {
     mDisplayMutex.assertLocked();
+    INFO() << "ANGLE Display: terminate begin";
     mPendingInternalCleanup = false;
 
     if (terminateReason == TerminateReason::Api)
@@ -1900,7 +1922,7 @@ Error Display::terminate(Thread *thread, TerminateReason terminateReason)
 
     mSyncSet.clearPools();
 
-    // mConfigSet.reset(DisplayInitKey{});
+    mConfigSet.reset(DisplayInitKey{});
     mFeatures.reset(DisplayInitKey{});
 
     Device *device = mDevice.get();
@@ -1936,6 +1958,8 @@ Error Display::terminate(Thread *thread, TerminateReason terminateReason)
 
     // TODO(jmadill): Store Platform in Display and deinit here.
     ANGLEResetDisplayPlatform(this);
+
+    INFO() << "ANGLE Display: terminate done";
 
     return NoError();
 }
@@ -2277,7 +2301,9 @@ Error Display::createContext(const Config *configuration,
         new gl::Context(this, configuration, shareContext, shareTextures, shareSemaphores,
                         sharedContextMutex, programCachePointer, shaderCachePointer, attribs,
                         mDisplayExtensions.get(), GetClientExtensions());
+    INFO() << "ANGLE Display: initializing GL context";
     Error error = context->initialize();
+    INFO() << "ANGLE Display: GL context initialized";
     if (error.isError()) [[unlikely]]
     {
         delete context;

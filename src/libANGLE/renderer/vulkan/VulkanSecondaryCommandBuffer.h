@@ -140,6 +140,11 @@ class VulkanSecondaryCommandBuffer : public priv::CommandBuffer
                                                     uint32_t firstIndex,
                                                     int32_t vertexOffset,
                                                     uint32_t firstInstance);
+    void drawIndexedMulti(const VkMultiDrawIndexedInfoEXT *indexInfo,
+                          uint32_t drawCount,
+                          uint32_t instanceCount,
+                          uint32_t firstInstance,
+                          uint32_t stride);
     void drawIndexedIndirect(const Buffer &buffer,
                              VkDeviceSize offset,
                              uint32_t drawCount,
@@ -485,6 +490,18 @@ ANGLE_INLINE void VulkanSecondaryCommandBuffer::drawIndexedInstancedBaseVertexBa
     onRecordCommand();
     mCommandTracker.onDraw();
     CommandBuffer::drawIndexed(indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
+}
+
+ANGLE_INLINE void VulkanSecondaryCommandBuffer::drawIndexedMulti(
+    const VkMultiDrawIndexedInfoEXT *indexInfo,
+    uint32_t drawCount,
+    uint32_t instanceCount,
+    uint32_t firstInstance,
+    uint32_t stride)
+{
+    onRecordCommand();
+    mCommandTracker.onDraw();
+    CommandBuffer::drawIndexedMulti(indexInfo, drawCount, instanceCount, firstInstance, stride);
 }
 
 ANGLE_INLINE void VulkanSecondaryCommandBuffer::drawIndexedIndirect(const Buffer &buffer,

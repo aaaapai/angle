@@ -1277,6 +1277,9 @@ PFN_vkGetDeviceFaultInfoEXT vkGetDeviceFaultInfoEXT = nullptr;
 // VK_EXT_host_query_reset
 PFN_vkResetQueryPoolEXT vkResetQueryPoolEXT = nullptr;
 
+// VK_EXT_multi_draw
+PFN_vkCmdDrawMultiIndexedEXT vkCmdDrawMultiIndexedEXT = nullptr;
+
 // VK_EXT_transform_feedback
 PFN_vkCmdBindTransformFeedbackBuffersEXT vkCmdBindTransformFeedbackBuffersEXT = nullptr;
 PFN_vkCmdBeginTransformFeedbackEXT vkCmdBeginTransformFeedbackEXT             = nullptr;
@@ -1596,6 +1599,12 @@ void InitFragmentShadingRateKHRInstanceFunction(VkInstance instance)
 void InitFragmentShadingRateKHRDeviceFunction(VkDevice device)
 {
     GET_DEVICE_FUNC(vkCmdSetFragmentShadingRateKHR);
+}
+
+// VK_EXT_multi_draw
+void InitMultiDrawFunctions(VkDevice device)
+{
+    GET_DEVICE_FUNC(vkCmdDrawMultiIndexedEXT);
 }
 
 // VK_KHR_maintenance5

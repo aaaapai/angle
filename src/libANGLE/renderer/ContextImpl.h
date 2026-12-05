@@ -157,6 +157,15 @@ class ContextImpl : public GLImplFactory
                                                     const void *indirect,
                                                     GLsizei drawcount,
                                                     GLsizei stride)               = 0;
+    // GL_EXT_draw_elements_base_vertex.  Has a default implementation that loops over the draws, so
+    // backends that don't have a native multi-draw-with-base-vertex path don't need to do anything.
+    virtual angle::Result multiDrawElementsBaseVertex(const gl::Context *context,
+                                                      gl::PrimitiveMode mode,
+                                                      const GLsizei *counts,
+                                                      gl::DrawElementsType type,
+                                                      const GLvoid *const *indices,
+                                                      GLsizei drawcount,
+                                                      const GLint *baseVertices);
     virtual angle::Result multiDrawArraysInstancedBaseInstance(const gl::Context *context,
                                                                gl::PrimitiveMode mode,
                                                                const GLint *firsts,

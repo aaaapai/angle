@@ -1587,6 +1587,7 @@ angle::Result ContextVk::getOrCreateNullStorageImageView(GLenum shaderFormat,
 angle::Result ContextVk::initialize(const angle::ImageLoadContext &imageLoadContext)
 {
     ANGLE_TRACE_EVENT0("gpu.angle", "ContextVk::initialize");
+    INFO() << "Vulkan context: initialize";
 
     mImageLoadContext = imageLoadContext;
 
@@ -4643,6 +4644,124 @@ angle::Result ContextVk::multiDrawElementsInstanced(const gl::Context *context,
                                                  instanceCounts, drawcount);
 }
 
+bool ContextVk::canUseMultiDrawExt(gl::PrimitiveMode mode,
+                                   gl::DrawElementsType type,
+                                   const GLsizei *counts,
+                                   const GLvoid *const *indices,
+                                   GLsizei drawcount) const
+{
+    if (!mRenderer->getFeatures().supportsMultiDraw.enabled) [[unlikely]]
+    {
+        return false;
+    }
+
+    // A single draw is cheaper through the regular indexed path, and LineLoop requires index buffer
+    // rewriting, which is incompatible with a single multi-draw command.
+    if (drawcount <= 1 || mode == gl::PrimitiveMode::LineLoop) [[unlikely]]
+    {
+        return false;
+    }
+
+    // Client-side index arrays are streamed into a temporary buffer per draw, and uint8 indices may
+    // need conversion.  Both break the "one bound index buffer, per-draw firstIndex" model that
+    // vkCmdDrawMultiIndexedEXT relies on.
+    const VertexArrayVk *vertexArrayVk = getVertexArray();
+    if (vertexArrayVk->getElementArrayBuffer() == nullptr ||
+        vertexArrayVk->getStreamingVertexAttribsMask().any() ||
+        shouldConvertUint8VkIndexType(type)) [[unlikely]]
+    {
+        return false;
+    }
+
+    // Emulated transform feedback derives the vertex count from the draw, which is ambiguous for a
+    // multi-draw.
+    if (getFeatures().emulateTransformFeedback.enabled &&
+        getState().isTransformFeedbackActiveUnpaused()) [[unlikely]]
+    {
+        return false;
+    }
+
+    const uint32_t indexSize = static_cast<uint32_t>(gl::GetDrawElementsTypeSize(type));
+    ASSERT(indexSize > 0);
+
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        const uintptr_t offset = reinterpret_cast<uintptr_t>(indices[drawID]);
+        if (counts[drawID] < 0 || offset % indexSize != 0 ||
+            (offset / indexSize) > std::numeric_limits<uint32_t>::max()) [[unlikely]]
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+angle::Result ContextVk::multiDrawElementsBaseVertex(const gl::Context *context,
+                                                     gl::PrimitiveMode mode,
+                                                     const GLsizei *counts,
+                                                     gl::DrawElementsType type,
+                                                     const GLvoid *const *indices,
+                                                     GLsizei drawcount,
+                                                     const GLint *baseVertices)
+{
+    if (canUseMultiDrawExt(mode, type, counts, indices, drawcount)) [[likely]]
+    {
+        VertexArrayVk *vertexArrayVk = getVertexArray();
+
+        if (type != mCurrentDrawElementsType) [[unlikely]]
+        {
+            mCurrentDrawElementsType = type;
+            ANGLE_TRY(onIndexBufferChange(nullptr));
+        }
+
+        // Every draw indexes the same element array buffer, so bind it at offset 0 and encode the
+        // per-draw byte offsets as firstIndex values instead.
+        mCurrentIndexBufferOffset = 0;
+        mLastIndexBufferOffset    = nullptr;
+        mGraphicsDirtyBits.set(DIRTY_BIT_INDEX_BUFFER);
+        vertexArrayVk->updateCurrentElementArrayBuffer();
+        mCurrentIndexBuffer = vertexArrayVk->getCurrentElementArrayBuffer();
+        ASSERT(mCurrentIndexBuffer != nullptr);
+
+        ANGLE_TRY(setupDraw(context, mode, 0, 0, 0, 1, type, nullptr, mIndexedDirtyBitsMask));
+
+        const uint32_t indexSize = static_cast<uint32_t>(gl::GetDrawElementsTypeSize(type));
+        const uint32_t drawCount = static_cast<uint32_t>(drawcount);
+
+        // A single vkCmdDrawMultiIndexedEXT can only carry |maxMultiDrawCount| draws.
+        uint32_t batchSize = mRenderer->getMaxMultiDrawCount();
+        if (batchSize == 0 || batchSize > drawCount)
+        {
+            batchSize = drawCount;
+        }
+
+        std::vector<VkMultiDrawIndexedInfoEXT> indexInfo(batchSize);
+        for (uint32_t batchStart = 0; batchStart < drawCount; batchStart += batchSize)
+        {
+            const uint32_t batchCount = std::min(batchSize, drawCount - batchStart);
+
+            for (uint32_t i = 0; i < batchCount; ++i)
+            {
+                const GLsizei drawID = static_cast<GLsizei>(batchStart + i);
+                VkMultiDrawIndexedInfoEXT &info = indexInfo[i];
+                info.firstIndex =
+                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(indices[drawID]) / indexSize);
+                info.indexCount   = static_cast<uint32_t>(counts[drawID]);
+                info.vertexOffset = baseVertices[drawID];
+            }
+
+            mRenderPassCommandBuffer->drawIndexedMulti(indexInfo.data(), batchCount, 1, 0,
+                                                       sizeof(VkMultiDrawIndexedInfoEXT));
+        }
+
+        return angle::Result::Continue;
+    }
+
+    return rx::MultiDrawElementsBaseVertexGeneral(this, context, mode, counts, type, indices,
+                                                  baseVertices, drawcount);
+}
+
 angle::Result ContextVk::multiDrawElementsIndirect(const gl::Context *context,
                                                    gl::PrimitiveMode mode,
                                                    gl::DrawElementsType type,
@@ -4651,9 +4770,7 @@ angle::Result ContextVk::multiDrawElementsIndirect(const gl::Context *context,
                                                    GLsizei stride)
 {
     return multiDrawElementsIndirectHelper(context, mode, type, indirect, drawcount, stride);
-}
-
-angle::Result ContextVk::multiDrawElementsIndirectHelper(const gl::Context *context,
+}angle::Result ContextVk::multiDrawElementsIndirectHelper(const gl::Context *context,
                                                          gl::PrimitiveMode mode,
                                                          gl::DrawElementsType type,
                                                          const void *indirect,

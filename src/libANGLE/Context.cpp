@@ -7176,7 +7176,17 @@ void Context::multiDrawElementsBaseVertex(PrimitiveMode mode,
                                           GLsizei drawcount,
                                           const GLint *basevertex)
 {
-    UNIMPLEMENTED();
+    if (noopMultiDraw(drawcount))
+    {
+        ANGLE_CONTEXT_TRY(mImplementation->handleNoopMultiDrawEvent());
+        return;
+    }
+
+    ANGLE_CONTEXT_TRY(prepareForDraw(mode));
+    ANGLE_CONTEXT_TRY(
+        mImplementation->multiDrawElementsBaseVertex(this, mode, count, type, indices, drawcount,
+                                                     basevertex));
+    MarkShaderStorageUsage(this);
 }
 
 void Context::multiDrawElementsInstancedBaseVertexBaseInstance(PrimitiveMode mode,

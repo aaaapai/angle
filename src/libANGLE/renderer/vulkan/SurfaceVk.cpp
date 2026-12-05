@@ -1229,7 +1229,7 @@ angle::FormatID WindowSurfaceVk::getActualFormatID(vk::Renderer *renderer)
         actualFormatID = angle::FormatID::R5G6B5_UNORM;
     }
 
-    if (renderer->getFeatures().preferBGRA8ToRGBA8.enabled &&
+    if (renderer->getFeatures().preferBgra8ToRgba8.enabled &&
         intendedFormatID == angle::FormatID::R8G8B8A8_UNORM)
     {
         actualFormatID = angle::FormatID::B8G8R8A8_UNORM;

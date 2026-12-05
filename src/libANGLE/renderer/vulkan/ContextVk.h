@@ -225,6 +225,20 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
                                                                    const GLint *baseVertices,
                                                                    const GLuint *baseInstances,
                                                                    GLsizei drawcount) override;
+    angle::Result multiDrawElementsBaseVertex(const gl::Context *context,
+                                              gl::PrimitiveMode mode,
+                                              const GLsizei *counts,
+                                              gl::DrawElementsType type,
+                                              const GLvoid *const *indices,
+                                              GLsizei drawcount,
+                                              const GLint *baseVertices) override;
+
+    // Whether multiDrawElementsBaseVertex can be issued as a single vkCmdDrawMultiIndexedEXT.
+    bool canUseMultiDrawExt(gl::PrimitiveMode mode,
+                            gl::DrawElementsType type,
+                            const GLsizei *counts,
+                            const GLvoid *const *indices,
+                            GLsizei drawcount) const;
 
     // MultiDrawIndirect helper functions
     angle::Result multiDrawElementsIndirectHelper(const gl::Context *context,

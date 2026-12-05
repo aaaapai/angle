@@ -300,6 +300,11 @@ class CommandBuffer : public WrappedObject<CommandBuffer, VkCommandBuffer>
                      uint32_t firstIndex,
                      int32_t vertexOffset,
                      uint32_t firstInstance);
+    void drawIndexedMulti(const VkMultiDrawIndexedInfoEXT *indexInfo,
+                          uint32_t drawCount,
+                          uint32_t instanceCount,
+                          uint32_t firstInstance,
+                          uint32_t stride);
     void drawIndexedIndirect(const Buffer &buffer,
                              VkDeviceSize offset,
                              uint32_t drawCount,
@@ -1555,6 +1560,17 @@ ANGLE_INLINE void CommandBuffer::drawIndexed(uint32_t indexCount,
     ASSERT(valid());
     VK_SECONDARY_CMD_CALL(vkCmdDrawIndexed(mHandle, indexCount, instanceCount, firstIndex,
                                            vertexOffset, firstInstance));
+}
+
+ANGLE_INLINE void CommandBuffer::drawIndexedMulti(const VkMultiDrawIndexedInfoEXT *indexInfo,
+                                                  uint32_t drawCount,
+                                                  uint32_t instanceCount,
+                                                  uint32_t firstInstance,
+                                                  uint32_t stride)
+{
+    ASSERT(valid());
+    VK_SECONDARY_CMD_CALL(vkCmdDrawMultiIndexedEXT(mHandle, drawCount, indexInfo, instanceCount,
+                                                   firstInstance, stride, nullptr));
 }
 
 ANGLE_INLINE void CommandBuffer::drawIndexedIndirect(const Buffer &buffer,

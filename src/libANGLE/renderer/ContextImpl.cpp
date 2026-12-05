@@ -11,6 +11,7 @@
 
 #include "common/base/anglebase/no_destructor.h"
 #include "libANGLE/Context.h"
+#include "libANGLE/renderer/renderer_utils.h"
 
 namespace rx
 {
@@ -47,6 +48,18 @@ angle::Result ContextImpl::handleNoopDrawEvent()
 angle::Result ContextImpl::handleNoopMultiDrawEvent()
 {
     return angle::Result::Continue;
+}
+
+angle::Result ContextImpl::multiDrawElementsBaseVertex(const gl::Context *context,
+                                                       gl::PrimitiveMode mode,
+                                                       const GLsizei *counts,
+                                                       gl::DrawElementsType type,
+                                                       const GLvoid *const *indices,
+                                                       GLsizei drawcount,
+                                                       const GLint *baseVertices)
+{
+    return MultiDrawElementsBaseVertexGeneral(this, context, mode, counts, type, indices,
+                                              baseVertices, drawcount);
 }
 
 void ContextImpl::setMemoryProgramCache(gl::MemoryProgramCache *memoryProgramCache)

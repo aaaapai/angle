@@ -832,6 +832,48 @@ angle::Result ContextGL::multiDrawElements(const gl::Context *context,
     return rx::MultiDrawElementsGeneral(this, context, mode, counts, type, indices, drawcount);
 }
 
+angle::Result ContextGL::multiDrawElementsBaseVertex(const gl::Context *context,
+                                                     gl::PrimitiveMode mode,
+                                                     const GLsizei *counts,
+                                                     gl::DrawElementsType type,
+                                                     const GLvoid *const *indices,
+                                                     GLsizei drawcount,
+                                                     const GLint *baseVertices)
+{
+    mRenderer->markWorkSubmitted();
+
+    const gl::State &glState                = context->getState();
+    const gl::ProgramExecutable *executable = glState.getProgramExecutable();
+    const FunctionsGL *functions            = getFunctions();
+
+    // Native multi-draw only exists on desktop GL 3.2+ and on drivers exposing
+    // GL_EXT_draw_elements_base_vertex; there is no OES multivariant.  It is only usable when every
+    // draw indexes the same element array buffer (client index arrays need per-draw streaming) and
+    // when multiview does not need to adjust the instance count per draw.
+    if (drawcount > 1 && functions->multiDrawElementsBaseVertex != nullptr &&
+        glState.getVertexArray()->getElementArrayBuffer() != nullptr &&
+        !context->hasAnyActiveClientAttrib() && !executable->usesMultiview())
+    {
+        const GLsizei instanceCount = GetDrawAdjustedInstanceCount(executable);
+        const void *drawIndexPtr    = nullptr;
+
+        validateState(StateTypes{StateType::GlobalState});
+        ANGLE_TRY(setDrawElementsState(context, counts[0], type, indices[0], instanceCount,
+                                       &drawIndexPtr));
+        ASSERT(drawIndexPtr == indices[0]);
+
+        ANGLE_GL_TRY(context,
+                     functions->multiDrawElementsBaseVertex(ToGLenum(mode), counts, ToGLenum(type),
+                                                            indices, drawcount, baseVertices));
+        return angle::Result::Continue;
+    }
+
+    // GLES drivers without native support (including GL_OES_draw_elements_base_vertex only) get a
+    // plain loop, one drawElementsBaseVertex per draw.
+    return rx::MultiDrawElementsBaseVertexGeneral(this, context, mode, counts, type, indices,
+                                                  baseVertices, drawcount);
+}
+
 angle::Result ContextGL::multiDrawElementsInstanced(const gl::Context *context,
                                                     gl::PrimitiveMode mode,
                                                     const GLsizei *counts,

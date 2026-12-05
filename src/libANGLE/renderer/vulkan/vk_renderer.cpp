@@ -2372,6 +2372,8 @@ void Renderer::onDestroy(vk::ErrorContext *context)
         VK_CALL(vkDestroyDebugUtilsMessengerEXT, mInstance, mDebugUtilsMessenger, nullptr);
     }
 
+    INFO() << "Vulkan renderer teardown: destroying instance";
+
     logCacheStats();
 
     if (mInstance)
@@ -2379,6 +2381,8 @@ void Renderer::onDestroy(vk::ErrorContext *context)
         VK_CALL(vkDestroyInstance, mInstance, nullptr);
         mInstance = VK_NULL_HANDLE;
     }
+
+    INFO() << "Vulkan renderer teardown: waiting for blob cache compression";
 
     if (mCompressEvent)
     {
@@ -2394,28 +2398,20 @@ void Renderer::onDestroy(vk::ErrorContext *context)
 
     ASSERT(!hasSharedGarbage());
 
-    // Only drop the library if ANGLE opened it.  When the handle was handed over by the launcher
-    // (VULKAN_PTR, or libpojavexec/libpgw's maybe_load_vulkan()), the library is already resident
-    // in the process and is still in use by the host: closing it would unmap the driver and turn
-    // the host's own handle into a dangling pointer.  It also breaks the common "eglTerminate +
-    // re-init" pattern, where the second init would get a driver whose code has already been
-    // unloaded.  OpenLibVulkan() only takes those two paths when the variables checked below are
-    // set, so this answers the same question without threading an out-parameter through the loader.
-    // The built-in driver helper is a self-contained Android path behind its own opt-in variable
-    // that manages the handles it creates, so it is deliberately not covered here.
-    bool libVulkanFromLauncher = false;
-#if defined(ANGLE_PLATFORM_ANDROID)
-    libVulkanFromLauncher =
-        angle::GetEnvironmentVar("ANGLE_LOAD_VULKAN_FROM_POJAVEXEC") == "true" ||
-        (angle::GetEnvironmentVar("ANGLE_LOAD_VULKAN_FROM_ENV") == "true" &&
-         !angle::GetEnvironmentVar("VULKAN_PTR").empty());
-#endif  // defined(ANGLE_PLATFORM_ANDROID)
-
-    if (mLibVulkanLibrary != nullptr && !libVulkanFromLauncher)
+    // On Android libvulkan.so is a process-wide system library.  Launcher-provided handles,
+    // the built-in driver helper and the plain system fallback all live in the same process and
+    // may still be in use after ANGLE tears down its renderer.  Unloading here breaks the
+    // eglTerminate + re-init cycle: the driver's own teardown can hang, and a second init can
+    // pick up a half-unloaded ICD.  Keep the library resident until process exit.
+#if !defined(ANGLE_PLATFORM_ANDROID)
+    if (mLibVulkanLibrary != nullptr)
     {
         angle::CloseSystemLibrary(mLibVulkanLibrary);
     }
+#endif
     mLibVulkanLibrary = nullptr;
+
+    INFO() << "Vulkan renderer teardown complete";
 
     if (!mPipelineCacheGraph.str().empty())
     {
@@ -3692,6 +3688,12 @@ void Renderer::appendDeviceExtensionFeaturesPromotedTo14(
         vk::AddToPNextChain(deviceFeatures, &mIndexTypeUint8Features);
     }
 
+    if (ExtensionFound(VK_EXT_MULTI_DRAW_EXTENSION_NAME, deviceExtensionNames))
+    {
+        vk::AddToPNextChain(deviceFeatures, &mMultiDrawFeatures);
+        vk::AddToPNextChain(deviceProperties, &mMultiDrawProperties);
+    }
+
     if (ExtensionFound(VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME, deviceExtensionNames))
     {
         vk::AddToPNextChain(deviceFeatures, &mPhysicalDeviceGlobalPriorityQueryFeatures);
@@ -3752,6 +3754,12 @@ void Renderer::queryDeviceExtensionFeatures(const vk::ExtensionNameList &deviceE
 
     mIndexTypeUint8Features       = {};
     mIndexTypeUint8Features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INDEX_TYPE_UINT8_FEATURES;
+
+    mMultiDrawFeatures       = {};
+    mMultiDrawFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTI_DRAW_FEATURES_EXT;
+
+    mMultiDrawProperties       = {};
+    mMultiDrawProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTI_DRAW_PROPERTIES_EXT;
 
     mSubgroupProperties       = {};
     mSubgroupProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES;
@@ -4049,6 +4057,8 @@ void Renderer::queryDeviceExtensionFeatures(const vk::ExtensionNameList &deviceE
     mVertexAttributeDivisorPropertiesEXT.pNext        = nullptr;
     mTransformFeedbackFeatures.pNext                  = nullptr;
     mIndexTypeUint8Features.pNext                     = nullptr;
+    mMultiDrawFeatures.pNext                          = nullptr;
+    mMultiDrawProperties.pNext                        = nullptr;
     mSubgroupProperties.pNext                         = nullptr;
     mSubgroupExtendedTypesFeatures.pNext              = nullptr;
     mCustomBorderColorFeatures.pNext                  = nullptr;
@@ -4716,6 +4726,12 @@ void Renderer::enableDeviceExtensionsPromotedTo14(const vk::ExtensionNameList &d
         vk::AddToPNextChain(&mEnabledFeatures, &mIndexTypeUint8Features);
     }
 
+    if (mFeatures.supportsMultiDraw.enabled)
+    {
+        mEnabledDeviceExtensions.push_back(VK_EXT_MULTI_DRAW_EXTENSION_NAME);
+        vk::AddToPNextChain(&mEnabledFeatures, &mMultiDrawFeatures);
+    }
+
     if (mFeatures.supportsGlobalPriority.enabled)
     {
         mEnabledDeviceExtensions.push_back(VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME);
@@ -4922,6 +4938,10 @@ void Renderer::initDeviceExtensionEntryPoints()
     if (mFeatures.supportsDeviceFault.enabled)
     {
         InitDeviceFaultFunctions(mDevice);
+    }
+    if (mFeatures.supportsMultiDraw.enabled)
+    {
+        InitMultiDrawFunctions(mDevice);
     }
     if (mFeatures.supportsMaintenance5.enabled)
     {
@@ -6008,7 +6028,7 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     // go through a full-frame channel swizzle in MoltenVK's present blit.  Reporting the actual
     // swapchain format as BGRA8 keeps the present a straight copy (and lets the render pass write
     // the layer format directly).  GL still sees RGBA8, the swizzle is ANGLE's business.
-    ANGLE_FEATURE_CONDITION(&mFeatures, preferBGRA8ToRGBA8,
+    ANGLE_FEATURE_CONDITION(&mFeatures, preferBgra8ToRgba8,
                             std::getenv("ANGLE_preferBGRA8") || isMoltenVK);
 
     ANGLE_FEATURE_CONDITION(&mFeatures, appendAliasedMemoryDecorations, true);
@@ -6251,6 +6271,9 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
 
     ANGLE_FEATURE_CONDITION(&mFeatures, supportsIndexTypeUint8,
                             mIndexTypeUint8Features.indexTypeUint8 == VK_TRUE);
+
+    ANGLE_FEATURE_CONDITION(&mFeatures, supportsMultiDraw,
+                            mMultiDrawFeatures.multiDraw == VK_TRUE);
 
     ANGLE_FEATURE_CONDITION(&mFeatures, supportsDepthStencilResolve,
                             mFeatures.supportsRenderpass2.enabled &&

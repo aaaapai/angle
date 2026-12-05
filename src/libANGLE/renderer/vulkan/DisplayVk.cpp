@@ -417,7 +417,10 @@ ContextImpl *DisplayVk::createContext(const gl::State &state,
                                       const gl::Context *shareContext,
                                       const egl::AttributeMap &attribs)
 {
-    return new ContextVk(state, errorSet, mRenderer);
+    INFO() << "Vulkan display: creating context";
+    ContextVk *context = new ContextVk(state, errorSet, mRenderer);
+    INFO() << "Vulkan display: context allocated";
+    return context;
 }
 
 EGLSyncImpl *ThreadSafeDisplayVk::createSync()

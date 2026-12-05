@@ -584,13 +584,48 @@ bool ValidateMultiDrawElementsBaseVertexEXT(const Context *context,
                                             GLsizei drawcount,
                                             const GLint *basevertex)
 {
-    if (!context->getExtensions().multiDrawArraysEXT)
+    if (!context->getExtensions().drawElementsBaseVertexEXT &&
+        !context->getExtensions().drawElementsBaseVertexOES)
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kExtensionNotEnabled);
         return false;
     }
 
-    UNIMPLEMENTED();
+    if (drawcount < 0)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeCount);
+        return false;
+    }
+
+    if (drawcount == 0)
+    {
+        return true;
+    }
+
+    if (count == nullptr || indices == nullptr || basevertex == nullptr)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kInvalidMultiDrawPointer);
+        return false;
+    }
+
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        if (count[drawID] < 0)
+        {
+            ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeCount);
+            return false;
+        }
+
+        // Validate each draw exactly like the corresponding DrawElementsBaseVertexEXT call.  State
+        // is shared by all draws, so this is only really needed for the buffer bounds checks (and
+        // is skipped entirely when buffer access validation is disabled).
+        if (!ValidateDrawElementsCommon(context, entryPoint, mode, count[drawID], type,
+                                        indices[drawID], 1))
+        {
+            return false;
+        }
+    }
+
     return true;
 }
 

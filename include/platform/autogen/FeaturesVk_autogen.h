@@ -20,14 +20,14 @@ struct FeaturesVk : FeatureSetBase
     FeaturesVk();
     ~FeaturesVk();
 
-    FeatureInfo preferBGRA8ToRGBA8 = {
-        "preferBGRA8ToRGBA8",
+    FeatureInfo preferBgra8ToRgba8 = {
+        "preferBgra8ToRgba8",
         FeatureCategory::VulkanWorkarounds,
         &members,
     };
 
-    FeatureInfo supportNOPERSPECTIVE = {
-        "supportNOPERSPECTIVE",
+    FeatureInfo supportNoPerspective = {
+        "supportNoPerspective",
         FeatureCategory::VulkanWorkarounds,
         &members,
     };
@@ -244,6 +244,12 @@ struct FeaturesVk : FeatureSetBase
 
     FeatureInfo supportsMultiDrawIndirect = {
         "supportsMultiDrawIndirect",
+        FeatureCategory::VulkanFeatures,
+        &members,
+    };
+
+    FeatureInfo supportsMultiDraw = {
+        "supportsMultiDraw",
         FeatureCategory::VulkanFeatures,
         &members,
     };

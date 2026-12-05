@@ -1877,6 +1877,76 @@ angle::Result MultiDrawElementsIndirectGeneral(ContextImpl *contextImpl,
     return angle::Result::Continue;
 }
 
+// Unlike MULTI_DRAW_BLOCK, the draw call here always passes a base vertex.  The macro exists
+// separately because the uniform helpers below are token-pasting and only accept literal 0/1.
+#define MULTI_DRAW_ELEMENTS_BASE_VERTEX_BLOCK(hasDrawID, hasBaseVertex)                          \
+    do                                                                                          \
+    {                                                                                           \
+        bool anyDraw = false;                                                                   \
+        for (GLsizei drawID = 0; drawID < drawcount; ++drawID)                                  \
+        {                                                                                        \
+            if (ANGLE_NOOP_DRAW_)                                                                \
+            {                                                                                    \
+                ANGLE_TRY(contextImpl->handleNoopDrawEvent());                                   \
+                continue;                                                                        \
+            }                                                                                    \
+            ANGLE_SET_DRAW_ID_UNIFORM(hasDrawID)(drawID);                                        \
+            ANGLE_SET_BASE_VERTEX_UNIFORM(hasBaseVertex)(baseVertices[drawID]);                  \
+            ANGLE_TRY(contextImpl->drawElementsBaseVertex(context, mode, counts[drawID], type,    \
+                                                          indices[drawID],                      \
+                                                          baseVertices[drawID]));                \
+            ANGLE_MARK_TRANSFORM_FEEDBACK_USAGE_;                                                \
+            gl::MarkShaderStorageUsage(context);                                                 \
+            anyDraw = true;                                                                      \
+        }                                                                                        \
+        /* reset the uniform to zero for non-multi-draw uses of the program */                   \
+        ANGLE_SET_DRAW_ID_UNIFORM(hasDrawID)(0);                                                 \
+        if (!anyDraw)                                                                            \
+        {                                                                                        \
+            ANGLE_TRY(contextImpl->handleNoopMultiDrawEvent());                                  \
+        }                                                                                        \
+    } while (0)
+
+angle::Result MultiDrawElementsBaseVertexGeneral(ContextImpl *contextImpl,
+                                                 const gl::Context *context,
+                                                 gl::PrimitiveMode mode,
+                                                 const GLsizei *counts,
+                                                 gl::DrawElementsType type,
+                                                 const GLvoid *const *indices,
+                                                 const GLint *baseVertices,
+                                                 GLsizei drawcount)
+{
+    gl::ProgramExecutable *executable = context->getState().getLinkedProgramExecutable(context);
+    const bool hasDrawID              = executable->hasDrawIDUniform();
+    const bool hasBaseVertex          = executable->hasBaseVertexUniform();
+    ResetBaseVertexBaseInstance resetUniforms(executable, hasBaseVertex, false);
+
+    if (hasDrawID)
+    {
+        if (hasBaseVertex)
+        {
+            MULTI_DRAW_ELEMENTS_BASE_VERTEX_BLOCK(1, 1);
+        }
+        else
+        {
+            MULTI_DRAW_ELEMENTS_BASE_VERTEX_BLOCK(1, 0);
+        }
+    }
+    else
+    {
+        if (hasBaseVertex)
+        {
+            MULTI_DRAW_ELEMENTS_BASE_VERTEX_BLOCK(0, 1);
+        }
+        else
+        {
+            MULTI_DRAW_ELEMENTS_BASE_VERTEX_BLOCK(0, 0);
+        }
+    }
+
+    return angle::Result::Continue;
+}
+
 angle::Result MultiDrawElementsInstancedGeneral(ContextImpl *contextImpl,
                                                 const gl::Context *context,
                                                 gl::PrimitiveMode mode,

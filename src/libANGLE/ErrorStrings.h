@@ -305,6 +305,7 @@ inline constexpr const char *kInvalidEGLImage = "EGL image is not valid.";
 inline constexpr const char *kInvalidElementRange = "Invalid element range.";
 inline constexpr const char *kInvalidEmulatedFormat = "Implementation format is emulated.";
 inline constexpr const char *kInvalidFence = "Invalid fence object.";
+inline constexpr const char *kInvalidMultiDrawPointer = "Null pointer passed to multi-draw arrays.";
 inline constexpr const char *kInvalidFenceCondition = "Invalid value for condition.";
 inline constexpr const char *kInvalidFenceState = "Fence must be set.";
 inline constexpr const char *kInvalidFillMode = "Invalid fill mode.";
