@@ -17,8 +17,11 @@ Usage: commit_id.py position               - print commit position
 
 
 def grab_output(command, cwd):
-    return sp.Popen(
-        command, stdout=sp.PIPE, shell=True, cwd=cwd).communicate()[0].strip().decode('utf-8')
+    try:
+        return sp.Popen(
+            command, stdout=sp.PIPE, stderr=sp.DEVNULL, shell=True, cwd=cwd).communicate()[0].strip().decode('utf-8')
+    except Exception:
+        return ""
 
 
 def get_git_dir(cwd):
@@ -30,7 +33,20 @@ def get_git_common_dir(cwd):
 
 
 def get_commit_position(cwd):
-    return grab_output('git rev-list HEAD --count', cwd)
+    # Priority 1: GitHub Actions Environment Variable (Fastest, no git fetch needed)
+    # GITHUB_RUN_NUMBER is a unique number for each run of a particular workflow 
+    # in a repository, beginning at 1 for the repository's first run.
+    github_run_num = os.environ.get('GITHUB_RUN_NUMBER')
+    if github_run_num and github_run_num.isdigit():
+        return github_run_num
+
+    # Priority 2: Standard Git Command (For local development or non-GHA CI)
+    count = grab_output('git rev-list HEAD --count', cwd)
+    if count and count.isdigit():
+        return count
+    
+    # Fallback
+    return '0'
 
 
 def does_git_dir_exist(cwd):
@@ -42,56 +58,71 @@ def does_git_dir_exist(cwd):
 
 
 def unpack_ref(ref_file, ref_file_full_path, packed_refs_full_path):
+    if not os.path.exists(packed_refs_full_path):
+        return
 
-    with open(packed_refs_full_path) as fin:
-        refs = fin.read().strip().split('\n')
+    try:
+        with open(packed_refs_full_path) as fin:
+            refs_content = fin.read().strip()
+            if not refs_content:
+                return
+            refs = refs_content.split('\n')
 
-    # Strip comments
-    refs = [ref.split(' ') for ref in refs if ref.strip()[0] != '#']
+        # Strip comments
+        refs = [ref.split(' ') for ref in refs if ref.strip() and len(ref.split(' ')) >= 2 and ref.strip()[0] != '#']
 
-    # Parse lines (which are in the format <hash> <ref_file>) and find the input file
-    refs = [git_hash for (git_hash, file_path) in refs if file_path == ref_file]
+        # Parse lines (which are in the format <hash> <ref_file>) and find the input file
+        matched_refs = [git_hash for (git_hash, file_path) in refs if file_path == ref_file]
 
-    assert (len(refs) == 1)
-    git_hash = refs[0]
-
-    with open(ref_file_full_path, 'w') as fout:
-        fout.write(git_hash + '\n')
+        if matched_refs:
+            git_hash = matched_refs[0]
+            with open(ref_file_full_path, 'w') as fout:
+                fout.write(git_hash + '\n')
+    except Exception:
+        pass
 
 
 # Get the files that GN action target angle_commit_id depends on.
 # If any of these files changed, the build system should rerun the commit_id.py
 # script to regenerate the angle_commit.h
-# Case 1: git config extensions.refStorage == file (or empty)
-# Case 1.1: .git/HEAD contains the hash.
-#           Return .git/HEAD
-# Case 1.2: .git/HEAD contains non-hash: e.g. refs/heads/<branch_name>
-#           Return .git/HEAD
-#           Return .git/refs/heads/<branch_name>
-# Case 2: git config extensions.refStorage == reftable
-# In this case, HEAD will just store refs/heads/.invalid. If any reference is
-# updated, .git/reftable/table.list will be updated.
-#           Return .git/reftable/table.list
 def get_git_inputs_and_maybe_unpack_ref(cwd):
     # check git extensions.refStorage type
     gitRefStorageType = grab_output('git config --get extensions.refStorage', cwd)
     isRefTableStorage = gitRefStorageType and gitRefStorageType == "reftable"
-    git_dir = os.path.normpath(os.path.join(cwd, get_git_dir(cwd)))
+    
+    git_dir_raw = get_git_dir(cwd)
+    if not git_dir_raw:
+        return []
+        
+    git_dir = os.path.normpath(os.path.join(cwd, git_dir_raw))
     head_file = os.path.join(git_dir, 'HEAD')
     ret = []
+    
     # commit id should depend on angle's HEAD revision only if
     # extensions.refStorage = file.
-    # If extensions.refStorage = reftable, .git/HEAD will always contains
-    # "refs/heads/.invalid", and we can't rely on it as an indicator of whether
-    # to rerun this script.
-    if not isRefTableStorage:
+    if not isRefTableStorage and os.path.exists(head_file):
         ret.append(head_file)
-    git_common_dir = os.path.normpath(os.path.join(cwd, get_git_common_dir(cwd)))
-    result = pathlib.Path(head_file).read_text().split()
-    if result[0] == "ref:":
+    
+    git_common_dir_raw = get_git_common_dir(cwd)
+    if not git_common_dir_raw:
+        return ret
+        
+    git_common_dir = os.path.normpath(os.path.join(cwd, git_common_dir_raw))
+    
+    if not os.path.exists(head_file):
+        return ret
+    
+    try:
+        result = pathlib.Path(head_file).read_text().split()
+    except Exception:
+        return ret
+
+    if len(result) >= 2 and result[0] == "ref:":
         # if the extensions.refStorage is reftable, add .git/reftable/tables.list as an input to gn action target
         if isRefTableStorage:
-            ret.append(os.path.join(git_common_dir, 'reftable', 'tables.list'))
+            reftable_path = os.path.join(git_common_dir, 'reftable', 'tables.list')
+            if os.path.exists(reftable_path):
+                ret.append(reftable_path)
         else:
             # if the extensions.refStorage is file, add loose ref file pointed by HEAD
             ref_file = result[1]
@@ -100,7 +131,9 @@ def get_git_inputs_and_maybe_unpack_ref(cwd):
             if not os.path.exists(ref_file_full_path):
                 packed_refs_full_path = os.path.join(git_common_dir, 'packed-refs')
                 unpack_ref(ref_file, ref_file_full_path, packed_refs_full_path)
-            ret.append(os.path.join(git_common_dir, ref_file))
+            
+            if os.path.exists(ref_file_full_path):
+                ret.append(os.path.join(git_common_dir, ref_file))
     return ret
 
 
@@ -118,10 +151,7 @@ def main():
     git_dir_exists = does_git_dir_exist(cwd)
 
     if operation == 'position':
-        if git_dir_exists:
-            print(get_commit_position(cwd))
-        else:
-            print("0")
+        print(get_commit_position(cwd))
         sys.exit(0)
 
     if len(sys.argv) < 3 or operation != 'gen':
@@ -131,21 +161,26 @@ def main():
     depfile = sys.argv[3] if len(sys.argv) == 4 else None
     commit_id_size = 12
     commit_date = 'unknown date'
-    commit_position = '0'
-
-    # If the ANGLE_UPSTREAM_HASH environment variable is set, use it as
-    # commit_id. commit_date will be 'unknown date' and commit_position will be 0
-    # in this case. See details in roll_aosp.sh where commit_id.py is invoked.
+    
+    # Initialize commit_id
     commit_id = os.environ.get('ANGLE_UPSTREAM_HASH')
-    # If ANGLE_UPSTREAM_HASH environment variable is not set, use the git command
-    # to get the git hash, when .git is available
+    
+    # Fallback to GITHUB_SHA if in Actions and no upstream hash
+    if not commit_id:
+        github_sha = os.environ.get('GITHUB_SHA')
+        if github_sha and len(github_sha) >= commit_id_size:
+            commit_id = github_sha[:commit_id_size]
+
+    # Get from Git if possible
     if git_dir_exists and not commit_id:
         try:
             commit_id = grab_output('git rev-parse --short=%d HEAD' % commit_id_size, cwd)
             commit_date = grab_output('git show -s --format=%ci HEAD', cwd) or commit_date
-            commit_position = get_commit_position(cwd) or commit_position
         except:
             pass
+
+    # Get Commit Position using the robust method (Env Var > Git Count)
+    commit_position = get_commit_position(cwd)
 
     with open(output_file, 'w') as hfile:
         hfile.write('#define ANGLE_COMMIT_HASH "%s"\n' % (commit_id or "unknown hash"))
