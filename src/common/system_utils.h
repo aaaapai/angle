@@ -103,6 +103,13 @@ void *OpenSystemLibraryWithExtensionAndGetError(const char *libraryName,
                                                 SearchType searchType,
                                                 std::string *errorOut);
 
+#if defined(ANGLE_PLATFORM_POSIX)
+// Loads a shared library from an exact path.  Unlike OpenSystemLibrary(), the
+// path is passed to dlopen() verbatim: no shared-library extension is appended
+// and iOS framework directory resolution is not applied.
+void *OpenSystemLibraryFromPath(const char *libraryPath);
+#endif
+
 void *GetLibrarySymbol(void *libraryHandle, const char *symbolName);
 std::string GetLibraryPath(void *libraryHandle);
 void CloseSystemLibrary(void *libraryHandle);

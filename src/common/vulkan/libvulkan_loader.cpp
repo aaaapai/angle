@@ -15,13 +15,17 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <dlfcn.h>
 #include <string>
 #include <string_view>
-#include <charconv>
-#include <format>
 
-static void print_message(std::string_view msg) {
+#if defined(ANGLE_PLATFORM_ANDROID)
+#    include <dlfcn.h>
+#    include <charconv>
+#    include <format>
+#endif
+
+static void print_message(std::string_view msg)
+{
     fwrite(msg.data(), 1, msg.size(), stdout);
 }
 
@@ -93,6 +97,72 @@ extern "C" void* load_vulkan_with_driver_helper();
 
 #endif
 
+namespace
+{
+#if defined(ANGLE_PLATFORM_WINDOWS)
+constexpr const char *kLibVulkanNames[] = {
+    "vulkan-1.dll",
+};
+#elif defined(ANGLE_PLATFORM_APPLE)
+#    if defined(ANGLE_PLATFORM_IOS_FAMILY)
+// iOS apps bundle their shared libraries inside the app and cannot rely on
+// dyld's default search paths, so every candidate is resolved next to the
+// executable.  MoltenVK is distributed both as a plain dylib and as a
+// framework, and embedders use different names for each, so try all of them.
+constexpr const char *kLibVulkanNames[] = {
+    "libvulkan.dylib",
+    "libMoltenVK.dylib",
+    "libvulkan.1.dylib",
+    "libMoltenVK.1.dylib",
+    "vulkan.framework/vulkan",
+    "MoltenVK.framework/MoltenVK",
+    "libvulkan.framework/libvulkan",
+    "libMoltenVK.framework/libMoltenVK",
+};
+#    else
+constexpr const char *kLibVulkanNames[] = {
+    "libvulkan.dylib",
+    "libMoltenVK.dylib",
+    "libvulkan.1.dylib",
+    "libMoltenVK.1.dylib",
+    // Fallback paths for static macOS builds where the Vulkan loader is bundled
+    // in the "Libraries/" subdirectory but the host module (containing ANGLE)
+    // is in the parent directory.
+    "Libraries/libvulkan.dylib",
+    "Libraries/libvulkan.1.dylib",
+    "Libraries/libMoltenVK.dylib",
+    "Libraries/libMoltenVK.1.dylib",
+};
+#    endif
+#else
+constexpr const char *kLibVulkanNames[] = {
+    "libvulkan.so",
+    "libvulkan.so.1",
+};
+#endif
+
+#if defined(ANGLE_PLATFORM_IOS_FAMILY)
+// Resolves a Vulkan library bundled with the app.  Absolute paths (for example
+// one supplied through ANGLE_LIBVULKAN_NAME) are used verbatim; relative names
+// are resolved against the executable's Frameworks directory.
+void *OpenVulkanLibraryOnIOS(const char *libraryName)
+{
+    const std::string frameworksDir =
+        angle::ConcatenatePath(angle::GetExecutableDirectory(), "Frameworks");
+    const std::string libraryPath = angle::ConcatenatePath(frameworksDir, libraryName);
+
+    void *library = angle::OpenSystemLibraryFromPath(libraryPath.c_str());
+    if (library != nullptr)
+    {
+        std::string message = "[ANGLE] Loaded Vulkan library: ";
+        message += libraryPath;
+        message += '\n';
+        print_message(message);
+    }
+    return library;
+}
+#endif
+}  // namespace
 
 namespace angle
 {
@@ -117,48 +187,46 @@ void *OpenLibVulkan()
     print_message("[ANGLE] WARN: No VULKAN_PTR from pojavexec or env! vulkan_loader will load libvulkan.\n");
 #endif
 
-    constexpr const char *kLibVulkanNames[] = {
-#if defined(ANGLE_PLATFORM_WINDOWS)
-        "vulkan-1.dll",
-#elif defined(ANGLE_PLATFORM_APPLE)
-        "libvulkan.dylib", "libMoltenVK.dylib", "libvulkan.1.dylib",
-        // Fallback paths for static macOS builds where the Vulkan loader is bundled
-        // in the "Libraries/" subdirectory but the host module (containing ANGLE)
-        // is in the parent directory.
-        "Libraries/libvulkan.dylib", "Libraries/libvulkan.1.dylib", "Libraries/libMoltenVK.dylib"
+    const char *libraryNameOverride = std::getenv("ANGLE_LIBVULKAN_NAME");
+
+#if defined(ANGLE_PLATFORM_IOS_FAMILY)
+    if (libraryNameOverride != nullptr)
+    {
+        if (void *library = OpenVulkanLibraryOnIOS(libraryNameOverride))
+        {
+            return library;
+        }
+    }
+
+    for (const char *libraryName : kLibVulkanNames)
+    {
+        if (void *library = OpenVulkanLibraryOnIOS(libraryName))
+        {
+            return library;
+        }
+    }
 #else
-        "libvulkan.so",
-        "libvulkan.so.1",
-#endif
-    };
-
-    const char *kLibVulkanName_env = std::getenv("ANGLE_LIBVULKAN_NAME");
-
     constexpr SearchType kSearchTypes[] = {
 // On Android and Fuchsia we use the system libvulkan.
-#if defined(ANGLE_USE_CUSTOM_LIBVULKAN)
+#    if defined(ANGLE_USE_CUSTOM_LIBVULKAN)
         SearchType::ModuleDir,
-#else
+#    else
         SearchType::SystemDir,
-#endif  // defined(ANGLE_USE_CUSTOM_LIBVULKAN)
+#    endif  // defined(ANGLE_USE_CUSTOM_LIBVULKAN)
     };
 
     for (angle::SearchType searchType : kSearchTypes)
     {
         for (const char *libraryName : kLibVulkanNames)
         {
-            void *library = nullptr;
-            if (kLibVulkanName_env) {
-                library = OpenSystemLibraryWithExtension(kLibVulkanName_env, searchType);
-            } else {
-                library = OpenSystemLibraryWithExtension(libraryName, searchType);
-            }
-            if (library)
+            const char *name = libraryNameOverride ? libraryNameOverride : libraryName;
+            if (void *library = angle::OpenSystemLibraryWithExtension(name, searchType))
             {
                 return library;
             }
         }
     }
+#endif  // defined(ANGLE_PLATFORM_IOS_FAMILY)
 
     print_message("[ANGLE] ERROR: failed to load libvulkan or libMoltenVK.\n");
     return nullptr;

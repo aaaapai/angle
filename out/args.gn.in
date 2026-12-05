@@ -320,10 +320,11 @@ ios_deployment_target = "12.0"
 #   - 要用 Metal，可在创建 EGLDisplay 时传
 #     EGL_PLATFORM_ANGLE_TYPE_ANGLE = EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE，
 #     或设置环境变量 ANGLE_DEFAULT_PLATFORM=metal；
-#   - Vulkan 是 ANGLE_SHARED_LIBVULKAN 构建，由 volk 在进程内按名字 dlopen
-#     libvulkan.dylib / libvulkan.1.dylib，都找不到时回退 libMoltenVK.dylib；
-#     所以走 Vulkan 时 App 至少要把 MoltenVK（libMoltenVK.dylib，或能被上述
-#     名字解析到的 MoltenVK.framework）放进 Frameworks 并签名；
+#   - Vulkan 是 ANGLE_SHARED_LIBVULKAN 构建，运行时由 angle::vk::OpenLibVulkan
+#     在可执行文件旁边的 Frameworks/ 下依次查找 libvulkan*.dylib、
+#     libMoltenVK*.dylib 以及 vulkan/MoltenVK 等 framework；所以走 Vulkan 时
+#     App 至少要把 MoltenVK（libMoltenVK.dylib 或 MoltenVK.framework）放进
+#     Frameworks 并签名；
 #   - 需要 Vulkan 验证层时还必须提供真正的 loader（层是 loader 的功能，
 #     见 platform-ios-fastdebug 段）；
 #   - Metal 后端不依赖 MoltenVK；默认 Vulkan 缺 MoltenVK 时 eglInitialize
