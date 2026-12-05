@@ -253,11 +253,11 @@ bool ValidateReleaseExternalContextANGLE(const ValidationContext *val,
 
 // EGL_ANGLE_feature_control
 bool ValidateQueryStringiANGLE(const ValidationContext *val,
-                               const egl::Display *dpyPacked,
+                               const egl::ThreadSafeDisplay *dpyPacked,
                                EGLint name,
                                EGLint index);
 bool ValidateQueryDisplayAttribANGLE(const ValidationContext *val,
-                                     const egl::Display *dpyPacked,
+                                     const egl::ThreadSafeDisplay *dpyPacked,
                                      EGLint attribute,
                                      const EGLAttrib *value);
 
@@ -362,18 +362,18 @@ bool ValidateQueryDeviceStringEXT(const ValidationContext *val,
                                   const egl::Device *devicePacked,
                                   EGLint name);
 bool ValidateQueryDisplayAttribEXT(const ValidationContext *val,
-                                   const egl::Display *dpyPacked,
+                                   const egl::ThreadSafeDisplay *dpyPacked,
                                    EGLint attribute,
                                    const EGLAttrib *value);
 
 // EGL_EXT_image_dma_buf_import_modifiers
 bool ValidateQueryDmaBufFormatsEXT(const ValidationContext *val,
-                                   const egl::Display *dpyPacked,
+                                   const egl::ThreadSafeDisplay *dpyPacked,
                                    EGLint max_formats,
                                    const EGLint *formats,
                                    const EGLint *num_formats);
 bool ValidateQueryDmaBufModifiersEXT(const ValidationContext *val,
-                                     const egl::Display *dpyPacked,
+                                     const egl::ThreadSafeDisplay *dpyPacked,
                                      EGLint format,
                                      EGLint max_modifiers,
                                      const EGLuint64KHR *modifiers,
@@ -398,7 +398,7 @@ bool ValidateGetPlatformDisplayEXT(const ValidationContext *val,
 
 // EGL_EXT_surface_compression
 bool ValidateQuerySupportedCompressionRatesEXT(const ValidationContext *val,
-                                               const egl::Display *dpyPacked,
+                                               const egl::ThreadSafeDisplay *dpyPacked,
                                                const egl::Config *configPacked,
                                                const EGLAttrib *attrib_list,
                                                const EGLint *rates,
@@ -410,7 +410,7 @@ bool ValidateDebugMessageControlKHR(const ValidationContext *val,
                                     EGLDEBUGPROCKHR callback,
                                     const AttributeMap &attrib_listPacked);
 bool ValidateLabelObjectKHR(const ValidationContext *val,
-                            const egl::Display *displayPacked,
+                            const egl::ThreadSafeDisplay *displayPacked,
                             ObjectType objectTypePacked,
                             const egl::LabeledObject *labeledObject,
                             EGLLabelKHR label);

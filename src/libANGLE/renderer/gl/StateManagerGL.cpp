@@ -1803,17 +1803,21 @@ void StateManagerGL::deleteFramebuffer(GLuint fbo)
 {
     if (fbo != 0)
     {
-        bool wasBound = false;
+        bool wasDrawBound = false;
         if (mHasSeparateFramebufferBindings)
         {
             for (size_t binding = 0; binding < mState.framebuffers.size(); ++binding)
             {
                 if (mState.framebuffers[binding] == fbo)
                 {
-                    GLenum enumValue = angle::FramebufferBindingToEnum(
-                        static_cast<angle::FramebufferBinding>(binding));
+                    angle::FramebufferBinding fbBinding =
+                        static_cast<angle::FramebufferBinding>(binding);
+                    if (fbBinding == angle::FramebufferBindingDraw)
+                    {
+                        wasDrawBound = true;
+                    }
+                    GLenum enumValue = angle::FramebufferBindingToEnum(fbBinding);
                     bindFramebuffer(enumValue, 0);
-                    wasBound = true;
                 }
             }
         }
@@ -1824,13 +1828,12 @@ void StateManagerGL::deleteFramebuffer(GLuint fbo)
             if (mState.framebuffers[angle::FramebufferBindingRead] == fbo)
             {
                 bindFramebuffer(GL_FRAMEBUFFER, 0);
-                wasBound = true;
+                wasDrawBound = true;
             }
         }
-        if (!wasBound && mHasUnflushedQueries &&
-            mFeatures.flushQueriesBeforeDeletingOrUnbindingFbo.enabled)
+        if (!wasDrawBound)
         {
-            forcefullyFlush();
+            flushQueriesIfNecessary();
         }
         mFunctions->deleteFramebuffers(1, &fbo);
     }
@@ -2156,11 +2159,16 @@ void StateManagerGL::bindFramebufferNative(GLenum type, GLuint framebuffer)
     mFunctions->bindFramebuffer(type, framebuffer);
 }
 
+bool StateManagerGL::willFlushBeforeBindFramebuffer(GLenum type, GLuint framebuffer) const
+{
+    return type != GL_READ_FRAMEBUFFER && mState.framebuffers[angle::FramebufferBindingDraw] != 0 &&
+           mState.framebuffers[angle::FramebufferBindingDraw] != framebuffer &&
+           mFeatures.flushBeforeDrawFramebufferChange.enabled;
+}
+
 void StateManagerGL::bindFramebuffer(GLenum type, GLuint framebuffer)
 {
-    if (type != GL_READ_FRAMEBUFFER && mState.framebuffers[angle::FramebufferBindingDraw] != 0 &&
-        mState.framebuffers[angle::FramebufferBindingDraw] != framebuffer &&
-        mFeatures.flushBeforeDrawFramebufferChange.enabled)
+    if (willFlushBeforeBindFramebuffer(type, framebuffer))
     {
         // Flush pending rendering on the outgoing draw framebuffer while still bound.
         forcefullyFlush();
@@ -2173,6 +2181,10 @@ void StateManagerGL::bindFramebuffer(GLenum type, GLuint framebuffer)
             if (mState.framebuffers[angle::FramebufferBindingRead] != framebuffer ||
                 mState.framebuffers[angle::FramebufferBindingDraw] != framebuffer)
             {
+                if (mState.framebuffers[angle::FramebufferBindingDraw] != framebuffer)
+                {
+                    flushQueriesIfNecessary();
+                }
                 mState.framebuffers[angle::FramebufferBindingRead] = framebuffer;
                 mState.framebuffers[angle::FramebufferBindingDraw] = framebuffer;
                 bindFramebufferNative(GL_FRAMEBUFFER, framebuffer);
@@ -2201,6 +2213,7 @@ void StateManagerGL::bindFramebuffer(GLenum type, GLuint framebuffer)
             ASSERT(mHasSeparateFramebufferBindings);
             if (mState.framebuffers[angle::FramebufferBindingDraw] != framebuffer)
             {
+                flushQueriesIfNecessary();
                 mState.framebuffers[angle::FramebufferBindingDraw] = framebuffer;
                 bindFramebufferNative(GL_DRAW_FRAMEBUFFER, framebuffer);
 
@@ -2215,26 +2228,44 @@ void StateManagerGL::bindFramebuffer(GLenum type, GLuint framebuffer)
             break;
     }
 
-    if (framebufferChanged)
+    if (framebufferChanged && mFeatures.flushOnFramebufferChange.enabled)
     {
-        if (mFeatures.flushOnFramebufferChange.enabled)
+        mFunctions->flush();
+    }
+}
+
+bool StateManagerGL::hasActiveQueries() const
+{
+    for (const QueryGL *query : mQueries)
+    {
+        if (query != nullptr)
         {
-            mFunctions->flush();
+            return true;
         }
-        if (mHasUnflushedQueries && mFeatures.flushQueriesBeforeDeletingOrUnbindingFbo.enabled)
-        {
-            forcefullyFlush();
-        }
+    }
+    return false;
+}
+
+void StateManagerGL::flushQueriesIfNecessary()
+{
+    if (mHasUnflushedQueries && mFeatures.flushQueriesBeforeDeletingOrUnbindingFbo.enabled)
+    {
+        forcefullyFlush();
     }
 }
 
 void StateManagerGL::onSyncedFlushOrFinish()
 {
-    mHasUnflushedQueries = false;
+    // A synced flush only retires the work recorded so far.  While a query is still active on
+    // the driver, any GPU work recorded afterwards (until glEndQuery) belongs to that query, so
+    // the predicate for flushQueriesBeforeDeletingOrUnbindingFbo must stay armed: every later
+    // framebuffer unbind/delete inside the query still has to be preceded by a flush.
+    mHasUnflushedQueries = hasActiveQueries();
 }
 
 void StateManagerGL::onFinish()
 {
+    onSyncedFlushOrFinish();
     if (mFeatures.deferGlDeleteBuffers.enabled)
     {
         mDeferredBufferDeletionsNeedFinish = false;
@@ -2244,11 +2275,6 @@ void StateManagerGL::onFinish()
 }
 
 StateManagerGL::ExecutionSerial StateManagerGL::onFenceSync()
-{
-    return mCurrentSerial++;
-}
-
-StateManagerGL::ExecutionSerial StateManagerGL::onBeginQuery()
 {
     return mCurrentSerial++;
 }
@@ -2268,6 +2294,7 @@ void StateManagerGL::onSerialCompleted(ExecutionSerial serial)
     if (mDeferredBufferDeletionsNeedFinish)
     {
         mFunctions->finish();
+        onSyncedFlushOrFinish();
         mDeferredBufferDeletionsNeedFinish = false;
         serial                             = mCurrentSerial++;
     }
@@ -2312,7 +2339,6 @@ void StateManagerGL::forcefullyFlush()
 
     // Sync creation not supported or failed; fall back to finish()
     mFunctions->finish();
-    onSyncedFlushOrFinish();
     onFinish();
 }
 
@@ -2358,24 +2384,30 @@ void StateManagerGL::beginQuery(gl::QueryType type, QueryGL *queryObject, GLuint
     ASSERT(mQueries[type] == nullptr);
     ASSERT(queryId != 0);
 
+    GLenum framebufferBinding =
+        mHasSeparateFramebufferBindings ? GL_DRAW_FRAMEBUFFER : GL_FRAMEBUFFER;
     GLuint oldFramebufferBindingDraw = mState.framebuffers[angle::FramebufferBindingDraw];
+    bool boundPlaceholderFbo         = false;
     if (mFeatures.bindCompleteFramebufferForTimerQueries.enabled &&
         (mState.framebuffers[angle::FramebufferBindingDraw] == 0 ||
-         mFunctions->checkFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) &&
+         mFunctions->checkFramebufferStatus(framebufferBinding) != GL_FRAMEBUFFER_COMPLETE) &&
         (type == gl::QueryType::TimeElapsed || type == gl::QueryType::Timestamp))
     {
         ensurePlaceholderFramebuffer();
-        bindFramebuffer(GL_DRAW_FRAMEBUFFER, mPlaceholderFbo);
+        bindFramebuffer(framebufferBinding, mPlaceholderFbo);
+        boundPlaceholderFbo = true;
     }
 
     mQueries[type] = queryObject;
     mFunctions->beginQuery(ToGLenum(type), queryId);
-    mHasUnflushedQueries = true;
 
-    if (oldFramebufferBindingDraw != mPlaceholderFbo)
+    if (boundPlaceholderFbo)
     {
-        bindFramebuffer(GL_DRAW_FRAMEBUFFER, oldFramebufferBindingDraw);
+        bindFramebuffer(framebufferBinding, oldFramebufferBindingDraw);
     }
+    // Arm after restoring oldFramebufferBindingDraw so transient mPlaceholderFbo binds do not
+    // trigger an immediate synchronous flush (and skew TIME_ELAPSED) before any work is drawn.
+    mHasUnflushedQueries = true;
 }
 
 void StateManagerGL::endQuery(gl::QueryType type, QueryGL *queryObject, GLuint queryId)
@@ -2385,6 +2417,35 @@ void StateManagerGL::endQuery(gl::QueryType type, QueryGL *queryObject, GLuint q
     mQueries[type] = nullptr;
     mFunctions->endQuery(ToGLenum(type));
     mHasUnflushedQueries = true;
+}
+
+void StateManagerGL::queryCounter(gl::QueryType type, GLuint queryId)
+{
+    ASSERT(type == gl::QueryType::Timestamp);
+    ASSERT(queryId != 0);
+
+    GLenum framebufferBinding =
+        mHasSeparateFramebufferBindings ? GL_DRAW_FRAMEBUFFER : GL_FRAMEBUFFER;
+    GLuint oldFramebufferBindingDraw = mState.framebuffers[angle::FramebufferBindingDraw];
+    bool boundPlaceholderFbo         = false;
+    if (mFeatures.bindCompleteFramebufferForTimerQueries.enabled &&
+        (mState.framebuffers[angle::FramebufferBindingDraw] == 0 ||
+         mFunctions->checkFramebufferStatus(framebufferBinding) != GL_FRAMEBUFFER_COMPLETE))
+    {
+        ensurePlaceholderFramebuffer();
+        bindFramebuffer(framebufferBinding, mPlaceholderFbo);
+        boundPlaceholderFbo = true;
+    }
+
+    mFunctions->queryCounter(queryId, ToGLenum(type));
+    // Timestamp queries never go through StateManagerGL::beginQuery/endQuery; arm the
+    // flushQueriesBeforeDeletingOrUnbindingFbo predicate for them explicitly.
+    mHasUnflushedQueries = true;
+
+    if (boundPlaceholderFbo)
+    {
+        bindFramebuffer(framebufferBinding, oldFramebufferBindingDraw);
+    }
 }
 
 void StateManagerGL::updateDrawIndirectBufferBinding(const gl::Context *context)
@@ -4734,6 +4795,8 @@ GLuint StateManagerGL::ensurePlaceholderFramebuffer()
     {
         return mPlaceholderFbo;
     }
+
+    flushQueriesIfNecessary();
 
     GLenum framebufferBinding =
         mHasSeparateFramebufferBindings ? GL_DRAW_FRAMEBUFFER : GL_FRAMEBUFFER;

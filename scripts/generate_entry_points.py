@@ -1888,11 +1888,23 @@ def is_egl_threadsafe_display_entry_point(cmd_name):
             "eglStreamConsumerGLTextureExternalKHR",
             "eglStreamConsumerReleaseKHR",
             "eglStreamPostD3DTextureANGLE",
+            # EGL_ANGLE_feature_control entry points
+            "eglQueryStringiANGLE",
+            "eglQueryDisplayAttribANGLE",
             # EGL_ANGLE_program_cache_control entry points
             "eglProgramCacheGetAttribANGLE",
             "eglProgramCacheQueryANGLE",
             "eglProgramCachePopulateANGLE",
             "eglProgramCacheResizeANGLE",
+            # EGL_EXT_device_query entry points
+            "eglQueryDisplayAttribEXT",
+            # EGL_KHR_debug entry points
+            "eglLabelObjectKHR",
+            # EGL_EXT_surface_compression entry points
+            "eglQuerySupportedCompressionRatesEXT",
+            # EGL_EXT_image_dma_buf_import_modifiers entry points
+            "eglQueryDmaBufFormatsEXT",
+            "eglQueryDmaBufModifiersEXT",
     ]:
         return True
     return False

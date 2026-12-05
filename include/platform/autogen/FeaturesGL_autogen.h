@@ -896,6 +896,18 @@ struct FeaturesGL : FeatureSetBase
         &members,
     };
 
+    FeatureInfo flushBeforeUserFramebufferReadPixels = {
+        "flushBeforeUserFramebufferReadPixels",
+        FeatureCategory::OpenGLWorkarounds,
+        &members,
+    };
+
+    FeatureInfo forceHighpPrecision = {
+        "forceHighpPrecision",
+        FeatureCategory::OpenGLWorkarounds,
+        &members,
+    };
+
 };
 
 inline FeaturesGL::FeaturesGL()  = default;

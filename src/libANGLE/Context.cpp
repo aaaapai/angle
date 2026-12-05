@@ -166,6 +166,10 @@ constexpr state::ExtendedDirtyBits kTilingExtendedDirtyBits{};
 constexpr state::DirtyObjects kTilingDirtyObjectsBase{state::DIRTY_OBJECT_DRAW_FRAMEBUFFER};
 
 constexpr bool kEnableAEPRequirementLogging = false;
+// Qualcomm only support up to 4 sample counts.
+// During trace capture, we want to limit the GL_MAX_SAMPLES and format max samples to 4. This
+// will allow trace to be replayed on more devices.
+constexpr GLint kCaptureMaxSamples = 4;
 
 // A helper to return strings as const GLubyte *, adding safety that the reinterpret_cast is applied
 // only to const char *.
@@ -1068,15 +1072,16 @@ Context::~Context() {}
 
 void Context::setLabel(EGLLabelKHR label)
 {
-    mLabel = label;
+    mLabel.store(label, std::memory_order_relaxed);
 }
 
 EGLLabelKHR Context::getLabel() const
 {
-    return mLabel;
+    return mLabel.load(std::memory_order_relaxed);
 }
 
-// Make sure this function only uses ThreadSafeDisplay since caller will not take display lock.
+// Make sure this function only uses ThreadSafeDisplay (or Display methods documented as safe
+// without mDisplayMutex when a context is current) since caller will not take display lock.
 egl::Error Context::makeCurrent(egl::ThreadSafeDisplay *display,
                                 egl::Surface *drawSurface,
                                 egl::Surface *readSurface)
@@ -1095,6 +1100,8 @@ egl::Error Context::makeCurrent(egl::ThreadSafeDisplay *display,
     if (!mHasBeenCurrent)
     {
         initializeDefaultResources();
+        // initRendererString() calls Display::generateRendererString(), which is safe without
+        // mDisplayMutex once the backend context is current on this thread.
         initRendererString();
         initVendorString();
         initVersionStrings();
@@ -4565,6 +4572,8 @@ void Context::initCaps()
 #endif
     }
 
+    bool disableProgramBinary = mDisplay->getFrontendFeatures().disableProgramBinary.enabled;
+
     // If we're capturing application calls for replay, apply some feature limits to increase
     // portability of the trace.
     if (getShareGroup()->getFrameCaptureShared()->enabled() ||
@@ -4581,7 +4590,7 @@ void Context::initCaps()
             // Some apps insist on being able to use glProgramBinary. For those, we'll allow the
             // extension to remain on. Otherwise, force the extension off.
             INFO() << "Disabling GL_OES_get_program_binary for trace portability";
-            mDisplay->overrideFrontendFeatures({"disable_program_binary"}, true);
+            disableProgramBinary = true;
         }
 
         // Set to the most common limit per gpuinfo.org. Required for several platforms we test.
@@ -4691,17 +4700,15 @@ void Context::initCaps()
         INFO() << "Limiting GL_MAX_TEXTURE_SIZE to " << max2DTextureSize;
         ANGLE_LIMIT_CAP(caps->max2DTextureSize, max2DTextureSize);
 
-        // Pixel 4 only supports GL_MAX_SAMPLES of 4
-        constexpr GLint maxSamples = 4;
-        INFO() << "Limiting GL_MAX_SAMPLES to " << maxSamples;
-        ANGLE_LIMIT_CAP(caps->maxSamples, maxSamples);
+        INFO() << "Limiting GL_MAX_SAMPLES to " << kCaptureMaxSamples;
+        ANGLE_LIMIT_CAP(caps->maxSamples, kCaptureMaxSamples);
 
         // Test if we require shadow memory for coherent buffer tracking
         getShareGroup()->getFrameCaptureShared()->determineMemoryProtectionSupport(this);
     }
 
     // Disable support for OES_get_program_binary
-    if (mDisplay->getFrontendFeatures().disableProgramBinary.enabled)
+    if (disableProgramBinary)
     {
         extensions->getProgramBinaryOES = false;
         caps->shaderBinaryFormats.clear();
@@ -4799,6 +4806,11 @@ void Context::updateCaps()
         }
         else
         {
+            if (getShareGroup()->getFrameCaptureShared()->enabled() ||
+                getFrontendFeatures().enableCaptureLimits.enabled)
+            {
+                formatCaps.sampleCounts.limitMaxSamples(kCaptureMaxSamples);
+            }
             // We may have limited the max samples for some required renderbuffer formats due to
             // non-conformant formats. In this case MAX_SAMPLES needs to be lowered accordingly.
             GLuint formatMaxSamples = formatCaps.sampleCounts.getMaxSamples();
@@ -5234,22 +5246,28 @@ void Context::clearBufferiv(GLenum buffer, GLint drawbuffer, const GLint *values
 
 void Context::clearBufferfi(GLenum buffer, GLint drawbuffer, GLfloat depth, GLint stencil)
 {
-    if (noopClearBuffer(buffer, drawbuffer))
-    {
-        return;
-    }
+    ASSERT(buffer == GL_DEPTH_STENCIL);
 
     Framebuffer *framebufferObject = mState.getDrawFramebuffer();
     ASSERT(framebufferObject);
 
     // If a buffer is not present, the clear has no effect
-    if (framebufferObject->getDepthAttachment() == nullptr &&
-        framebufferObject->getStencilAttachment() == nullptr)
+    const bool clearDepth   = framebufferObject->getDepthAttachment() != nullptr;
+    const bool clearStencil = framebufferObject->getStencilAttachment() != nullptr;
+
+    if (!clearDepth && !clearStencil)
+    {
+        return;
+    }
+    const GLenum clearBuffer =
+        clearDepth ? (clearStencil ? GL_DEPTH_STENCIL : GL_DEPTH) : GL_STENCIL;
+
+    if (noopClearBuffer(clearBuffer, drawbuffer))
     {
         return;
     }
 
-    ANGLE_CONTEXT_TRY(prepareForClearBuffer(buffer, drawbuffer));
+    ANGLE_CONTEXT_TRY(prepareForClearBuffer(clearBuffer, drawbuffer));
     ANGLE_CONTEXT_TRY(
         framebufferObject->clearBufferfi(this, buffer, drawbuffer, clamp01(depth), stencil));
 }
@@ -9836,9 +9854,10 @@ egl::Error Context::reacquireHighPowerGPU()
 
 void Context::onGPUSwitch()
 {
-    // Re-initialize the renderer string, which just changed, and
+    // Re-initialize the renderer and vendor strings, which just changed, and
     // which must be visible to applications.
     initRendererString();
+    initVendorString();
 }
 
 egl::Error Context::acquireExternalContext(egl::Surface *drawAndReadSurface)
@@ -10374,8 +10393,9 @@ ErrorSet::ErrorSet(Debug *debug,
       mContextLostForced(false),
       mResetStatus(GraphicsResetStatus::NoError),
       mErrorMessageCount(0),
-      // Limit the error message spam to a small number when the context is not in debug mode, as
-      // some apps make invalid but harmless calls and the spam has a non-trivial cost.
+      // Limit the error message spam to a small number when the context is not in debug mode and
+      // GL_DEBUG_OUTPUT is disabled, as some apps make invalid but harmless calls and the spam has
+      // a non-trivial cost.
       //
       // Note: mMaxErrorMessages is kept far from max to avoid overflowing mErrorMessageCount in
       // case of multiple contexts simultaneously adding (context loss) errors, hence the division
@@ -10429,9 +10449,11 @@ void ErrorSet::validationError(angle::EntryPoint entryPoint, GLenum errorCode, c
     // first few messages. This can still be helpful to application developers who can fix the first
     // few errors more easily and get more messages on the next run.
     //
-    // The error messages are always reported for Chromium which uses the debug callback to detect
-    // errors instead of glGetError().
+    // The error messages are always reported when GL_DEBUG_OUTPUT is enabled (so applications and
+    // KHR_debug tests receive all messages), and for Chromium which uses the debug callback to
+    // detect errors instead of glGetError().
     reportMessage =
+        mDebug->isOutputEnabled() ||
         MessageCounterBelowMaxRepeat(&mErrorMessageCount, mMaxErrorMessages, &isLastMessage);
 #endif
 

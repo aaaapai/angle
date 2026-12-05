@@ -130,37 +130,88 @@ std::string WgslReplaceMarkers(const std::string &shaderSource,
     return newSource;
 }
 
-void AddShaderVarLocation(std::map<std::string, int> &varNameToLocation,
-                          std::string varName,
+// A shader input or output that is split into IOVarParts, and how many of them have been assigned
+// a location so far.
+struct IOVarParts
+{
+    const std::string &userName;
+    int count = 0;
+};
+
+// Assigns consecutive locations, starting at `startLoc`, to the WGSL variables of a shader input
+// or output that is named `userName` in the GLSL source and `varName` in the WGSL source, and
+// records them in `varNameToLocation` unless that is null.  A scalar or vector is one variable and
+// keeps its name.  Anything else is split into its scalars and vectors, the IOVarParts, each named
+// `ANGLE_io_<N>_u<userName>`, where `<N>` is its position among them, counting from 0: array
+// elements, struct fields and matrix columns in order, depth first.  `parts` is given for a struct
+// field, whose IOVarParts continue those of the struct.  Must match flatten_shader_io.rs and
+// RewritePipelineVariables.cpp.
+void AddShaderVarLocation(std::map<std::string, int> *varNameToLocation,
+                          const std::string &userName,
+                          const std::string &varName,
                           int &startLoc,
                           GLenum varType,
-                          unsigned int arraySize)
+                          unsigned int arraySize,
+                          IOVarParts *parts = nullptr)
 {
     ASSERT(!gl::IsSamplerType(varType));
 
-    if (!arraySize && !gl::IsMatrixType(varType))
+    const bool isMatrix = gl::IsMatrixType(varType);
+    // A whole shader input or output that WGSL allows as is.
+    const bool keepsName = !parts && !arraySize && !isMatrix;
+
+    IOVarParts wholeVarParts{userName};
+    if (!parts)
     {
-        ASSERT(varNameToLocation.find(varName) == varNameToLocation.end());
-        varNameToLocation[varName] = startLoc++;
-        return;
+        parts = &wholeVarParts;
     }
 
-    if (arraySize)
+    // An array is split into its elements, and a matrix into its columns.
+    const unsigned int elementCount = arraySize ? arraySize : 1;
+    const unsigned int columnCount =
+        isMatrix ? static_cast<unsigned int>(gl::VariableColumnCount(varType)) : 1;
+    for (unsigned int i = 0; i < elementCount * columnCount; i++)
     {
-        // TODO(anglebug.com/42267100): need to support arrays (of scalars, vectors, and matrices).
-        UNIMPLEMENTED();
-        return;
-    }
-
-    if (gl::IsMatrixType(varType))
-    {
-        // Split into column vectors.
-        for (int i = 0; i < gl::VariableColumnCount(varType); i++)
+        int partLoc   = startLoc++;
+        int partIndex = parts->count++;
+        if (varNameToLocation)
         {
-            std::string fullVarName = varName + "_col" + std::to_string(i);
-            ASSERT(varNameToLocation.find(fullVarName) == varNameToLocation.end());
-            varNameToLocation[fullVarName] = startLoc++;
+            const std::string partName =
+                keepsName ? varName
+                          : "ANGLE_io_" + std::to_string(partIndex) + "_u" + parts->userName;
+            ASSERT(varNameToLocation->find(partName) == varNameToLocation->end());
+            (*varNameToLocation)[partName] = partLoc;
         }
+    }
+}
+
+// Assigns locations to the varying `shaderVar`, and records them in `varNameToLocation` unless
+// that is null.  `parts` is given if `shaderVar` is a struct field, whose IOVarParts continue
+// those of the struct.
+void AddVaryingLocations(std::map<std::string, int> *varNameToLocation,
+                         const sh::ShaderVariable &shaderVar,
+                         int &startLoc,
+                         IOVarParts *parts = nullptr)
+{
+    if (!shaderVar.isStruct())
+    {
+        ASSERT(!shaderVar.isArrayOfArrays());
+        AddShaderVarLocation(
+            varNameToLocation, shaderVar.name, shaderVar.mappedName, startLoc, shaderVar.type,
+            shaderVar.isArray() ? shaderVar.getBasicTypeElementCount() : 0u, parts);
+        return;
+    }
+
+    // GLSL ES does not allow a varying that is an array of structs.
+    ASSERT(!shaderVar.isArray());
+    IOVarParts wholeVarParts{shaderVar.name};
+    if (!parts)
+    {
+        parts = &wholeVarParts;
+    }
+    for (const sh::ShaderVariable &field : shaderVar.fields)
+    {
+        AddVaryingLocations(varNameToLocation, field, startLoc, parts);
     }
 }
 
@@ -181,7 +232,8 @@ std::string WgslAssignLocationsAndSamplerBindings(const gl::ProgramExecutable &e
             continue;
         }
         int loc = shaderVar.getLocation();
-        AddShaderVarLocation(varNameToLocation, shaderVar.mappedName, loc, shaderVar.getType(),
+        AddShaderVarLocation(&varNameToLocation, shaderVar.name, shaderVar.mappedName, loc,
+                             shaderVar.getType(),
                              shaderVar.isArray() ? shaderVar.getBasicTypeElementCount() : 0u);
     }
 
@@ -207,9 +259,7 @@ std::string WgslAssignLocationsAndSamplerBindings(const gl::ProgramExecutable &e
             {
                 continue;
             }
-            AddShaderVarLocation(varNameToLocation, shaderVar->mappedName, currLocMarker,
-                                 shaderVar->type,
-                                 shaderVar->isArray() ? shaderVar->getBasicTypeElementCount() : 0u);
+            AddVaryingLocations(&varNameToLocation, *shaderVar, currLocMarker);
         }
         else
         {
@@ -221,7 +271,7 @@ std::string WgslAssignLocationsAndSamplerBindings(const gl::ProgramExecutable &e
                 // Increment `currLockMarker` to keep locations in sync with the WGSL source
                 // generated for the other shader stage, which will also have incremented
                 // `currLocMarker` when seeing this variable.
-                currLocMarker++;
+                AddVaryingLocations(nullptr, *otherShaderVar, currLocMarker);
             }
         }
     }
@@ -233,23 +283,49 @@ std::string WgslAssignLocationsAndSamplerBindings(const gl::ProgramExecutable &e
     // The WGPU backend will read the same metadata and lay out its bind groups in the same
     // alternating fashion.
     angle::HashMap<std::string, size_t> extractedSamplerIndices;
+    // Maps mappedSamplerName (e.g. "u_textures" or "extractedSampler0") to the running number of
+    // flattened elements assigned so far. For struct arrays (e.g. `u_structs[2].s1[2]`), multiple
+    // sampler bindings will share the same extractedSampler name across struct instances.
+    // This counter ensures elements are assigned linear indices (0, 1, 2, 3...) across instances.
+    angle::HashMap<std::string, uint32_t> samplerArrayElementCounts;
+    uint32_t bindingIndex = 0;
     for (uint32_t textureIndex = 0; textureIndex < samplerBindings.size(); ++textureIndex)
     {
-        if (samplerBindings[textureIndex].textureUnitsCount != 1)
-        {
-            // TODO(anglebug.com/389145696): implement sampler arrays.
-            UNIMPLEMENTED();
-            continue;
-        }
+        const gl::SamplerBinding &samplerBinding = samplerBindings[textureIndex];
         // Get the name of the sampler variable from the uniform metadata.
         uint32_t uniformIndex          = executable.getUniformIndexFromSamplerIndex(textureIndex);
         const std::string &uniformName = executable.getUniformNames()[uniformIndex];
         std::string mappedSamplerName = GetMappedSamplerName(uniformName, &extractedSamplerIndices);
 
-        varNameToLocation[std::string(sh::kAngleSamplerPrefix) + mappedSamplerName] =
-            textureIndex * 2;
-        varNameToLocation[std::string(sh::kAngleTexturePrefix) + mappedSamplerName] =
-            textureIndex * 2 + 1;
+        // Active array uniforms (including 1-element arrays and samplers inside struct arrays)
+        // always include `[` in `uniformName`.
+        bool isArray = uniformName.find('[') != std::string::npos;
+        ASSERT(isArray || samplerBinding.textureUnitsCount == 1);
+        if (isArray)
+        {
+            uint32_t elementIndex = samplerArrayElementCounts[mappedSamplerName];
+            samplerArrayElementCounts[mappedSamplerName] += samplerBinding.textureUnitsCount;
+            // Expand each element of the sampler array to its own flattened global variable:
+            // `ANGLE_array_sampler_<elementIndex>_<mappedSamplerName>` at `bindingIndex * 2`
+            // `ANGLE_array_texture_<elementIndex>_<mappedSamplerName>` at `bindingIndex * 2 + 1`
+            for (uint32_t i = 0; i < samplerBinding.textureUnitsCount; ++i, ++elementIndex)
+            {
+                std::string elemSuffix = std::to_string(elementIndex) + "_" + mappedSamplerName;
+                varNameToLocation[std::string(sh::kAngleArraySamplerPrefix) + elemSuffix] =
+                    bindingIndex * 2;
+                varNameToLocation[std::string(sh::kAngleArrayTexturePrefix) + elemSuffix] =
+                    bindingIndex * 2 + 1;
+                bindingIndex++;
+            }
+        }
+        else
+        {
+            varNameToLocation[std::string(sh::kAngleSamplerPrefix) + mappedSamplerName] =
+                bindingIndex * 2;
+            varNameToLocation[std::string(sh::kAngleTexturePrefix) + mappedSamplerName] =
+                bindingIndex * 2 + 1;
+            bindingIndex++;
+        }
     }
 
     return WgslReplaceMarkers(shaderSource, varNameToLocation);

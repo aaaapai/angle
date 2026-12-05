@@ -559,7 +559,9 @@ TextureVk::TextureVk(const gl::TextureState &state, vk::Renderer *renderer)
       mCurrentMaxLevel(state.getEffectiveMaxLevel()),
       mCachedImageViewSubresourceSerialSRGBDecode{},
       mCachedImageViewSubresourceSerialSkipDecode{}
-{}
+{
+    mRedefinedLevels.isCubeMap = mState.getType() == gl::TextureType::CubeMap;
+}
 
 TextureVk::~TextureVk() = default;
 
@@ -869,7 +871,7 @@ bool TextureVk::updateMustBeFlushed(gl::OwnerLevel level, angle::FormatID dstIma
 
     ASSERT(mImage->valid());
     ASSERT(IsTextureLevelInAllocatedImage(*mImage, level));
-    ASSERT(!IsTextureLevelRedefined(mRedefinedLevels, mState.getType(), level));
+    ASSERT(!IsTextureLevelRedefined(mRedefinedLevels.skip, mState.getType(), level));
     return true;
 }
 
@@ -892,7 +894,9 @@ bool TextureVk::updateMustBeStaged(gl::OwnerLevel level, angle::FormatID dstImag
         return true;
     }
 
-    return IsTextureLevelRedefined(mRedefinedLevels, mState.getType(), level);
+    // Otherwise, it can only be directly applied to the image if the level is not previously
+    // incompatibly redefined.
+    return IsTextureLevelRedefined(mRedefinedLevels.skip, mState.getType(), level);
 }
 
 angle::Result TextureVk::clearImage(const gl::Context *context,
@@ -2016,7 +2020,7 @@ angle::Result TextureVk::copySubImageImplWithTransfer(ContextVk *contextVk,
             gl::OwnerImageIndex::Make2DArrayRange(level, baseLayer, layerCount);
         mImage->stageSubresourceUpdateFromImage(
             stagingImage.release(), stagingIndex, vk::LevelIndex(0), vk::LayerIndex(0),
-            dstOffsetModified, extents, VK_IMAGE_TYPE_2D, imageType);
+            dstOffsetModified, extents, VK_IMAGE_TYPE_2D, imageType, vk::ImageUpdateOrder::Append);
     }
 
     return angle::Result::Continue;
@@ -2200,7 +2204,7 @@ angle::Result TextureVk::copySubImageImplWithDraw(ContextVk *contextVk,
             gl::OwnerImageIndex::Make2DArrayRange(level, baseLayer, layerCount);
         mImage->stageSubresourceUpdateFromImage(
             stagingImage.release(), stagingIndex, vk::LevelIndex(0), vk::LayerIndex(0),
-            dstOffsetModified, extents, VK_IMAGE_TYPE_2D, imageType);
+            dstOffsetModified, extents, VK_IMAGE_TYPE_2D, imageType, vk::ImageUpdateOrder::Append);
     }
 
     return angle::Result::Continue;
@@ -2243,7 +2247,7 @@ angle::Result TextureVk::setStorageImpl(ContextVk *contextVk,
     }
 
     ASSERT(mState.getImmutableFormat());
-    ASSERT(!TextureHasAnyRedefinedLevels(mRedefinedLevels));
+    ASSERT(!TextureHasAnyRedefinedLevels(mRedefinedLevels.skip));
 
     const gl::TextureTarget target = (type == gl::TextureType::CubeMap)
         ? gl::kCubeMapTextureTargetMin
@@ -2521,7 +2525,7 @@ void TextureVk::releaseAndDeleteImageAndViews(ContextVk *contextVk)
         mBufferViews.release(contextVk);
         onStateChange(angle::SubjectMessage::SubjectChanged);
     }
-    mRedefinedLevels = {};
+    mRedefinedLevels.skip = {};
 
     ASSERT(mDescriptorSetCacheManager.allValidEntriesAreCached(contextVk));
     mDescriptorSetCacheManager.releaseKeys(contextVk->getRenderer());
@@ -2671,7 +2675,7 @@ angle::Result TextureVk::redefineLevel(const gl::Context *context,
                     : TextureLevelDefinition::Incompatible;
             if (TextureRedefineLevel(levelAllocation, levelDefinition, mState.getImmutableFormat(),
                                      mImage->getLevelCount(), index,
-                                     mImage->getFirstAllocatedLevel(), &mRedefinedLevels))
+                                     mImage->getFirstAllocatedLevel(), &mRedefinedLevels.skip))
             {
                 releaseImage(contextVk);
             }
@@ -2935,7 +2939,7 @@ angle::Result TextureVk::generateMipmapsWithCPU(const gl::Context *context)
             imageData + bufferOffset)));
     }
 
-    ASSERT(!TextureHasAnyRedefinedLevels(mRedefinedLevels));
+    ASSERT(!TextureHasAnyRedefinedLevels(mRedefinedLevels.skip));
     return flushImageStagedUpdates(contextVk);
 }
 
@@ -3074,7 +3078,7 @@ angle::Result TextureVk::copyUnownedImageDataBeforeRespecification(
 
     // This path is only called when switching from !owned to owned, in which case if any level was
     // redefined it's already released and deleted by TextureVk::redefineLevel().
-    ASSERT(!TextureHasAnyRedefinedLevels(mRedefinedLevels));
+    ASSERT(!TextureHasAnyRedefinedLevels(mRedefinedLevels.skip));
 
     // Create a temp copy of mImage for staging.
     *stagingImage = std::make_unique<vk::RefCounted<vk::ImageHelper>>(mImage->getType());
@@ -3159,7 +3163,7 @@ angle::Result TextureVk::reinitImageAsRenderable(ContextVk *contextVk,
     if (reformatWithDraw)
     {
         ASSERT(levelCount == 1 && layerCount == 1);
-        ASSERT(!IsTextureLevelRedefined(mRedefinedLevels, mState.getType(),
+        ASSERT(!IsTextureLevelRedefined(mRedefinedLevels.skip, mState.getType(),
                                         mImage->getFirstAllocatedLevel()));
         ANGLE_VK_PERF_WARNING(contextVk, GL_DEBUG_SEVERITY_LOW,
                               "Copying image data due to texture format fallback");
@@ -3203,7 +3207,7 @@ angle::Result TextureVk::reinitImageAsRenderable(ContextVk *contextVk,
             const gl::OwnerLayer copyBaseLayer = isCubeMap ? copyBatch : gl::OwnerLayer(0);
             const uint32_t copyLayerCount      = isCubeMap ? 1 : layerCount;
 
-            if (mRedefinedLevels[copyBaseLayer.get()].test(levelGL.get()))
+            if (mRedefinedLevels.skip[copyBaseLayer.get()].test(levelGL.get()))
             {
                 continue;
             }
@@ -3268,25 +3272,25 @@ angle::Result TextureVk::respecifyImageStorage(ContextVk *contextVk)
 {
     if (!mImage->valid())
     {
-        ASSERT(!TextureHasAnyRedefinedLevels(mRedefinedLevels));
+        ASSERT(!TextureHasAnyRedefinedLevels(mRedefinedLevels.skip));
         return angle::Result::Continue;
     }
 
     // Recreate the image to reflect new base or max levels.
-    // First, flush any pending updates so we have good data in the current mImage
-    if (mImage->hasStagedUpdatesInAllocatedLevels())
-    {
-        ANGLE_TRY(flushImageStagedUpdates(contextVk));
-    }
-
     if (!mOwnsImage)
     {
+        // First, flush any pending updates so we have good data in the current mImage
+        if (mImage->hasStagedUpdatesInAllocatedLevels())
+        {
+            ANGLE_TRY(flushImageStagedUpdates(contextVk));
+        }
+
         // Cache values needed for copy and stage operations
         const vk::Format &format  = getBaseLevelFormat(contextVk->getRenderer());
 
         // If any level was redefined but the image was not owned by the Texture, it's already
         // released and deleted by TextureVk::redefineLevel().
-        ASSERT(!TextureHasAnyRedefinedLevels(mRedefinedLevels));
+        ASSERT(!TextureHasAnyRedefinedLevels(mRedefinedLevels.skip));
 
         // Save previousFirstAllocateLevel before mImage becomes invalid
         gl::OwnerLevel previousFirstAllocateLevel = mImage->getFirstAllocatedLevel();
@@ -3342,7 +3346,7 @@ angle::Result TextureVk::respecifyImageStorage(ContextVk *contextVk)
         {
             const bool reformatWithDraw =
                 mImage->getLevelCount() == 1 && mImage->getLayerCount() == 1 &&
-                !IsTextureLevelRedefined(mRedefinedLevels, mState.getType(),
+                !IsTextureLevelRedefined(mRedefinedLevels.skip, mState.getType(),
                                          mImage->getFirstAllocatedLevel()) &&
                 CanCopyWithDraw(contextVk->getRenderer(), mImage->getUsage(), dstFormat.id,
                                 getTilingMode());
@@ -3351,6 +3355,9 @@ angle::Result TextureVk::respecifyImageStorage(ContextVk *contextVk)
         }
         else
         {
+            // Take the current image and stage it as updates to the new image.  The updates are
+            // _prepended_ to the existing staged updates so that whatever update has not been
+            // applied yet can override it.
             stageSelfAsSubresourceUpdates(contextVk);
         }
         // Release the current image so that it will be recreated with the correct number of mip
@@ -3579,7 +3586,7 @@ angle::Result TextureVk::ensureImageInitialized(ContextVk *contextVk, ImageMipLe
 
     if (!mImage->valid())
     {
-        ASSERT(!TextureHasAnyRedefinedLevels(mRedefinedLevels));
+        ASSERT(!TextureHasAnyRedefinedLevels(mRedefinedLevels.skip));
 
         const vk::Format &format = getBaseLevelFormat(contextVk->getRenderer());
         ANGLE_TRY(initImage(contextVk, format.getIntendedFormatID(),
@@ -3792,11 +3799,11 @@ void TextureVk::prepareForGenerateMipmap(ContextVk *contextVk)
     mImage->removeStagedUpdates(contextVk, firstGeneratedLevel, maxLevel);
 
     TextureRedefineGenerateMipmapLevels(baseLevel, maxLevel, firstGeneratedLevel,
-                                        &mRedefinedLevels);
+                                        &mRedefinedLevels.skip);
 
     // If generating mipmap and base level is incompatibly redefined, the image is going to be
     // recreated.  Don't try to preserve the other mips.
-    if (IsTextureLevelRedefined(mRedefinedLevels, mState.getType(), baseLevel))
+    if (IsTextureLevelRedefined(mRedefinedLevels.skip, mState.getType(), baseLevel))
     {
         // If the image size has shrunk, preserve the contents of the mips above maxLevel, which are
         // not redefined.
@@ -3930,7 +3937,7 @@ angle::Result TextureVk::respecifyImageStorageIfNecessary(ContextVk *contextVk, 
     // Also respecify the image if format compatibility has changed.
     if (oldUsageFlags != mImageUsageFlags || oldCreateFlags != mImageCreateFlags ||
         oldFormatReinterpretability != mFormatReinterpretability ||
-        TextureHasAnyRedefinedLevels(mRedefinedLevels) || isMipmapEnabledByMinFilter ||
+        TextureHasAnyRedefinedLevels(mRedefinedLevels.skip) || isMipmapEnabledByMinFilter ||
         isMipmapEnabledByGenerateMipmap)
     {
         ANGLE_TRY(respecifyImageStorage(contextVk));
@@ -4637,7 +4644,7 @@ void TextureVk::releaseImage(ContextVk *contextVk)
     }
 
     onStateChange(angle::SubjectMessage::SubjectChanged);
-    mRedefinedLevels = {};
+    mRedefinedLevels.skip = {};
 }
 
 void TextureVk::releaseImageViews(ContextVk *contextVk)

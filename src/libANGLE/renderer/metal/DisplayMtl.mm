@@ -1269,7 +1269,7 @@ void DisplayMtl::initializeFeatures()
                             supportsEitherGPUFamily(3, 1));
 
     // AMD does not support sample_compare with gradients
-    ANGLE_FEATURE_CONDITION((&mFeatures), allowSamplerCompareGradient, !isAMD());
+    ANGLE_FEATURE_CONDITION((&mFeatures), emulateSamplerCompareGradient, isAMD());
 
     // http://anglebug.com/40644746
     // Stencil blit shader is not compiled on Intel & NVIDIA, need investigation.
@@ -1306,7 +1306,12 @@ void DisplayMtl::initializeFeatures()
     ANGLE_FEATURE_CONDITION((&mFeatures), emulateAlphaToCoverage,
                             isSimulator || !supportsAppleGPUFamily(1));
 
-    ANGLE_FEATURE_CONDITION((&mFeatures), writeHelperSampleMask, supportsAppleGPUFamily(1));
+    ANGLE_FEATURE_CONDITION(
+        (&mFeatures), useBarycentricCoordinatesForHelperInvocations,
+        supportsAppleGPUFamily(1) && supportsShaderBarycentricCoordinates() && !isAMD());
+    ANGLE_FEATURE_CONDITION((&mFeatures), writeHelperSampleMask,
+                            supportsAppleGPUFamily(1) &&
+                                !mFeatures.useBarycentricCoordinatesForHelperInvocations.enabled);
     ANGLE_FEATURE_CONDITION((&mFeatures), purgeableBufferPool, false);
 
     ANGLE_FEATURE_CONDITION((&mFeatures), multisampleColorFormatShaderReadWorkaround, isAMD());
@@ -1366,7 +1371,18 @@ void DisplayMtl::initializeFeatures()
     // Apple-specific cubemap derivative transformation is not compatible with
     // the textureGrad shadow sampler emulation. The latter is used only on AMD.
     ASSERT(!mFeatures.preTransformTextureCubeGradDerivatives.enabled ||
-           mFeatures.allowSamplerCompareGradient.enabled);
+           !mFeatures.emulateSamplerCompareGradient.enabled);
+
+    // XOR dynamic indirect indices with a runtime zero driver uniform so Metal/LLVM cannot elide
+    // bounds clamps after branches containing UB (e.g. fast-math Inf/NaN or out-of-range LOD).
+    ANGLE_FEATURE_CONDITION((&mFeatures), obscureIndirectIndices, !isAMD());
+
+    // Use metal::extract_bits(index, 0, 32) instead of XORing with opaqueZero on AMD to avoid
+    // AMD compiler crashes on tmp_array loops. This feature expects that the vendor compiler does
+    // not elide the clamp when extract_bits is used, which is true on AMD so far. Since Apple is
+    // unlikely to update the AMD driver in future OS releases, it is safe to enable this feature
+    // on AMD.
+    ANGLE_FEATURE_CONDITION((&mFeatures), obscureIndirectIndicesWithExtractBits, isAMD());
 }
 
 angle::Result DisplayMtl::initializeShaderLibrary()
@@ -1415,6 +1431,15 @@ bool DisplayMtl::supports32BitFloatFiltering() const
 {
 #if !TARGET_OS_WATCH
     return [mMetalDevice supports32BitFloatFiltering];
+#else
+    return false;
+#endif
+}
+
+bool DisplayMtl::supportsShaderBarycentricCoordinates() const
+{
+#if !TARGET_OS_WATCH
+    return [mMetalDevice supportsShaderBarycentricCoordinates];
 #else
     return false;
 #endif

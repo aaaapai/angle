@@ -26,7 +26,7 @@
 
 // Version number for shader translation API.
 // It is incremented every time the API changes.
-#define ANGLE_SH_VERSION 436
+#define ANGLE_SH_VERSION 442
 
 enum ShShaderSpec
 {
@@ -85,13 +85,24 @@ struct ShCompileOptionsMetal
     // First buffer binding index available for compute shader SSBOs:
     int ssboBindingIndexStart = 0;
 
-    // Use sample_compare with explicit gradients for shadow textureGrad functions. When false,
-    // the gradients are converted to an explicit level of detail.
-    bool allowSamplerCompareGradient = false;
+    // Emulate sample_compare with gradients in shadow textureGrad functions by converting the
+    // gradients to an explicit level of detail.
+    bool emulateSamplerCompareGradient = false;
 
     // Write an all-enabled sample mask even for single-sampled rendering when the fragment shader
     // uses derivatives.
     bool writeHelperSampleMask = false;
+
+    // Read [[barycentric_coord]] in fragment shaders that use derivatives, so that the driver runs
+    // the helper invocations needed for correct derivatives.
+    bool useBarycentricCoordinatesForHelperInvocations = false;
+
+    // XOR dynamic indices with a runtime zero driver uniform before clamping to prevent Metal/LLVM
+    // from eliding bounds checks under fast math.
+    bool obscureIndirectIndices = false;
+
+    // Use metal::extract_bits(index, 0, 32) to obscure indirect indices before clamping.
+    bool obscureIndirectIndicesWithExtractBits = false;
 };
 
 // For ANGLE_shader_pixel_local_storage.
@@ -380,7 +391,11 @@ struct ShCompileOptions
     // in ESSL 3.00 and greater shaders.
     uint64_t rewriteRowMajorMatrices : 1;
 
-    // Drop any explicit precision qualifiers from shader.
+    // Ignore all precision qualifiers, whether explicit or implied by a default precision (such as
+    // the predeclared mediump int in fragment shaders), and generate code at full precision, i.e.
+    // as if everything were highp.  SPIR-V output never emits RelaxedPrecision, and ESSL output
+    // writes every precision qualifier as highp and makes the default float and int precisions
+    // highp.
     uint64_t ignorePrecisionQualifiers : 1;
 
     // Ask compiler to generate code for depth correction to conform to the Vulkan clip space.  If
@@ -635,6 +650,10 @@ struct ShBuiltInResources
 
     // The maximum depth of certain nestable statements (while, switch);
     int MaxStatementDepth;
+
+    // The maximum number of control-flow branches targeting a single loop, switch, or function
+    // merge point.
+    unsigned int MaxControlFlowMergeBranches;
 
     // The maximum depth a call stack can be.
     int MaxCallStackDepth;

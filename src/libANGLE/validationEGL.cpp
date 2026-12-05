@@ -1703,7 +1703,7 @@ bool ValidateGetSyncAttribBase(const ValidationContext *val,
 }
 
 bool ValidateQueryDisplayAttribBase(const ValidationContext *val,
-                                    const Display *display,
+                                    const ThreadSafeDisplay *display,
                                     const EGLint attribute)
 {
     ANGLE_VALIDATION_TRY(ValidateDisplay(val, display));
@@ -2569,7 +2569,7 @@ bool ValidateSync(const ValidationContext *val, const ThreadSafeDisplay *display
 }
 
 bool ValidateCreateWindowSurfaceAttributes(const ValidationContext *val,
-                                           const Display *display,
+                                           const ThreadSafeDisplay *display,
                                            const Config *config,
                                            const AttributeMap &attributes)
 {
@@ -2858,29 +2858,19 @@ ScopedSyncDestroy RemoveSyncIfValid(ThreadSafeDisplay *display, SyncID syncID)
                : ScopedSyncDestroy();
 }
 
-namespace
-{
-ScopedContextRef GetLabeledContextRef(const ThreadSafeDisplay *display,
-                                      ObjectType objectType,
-                                      EGLObjectKHR object)
-{
-    return objectType == ObjectType::Context
-               ? GetContextRefIfValid(display, PackParam<gl::ContextID>(object))
-               : ScopedContextRef();
-}
-}  // anonymous namespace
-
 ScopedLabeledObjectRef::ScopedLabeledObjectRef(Thread *thread,
-                                               Display *display,
+                                               ThreadSafeDisplay *display,
                                                ObjectType objectType,
                                                EGLObjectKHR object)
     : mSurfaceRef(objectType == ObjectType::Surface
-                      ? GetSurfaceIfValid(display, PackParam<SurfaceID>(object))
-                      : ScopedSurfaceLockAndRef()),
+                      ? GetSurfaceRefIfValid(display, PackParam<SurfaceID>(object))
+                      : ScopedSurfaceRef()),
       mImageRef(objectType == ObjectType::Image
                     ? GetImageIfValid(display, PackParam<ImageID>(object))
                     : ScopedImageRef()),
-      mContextRef(GetLabeledContextRef(display, objectType, object)),
+      mContextRef(objectType == ObjectType::Context
+                      ? GetContextRefIfValid(display, PackParam<gl::ContextID>(object))
+                      : ScopedContextRef()),
       mSyncRef(objectType == ObjectType::Sync ? GetSyncIfValid(display, PackParam<SyncID>(object))
                                               : ScopedSyncRef()),
       mStreamRef(objectType == ObjectType::Stream
@@ -2893,7 +2883,12 @@ ScopedLabeledObjectRef::ScopedLabeledObjectRef(Thread *thread,
             mLabeledObject = thread;
             break;
         case ObjectType::Display:
-            mLabeledObject = (display == object) ? display : nullptr;
+            // Display inherits from angle::ObserverInterface before ThreadSafeDisplay, so its
+            // ThreadSafeDisplay subobject has a non-zero offset from the EGLDisplay (Display *)
+            // pointer passed as |object|.
+            mLabeledObject = (display != nullptr && static_cast<const Display *>(display) == object)
+                                 ? display
+                                 : nullptr;
             break;
         case ObjectType::Context:
             mLabeledObject = mContextRef.get();
@@ -5766,7 +5761,7 @@ bool ValidateProgramCacheGetAttribANGLE(const ValidationContext *val,
 }
 
 bool ValidateQuerySupportedCompressionRatesEXT(const ValidationContext *val,
-                                               const Display *display,
+                                               const ThreadSafeDisplay *display,
                                                const Config *config,
                                                const EGLAttrib *attrib_list,
                                                const EGLint *rates,
@@ -6377,7 +6372,7 @@ bool ValidateQueryDebugKHR(const ValidationContext *val, EGLint attribute, const
 }
 
 bool ValidateLabelObjectKHR(const ValidationContext *val,
-                            const Display *display,
+                            const ThreadSafeDisplay *display,
                             ObjectType objectType,
                             const LabeledObject *labeledObject,
                             EGLLabelKHR label)
@@ -6622,7 +6617,7 @@ bool ValidateGetFrameTimestampsANDROID(const ValidationContext *val,
 }
 
 bool ValidateQueryStringiANGLE(const ValidationContext *val,
-                               const Display *display,
+                               const ThreadSafeDisplay *display,
                                EGLint name,
                                EGLint index)
 {
@@ -6651,7 +6646,7 @@ bool ValidateQueryStringiANGLE(const ValidationContext *val,
             return false;
     }
 
-    if (static_cast<size_t>(index) >= display->getFeatures().size())
+    if (static_cast<size_t>(index) >= display->getFeatureCount())
     {
         val->setError(EGL_BAD_PARAMETER, "index is too big.");
         return false;
@@ -6661,7 +6656,7 @@ bool ValidateQueryStringiANGLE(const ValidationContext *val,
 }
 
 bool ValidateQueryDisplayAttribEXT(const ValidationContext *val,
-                                   const Display *display,
+                                   const ThreadSafeDisplay *display,
                                    const EGLint attribute,
                                    const EGLAttrib *value)
 {
@@ -6670,7 +6665,7 @@ bool ValidateQueryDisplayAttribEXT(const ValidationContext *val,
 }
 
 bool ValidateQueryDisplayAttribANGLE(const ValidationContext *val,
-                                     const Display *display,
+                                     const ThreadSafeDisplay *display,
                                      const EGLint attribute,
                                      const EGLAttrib *value)
 {
@@ -7400,7 +7395,7 @@ bool ValidateSetDamageRegionKHR(const ValidationContext *val,
 }
 
 bool ValidateQueryDmaBufFormatsEXT(ValidationContext const *val,
-                                   Display const *dpy,
+                                   const ThreadSafeDisplay *dpy,
                                    EGLint max_formats,
                                    const EGLint *formats,
                                    const EGLint *num_formats)
@@ -7429,7 +7424,7 @@ bool ValidateQueryDmaBufFormatsEXT(ValidationContext const *val,
 }
 
 bool ValidateQueryDmaBufModifiersEXT(ValidationContext const *val,
-                                     Display const *dpy,
+                                     const ThreadSafeDisplay *dpy,
                                      EGLint format,
                                      EGLint max_modifiers,
                                      const EGLuint64KHR *modifiers,
