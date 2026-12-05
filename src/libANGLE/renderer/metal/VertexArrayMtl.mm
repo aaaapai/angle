@@ -12,6 +12,7 @@
 #include <TargetConditionals.h>
 
 #include "libANGLE/ErrorStrings.h"
+#include "libANGLE/VertexAttribute.h"
 #include "libANGLE/renderer/metal/BufferMtl.h"
 #include "libANGLE/renderer/metal/ContextMtl.h"
 #include "libANGLE/renderer/metal/DisplayMtl.h"
@@ -620,7 +621,7 @@ angle::Result VertexArrayMtl::syncDirtyAttrib(const gl::Context *glContext,
             // The attribute's address is the binding base offset plus its own relative offset
             // (glVertexAttribFormat).  Several attributes may share one binding, so the relative
             // offset must always be included.
-            const uintptr_t attribOffset = binding.getOffset() + attrib.relativeOffset;
+            const uintptr_t attribOffset = gl::ComputeVertexAttributeOffset(attrib, binding);
             bool needConversion =
                 format.actualFormatId != format.intendedFormatId ||
                 (attribOffset % mtl::kVertexAttribBufferStrideAlignment) != 0 ||

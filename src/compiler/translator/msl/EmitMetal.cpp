@@ -1092,18 +1092,11 @@ void GenMetalTraverser::emitBareTypeName(const TType &type, const EmitTypeConfig
                         UNIMPLEMENTED();
                         break;
                 }
-                if (type.getMemoryQualifier().readonly)
+                if (type.getMemoryQualifier().readonly || type.getMemoryQualifier().writeonly)
                 {
-                    mOut << ", metal::access::read>";
+                    UNIMPLEMENTED();
                 }
-                else if (type.getMemoryQualifier().writeonly)
-                {
-                    mOut << ", metal::access::write>";
-                }
-                else
-                {
-                    mOut << ", metal::access::read_write>";
-                }
+                mOut << ", metal::access::read_write>";
             }
             else
             {

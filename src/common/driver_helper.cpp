@@ -574,8 +574,6 @@ ProbeResult probe(void* libvulkan) {
 
 // ============================================================================
 // One full load attempt.
-// Returns a live libvulkan handle on success; returns nullptr to ask the
-// outer loop to retry. Hard failures (NoDevice) call fatal() directly.
 // ============================================================================
 void* try_load_once(std::string_view native_dir,
                     std::string_view driver_path,
@@ -592,59 +590,115 @@ void* try_load_once(std::string_view native_dir,
         }
     }
 
-    // 2. linker hook
+    // 2. Load liblinkerhook in LOCAL scope first (also the first ::android_dlopen_ext
+    //    call so its lazy binding is resolved against libdl_android, not against
+    //    the not-yet-globally-loaded linkerhook — important so that
+    //    linker_ns_dlopen_unique's own android_dlopen_ext call doesn't get
+    //    intercepted by linkerhook).
     auto linkerhook = linker_ns_dlopen(kLinkerHookName, RTLD_LOCAL | RTLD_NOW);
     if (!linkerhook) {
         dlog("[try] failed to load {}", kLinkerHookName);
         return nullptr;
     }
 
-    // 3. GPU driver
-    auto driver = linker_ns_dlopen(driver_path, RTLD_LOCAL | RTLD_NOW);
-    if (!driver) {
-        dlog("[try] failed to load driver \"{}\"", driver_path);
-        return nullptr;
-    }
-
-    // 4. libdl_android
-    auto dl_android = linker_ns_dlopen("libdl_android.so", RTLD_LOCAL | RTLD_LAZY);
-    if (!dl_android) {
-        dlog("[try] failed to load libdl_android.so");
-        return nullptr;
-    }
-
-    // 5. linker_hook_set_handles(driver, android_dlopen_ext, android_get_exported_namespace)
-    auto pass_handles = reinterpret_cast<void (*)(void*, void*, void*)>(
+    // 3. Probe the linkerhook ABI.
+    //    v1 exports `linker_hook_set_handles`; v2 exports
+    //    `fcl_linkerhook_driver_state` and/or `android_load_sphal_library`.
+    auto v1_set_handles  = reinterpret_cast<void (*)(void*, void*, void*)>(
         xdlsym(linkerhook.get(), "linker_hook_set_handles"));
-    void* get_exported_ns = xdlsym(dl_android.get(), "android_get_exported_namespace");
+    auto v2_driver_state = reinterpret_cast<int (*)()>(
+        xdlsym(linkerhook.get(), "fcl_linkerhook_driver_state"));
 
-    if (!pass_handles || !get_exported_ns) {
-        dlog("[try] missing required symbols (pass_handles={}, get_exported_ns={})",
-             hexp(reinterpret_cast<void*>(pass_handles)), hexp(get_exported_ns));
+    const bool has_v1 = (v1_set_handles  != nullptr);
+    const bool has_v2 = (v2_driver_state != nullptr) ||
+                        (xdlsym(linkerhook.get(), "android_load_sphal_library") != nullptr);
+
+    if (!has_v1 && !has_v2) {
+        dlog("[try] unrecognized liblinkerhook ABI (no v1/v2 markers found)");
         return nullptr;
     }
+    dlog("[try] linkerhook ABI: v1={} v2={}", has_v1, has_v2);
 
-    pass_handles(driver.get(),
-                 reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(&android_dlopen_ext)),
-                 get_exported_ns);
+    // 4. For v2 only: promote linkerhook to GLOBAL so its `android_dlopen_ext`
+    //    wins symbol resolution for libvulkan's *internal* driver load call.
+    //    The temporary DlHandle below brings the refcount from 2 back to 1
+    //    (linkerhook stays alive); scope flag stays GLOBAL after dlclose.
+    if (has_v2 && !has_v1) {
+        auto global = linker_ns_dlopen(kLinkerHookName, RTLD_GLOBAL | RTLD_NOW);
+        if (!global) {
+            dlog("[try] v2: failed to promote linkerhook to GLOBAL");
+            return nullptr;
+        }
+        dlog("[try] v2: linkerhook promoted to GLOBAL");
+    }
 
-    // 6. Loaded as a uniquely-patched copy of /system/lib*/libvulkan.so
+    DlHandle driver;
+    DlHandle dl_android;
+
+    // 5. v1 needs an explicit driver preload + handshake.
+    //    v2 lazy-loads its own driver on the first android_dlopen_ext("vulkan.*"),
+    //    so any explicit preload from us would duplicate work in a different
+    //    namespace and can conflict — skip it entirely.
+    if (has_v1 && !has_v2) {
+        driver = linker_ns_dlopen(driver_path, RTLD_LOCAL | RTLD_NOW);
+        if (!driver) {
+            dlog("[try] v1: failed to load driver \"{}\"", driver_path);
+            return nullptr;
+        }
+
+        dl_android = linker_ns_dlopen("libdl_android.so", RTLD_LOCAL | RTLD_LAZY);
+        if (!dl_android) {
+            dlog("[try] v1: failed to load libdl_android.so");
+            return nullptr;
+        }
+
+        void* get_exported_ns = xdlsym(dl_android.get(), "android_get_exported_namespace");
+        if (!get_exported_ns) {
+            dlog("[try] v1: missing android_get_exported_namespace");
+            return nullptr;
+        }
+
+        dlog("[try] v1: wiring handles into linkerhook");
+        v1_set_handles(
+            driver.get(),
+            reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(&android_dlopen_ext)),
+            get_exported_ns);
+    } else {
+        dlog("[try] v2: driver will be lazy-loaded by linkerhook");
+    }
+
+    // 6. Load patched libvulkan.so (unique copy).
     auto libvulkan = linker_ns_dlopen_unique(cache_dir, kAngkanName, RTLD_LOCAL | RTLD_NOW);
     if (!libvulkan) {
         dlog("[try] failed to load patched {}", kAngkanName);
         return nullptr;
     }
 
-    // 7. Probe the loaded stack end-to-end.
+    // 7. End-to-end probe.
     switch (vk::probe(libvulkan.get())) {
     case vk::ProbeResult::Ok:
+        if (has_v2 && !has_v1 && v2_driver_state) {
+            const int state = v2_driver_state();
+            dlog("[try] v2: driver_state = {}", state);
+            if (state != 1) {
+                dlog("[try] v2: driver not actually loaded (state={}), retrying", state);
+                return nullptr;
+            }
+        }
         dlog("[try] probe OK — committing handles");
         linkerhook.release();
-        driver.release();
-        dl_android.release();
+        if (driver)     driver.release();
+        if (dl_android) dl_android.release();
         return libvulkan.release();
 
     case vk::ProbeResult::NoDevice:
+        // For v2 the loader may have fallen back to an empty implementation
+        // (state != 1) rather than actually failing with a live driver. Retry
+        // in that case; only fatal when a live driver truly enumerated zero.
+        if (has_v2 && !has_v1 && v2_driver_state && v2_driver_state() != 1) {
+            dlog("[try] v2: no physical devices but driver not loaded, retrying");
+            return nullptr;
+        }
         fatal("[try] vulkan driver loaded but no physical devices are exposed (GPU unavailable)");
 
     case vk::ProbeResult::DriverBroken:
