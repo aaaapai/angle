@@ -94,6 +94,13 @@ class ConfigSet
     EGLint add(const Config &config);
     const Config &get(EGLint id) const;
 
+    // Refreshes this set from a freshly generated one.  Configs whose ID exists in both sets are
+    // overwritten in place, so the address of every surviving Config - which is the EGLConfig
+    // handle the application holds - stays valid.  IDs only present in `generated` are appended,
+    // IDs only present here are dropped.
+    // Returns the number of IDs that were added or removed, i.e. handles that did not survive.
+    size_t updateFrom(const ConfigSet &generated);
+
     size_t size() const;
 
     bool contains(const Config *config) const;

@@ -11,6 +11,8 @@
 #include "libANGLE/Surface.h"
 #include "libANGLE/renderer/gl/egl/egl_utils.h"
 
+#include <sstream>
+
 namespace rx
 {
 
@@ -36,7 +38,17 @@ egl::Error PbufferSurfaceEGL::initialize(const egl::ThreadSafeDisplay *display)
     mSurface = mEGL->createPbufferSurface(mConfig, nativeAttribs.data());
     if (mSurface == EGL_NO_SURFACE)
     {
-        return egl::Error(mEGL->getError(), "eglCreatePbufferSurface failed");
+        // See WindowSurfaceEGL::initialize(): a driver failure that leaves EGL_SUCCESS in the error
+        // state must not be reported as success, or the frontend keeps a surfaceless pbuffer.
+        EGLint nativeError = mEGL->getError();
+        std::ostringstream message;
+        message << "eglCreatePbufferSurface failed";
+        if (nativeError == EGL_SUCCESS)
+        {
+            nativeError = EGL_BAD_ALLOC;
+            message << " without the driver setting an EGL error, reporting EGL_BAD_ALLOC";
+        }
+        return egl::Error(nativeError, message.str());
     }
 
     return egl::NoError();

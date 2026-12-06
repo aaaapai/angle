@@ -216,6 +216,11 @@ class DisplayEGL : public DisplayGL, public ThreadSafeDisplayEGL
 
     std::map<EGLint, EGLConfig> mConfigIds;
 
+    // Resolves an ANGLE config ID to the native EGLConfig that generateConfigs() recorded for it.
+    // Logs and returns false if the ID is unknown, so a surface is never created with a config the
+    // backend did not derive from a live native EGLDisplay.
+    bool lookupNativeConfig(EGLint configID, EGLConfig *outConfig) const;
+
     bool mHasEXTCreateContextRobustness   = false;
     bool mHasNVRobustnessVideoMemoryPurge = false;
 

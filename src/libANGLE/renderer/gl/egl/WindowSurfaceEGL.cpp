@@ -11,6 +11,8 @@
 #include "libANGLE/Surface.h"
 #include "libANGLE/renderer/gl/egl/egl_utils.h"
 
+#include <sstream>
+
 namespace rx
 {
 
@@ -36,7 +38,21 @@ egl::Error WindowSurfaceEGL::initialize(const egl::ThreadSafeDisplay *display)
     mSurface = mEGL->createWindowSurface(mConfig, mWindow, nativeAttribs.data());
     if (mSurface == EGL_NO_SURFACE)
     {
-        return egl::Error(mEGL->getError(), "eglCreateWindowSurface failed");
+        // eglGetError() is allowed to report EGL_SUCCESS here: drivers do not set an error on every
+        // internal failure, and a config that does not match the window is a common way to get a
+        // NO_SURFACE with a clean error state.  egl::Error(EGL_SUCCESS) is not an error, so passing
+        // it up would make the frontend keep a surface whose native handle is EGL_NO_SURFACE - the
+        // context silently becomes surfaceless, the default framebuffer is incomplete, and the
+        // application only finds out when nothing is drawn.  Synthesize a failure code instead.
+        EGLint nativeError = mEGL->getError();
+        std::ostringstream message;
+        message << "eglCreateWindowSurface failed";
+        if (nativeError == EGL_SUCCESS)
+        {
+            nativeError = EGL_BAD_ALLOC;
+            message << " without the driver setting an EGL error, reporting EGL_BAD_ALLOC";
+        }
+        return egl::Error(nativeError, message.str());
     }
 
     return egl::NoError();

@@ -92,6 +92,44 @@ EGLint ConfigSet::add(const Config &config)
     return id;
 }
 
+size_t ConfigSet::updateFrom(const ConfigSet &generated)
+{
+    size_t changedIds = 0;
+
+    // Drop the configs the backend no longer reports.  Their handles are dangling from here on;
+    // keeping them would let an application pass an EGLConfig whose native counterpart is gone.
+    for (auto it = mConfigs.begin(); it != mConfigs.end();)
+    {
+        if (generated.mConfigs.count(it->first) == 0)
+        {
+            it = mConfigs.erase(it);
+            ++changedIds;
+        }
+        else
+        {
+            ++it;
+        }
+    }
+
+    for (const auto &generatedConfig : generated.mConfigs)
+    {
+        auto existing = mConfigs.find(generatedConfig.first);
+        if (existing == mConfigs.end())
+        {
+            mConfigs.insert(generatedConfig);
+            ++changedIds;
+        }
+        else
+        {
+            // In-place refresh: the map node keeps its address, so the EGLConfig handle handed out
+            // before this call still refers to a live Config with up-to-date contents.
+            existing->second = generatedConfig.second;
+        }
+    }
+
+    return changedIds;
+}
+
 const Config &ConfigSet::get(EGLint id) const
 {
     ASSERT(mConfigs.find(id) != mConfigs.end());

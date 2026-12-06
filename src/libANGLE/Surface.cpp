@@ -208,6 +208,14 @@ void Surface::postSwap(const gl::Context *context, const rx::SurfaceSwapFeedback
 
 Error Surface::initialize(const ThreadSafeDisplay *display)
 {
+    // A backend that cannot map the config to a native surface object returns nullptr instead of
+    // building one.  Report that as a handled error here rather than dereferencing it below.
+    if (mImplementation == nullptr) [[unlikely]]
+    {
+        return egl::Error(EGL_BAD_ALLOC,
+                          "The backend failed to create a surface implementation for this config.");
+    }
+
     GLenum overrideRenderTargetFormat = mState.config->renderTargetFormat;
 
     // To account for color space differences, override the renderTargetFormat with the

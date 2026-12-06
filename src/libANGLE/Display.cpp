@@ -1694,18 +1694,34 @@ Error Display::initialize()
     mCaps.set(initKey, mImplementation->getCaps());
 
     ConfigSet &configSet = mConfigSet.getMutable(initKey);
+
+    // Always ask the backend for its config table, even when the frontend already has one.  A
+    // backend keeps its own side table mapping the ANGLE config ID to native objects -
+    // DisplayEGL::mConfigIds holds native EGLConfig handles, DisplayVk keeps the matching surface
+    // formats.  Those native objects died with the previous eglTerminate(), so reusing a config
+    // table generated before it leaves the backend holding stale handles: eglCreateWindowSurface()
+    // and eglCreatePbufferSurface() then fail on every config (often without setting an EGL error),
+    // which surfaces as a "successful" surface creation with EGL_NO_SURFACE inside and a surfaceless
+    // default framebuffer, i.e. an application that draws nothing.
+    ConfigSet generatedConfigs = mImplementation->generateConfigs();
     if (configSet.size() == 0)
     {
-        configSet = mImplementation->generateConfigs();
+        configSet = generatedConfigs;
     }
     else
     {
         // The config set survived a previous eglTerminate() (see terminate()), or this is an
-        // implicit re-initialization.  Keep it: EGLConfig values handed out before the terminate
-        // are pointers into it, and applications that re-initialize a display expect those handles
-        // to remain usable.
+        // implicit re-initialization.  Keep the Config objects the application may still hold
+        // EGLConfig handles to, but refresh their contents from what the backend reports now.
+        const size_t changedIds = configSet.updateFrom(generatedConfigs);
+        if (changedIds > 0) [[unlikely]]
+        {
+            WARN() << "ANGLE Display: " << changedIds
+                   << " config(s) changed identity across re-initialization; any EGLConfig handle "
+                      "the application still holds for them is now invalid.";
+        }
         INFO() << "ANGLE Display: reusing " << configSet.size()
-               << " configs from the previous initialization";
+               << " configs from the previous initialization, refreshed from the backend";
     }
 
     if (configSet.size() == 0) [[unlikely]]

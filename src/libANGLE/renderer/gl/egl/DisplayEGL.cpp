@@ -438,6 +438,11 @@ void DisplayEGL::terminate()
 
     mDrmFormats.reset();
 
+    // The native EGLConfig handles die with the native EGLDisplay below.  Drop them here instead
+    // of waiting for the next generateConfigs(): a surface created between this terminate() and
+    // the next initialize() must not be handed a handle that no longer belongs to a display.
+    mConfigIds.clear();
+
     egl::Error result = mEGL->terminate();
     if (result.isError())
     {
@@ -451,12 +456,14 @@ SurfaceImpl *DisplayEGL::createWindowSurface(const egl::SurfaceState &state,
                                              EGLNativeWindowType window,
                                              const egl::AttributeMap &attribs)
 {
-    // Keep the native config handle obtained when configs were generated.  Looking it up again
-    // by EGL_CONFIG_ID can fail after a display reinitialization, where the frontend config set
-    // (and therefore app-visible EGLConfig handles) is deliberately kept alive.
-    auto configIt = mConfigIds.find(state.config->configID);
-    EGLConfig config =
-        configIt != mConfigIds.end() ? configIt->second : mConfigIds.begin()->second;
+    // Use the native config handle obtained when configs were generated.  Looking it up again by
+    // EGL_CONFIG_ID is not reliable across a display re-initialization: the frontend keeps its
+    // config set (and therefore the app-visible EGLConfig handles) alive across eglTerminate().
+    EGLConfig config = EGL_NO_CONFIG_KHR;
+    if (!lookupNativeConfig(state.config->configID, &config))
+    {
+        return nullptr;
+    }
 
     return new WindowSurfaceEGL(state, mEGL, config, window);
 }
@@ -464,11 +471,33 @@ SurfaceImpl *DisplayEGL::createWindowSurface(const egl::SurfaceState &state,
 SurfaceImpl *DisplayEGL::createPbufferSurface(const egl::SurfaceState &state,
                                               const egl::AttributeMap &attribs)
 {
-    auto configIt = mConfigIds.find(state.config->configID);
-    EGLConfig config =
-        configIt != mConfigIds.end() ? configIt->second : mConfigIds.begin()->second;
+    EGLConfig config = EGL_NO_CONFIG_KHR;
+    if (!lookupNativeConfig(state.config->configID, &config))
+    {
+        return nullptr;
+    }
 
     return new PbufferSurfaceEGL(state, mEGL, config);
+}
+
+bool DisplayEGL::lookupNativeConfig(EGLint configID, EGLConfig *outConfig) const
+{
+    ASSERT(outConfig != nullptr);
+
+    auto configIt = mConfigIds.find(configID);
+    if (configIt == mConfigIds.end()) [[unlikely]]
+    {
+        // Never fall back to an arbitrary config: a config that does not support the surface type
+        // asked for makes the native eglCreate*Surface() fail deep inside the driver, frequently
+        // without setting an EGL error, which then looks like a successful surface creation.
+        ERR() << "No native EGLConfig for ANGLE config " << configID << " (" << mConfigIds.size()
+              << " configs known).  The surface cannot be created; this usually means the backend "
+                 "was torn down without regenerating its configs.";
+        return false;
+    }
+
+    *outConfig = configIt->second;
+    return true;
 }
 
 class ExternalSurfaceEGL : public SurfaceEGL
