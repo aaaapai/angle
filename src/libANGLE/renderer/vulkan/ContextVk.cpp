@@ -16,6 +16,7 @@
 #include "common/utilities.h"
 #include "image_util/loadimage.h"
 #include "libANGLE/Context.h"
+#include "libANGLE/Context.inl.h"
 #include "libANGLE/Display.h"
 #include "libANGLE/Program.h"
 #include "libANGLE/Semaphore.h"
@@ -46,6 +47,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <sstream>
 
 namespace rx
@@ -133,16 +135,18 @@ constexpr angle::PackedEnumMap<gl::PrimitiveMode, gl::PrimitiveMode> kPrimitiveT
 constexpr VkBufferUsageFlags kVertexBufferUsage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
 constexpr size_t kDynamicVertexDataSizeLarge    = 128 * 1024;
 constexpr size_t kDynamicVertexDataSizeSmall    = 16 * 1024;
+constexpr size_t kMultiDrawIndirectBufferSize   = 16 * 1024;
 
 bool CanMultiDrawIndirectUseCmd(ContextVk *contextVk,
                                 VertexArrayVk *vertexArray,
                                 gl::PrimitiveMode mode,
                                 GLsizei drawcount,
-                                GLsizei stride)
+                                GLsizei stride,
+                                size_t commandSize)
 {
     // Use the generic implementation if multiDrawIndirect is disabled, if line loop is being used
-    // for multiDraw, if drawcount is greater than maxDrawIndirectCount, or if there are streaming
-    // vertex attributes.
+    // for multiDraw, if drawcount is greater than maxDrawIndirectCount, if there are streaming
+    // vertex attributes, or if the stride is too small for Vulkan's indirect draw requirements.
     ASSERT(drawcount > 1);
     const bool supportsMultiDrawIndirect =
         contextVk->getFeatures().supportsMultiDrawIndirect.enabled;
@@ -151,10 +155,14 @@ bool CanMultiDrawIndirectUseCmd(ContextVk *contextVk,
         (static_cast<uint32_t>(drawcount) >
          contextVk->getRenderer()->getPhysicalDeviceProperties().limits.maxDrawIndirectCount);
     const bool isMultiDrawWithStreamingAttribs = vertexArray->getStreamingVertexAttribsMask().any();
+    // Vulkan requires stride to be at least the size of the command when drawCount is greater
+    // than one.  GL only requires stride to be zero or a multiple of four, so an application can
+    // request a smaller stride that is only valid for the generic emulation path.
+    const bool isStrideTooSmall = stride > 0 && static_cast<size_t>(stride) < commandSize;
 
     const bool canMultiDrawIndirectUseCmd = supportsMultiDrawIndirect && !isMultiDrawLineLoop &&
                                             !isDrawCountBeyondLimit &&
-                                            !isMultiDrawWithStreamingAttribs;
+                                            !isMultiDrawWithStreamingAttribs && !isStrideTooSmall;
     return canMultiDrawIndirectUseCmd;
 }
 
@@ -1459,6 +1467,7 @@ void ContextVk::onDestroy(const gl::Context *context)
     mShareGroupVk->cleanupRefCountedEventGarbage();
 
     mDefaultUniformStorage.release(this);
+    mMultiDrawIndirectStorage.release(this);
     mEmptyBuffer.release(this);
 
     for (auto &entry : mNullStorageImages)
@@ -1670,6 +1679,8 @@ angle::Result ContextVk::initialize(const angle::ImageLoadContext &imageLoadCont
         mRenderer->getPhysicalDeviceProperties().limits.minUniformBufferOffsetAlignment);
     mDefaultUniformStorage.init(mRenderer, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, minAlignment,
                                 mRenderer->getDefaultUniformBufferSize(), true);
+    mMultiDrawIndirectStorage.init(mRenderer, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, sizeof(uint32_t),
+                                   kMultiDrawIndirectBufferSize, true);
 
     // Initialize an "empty" buffer for use with default uniform blocks where there are no uniforms,
     // or atomic counter buffer array indices that are unused.
@@ -4534,12 +4545,204 @@ angle::Result ContextVk::drawElementsIndirect(const gl::Context *context,
     return multiDrawElementsIndirectHelper(context, mode, type, indirect, 1, 0);
 }
 
+void ContextVk::resetIndexBufferStateForIndirectDraw()
+{
+    // setupIndexedDraw() normally restores the vertex array's element array buffer after line loop
+    // or uint8 index emulation.  The indirect paths do not go through it, so restore it here.
+    const gl::Buffer *elementArrayBuffer = getVertexArray()->getElementArrayBuffer();
+    if (elementArrayBuffer != nullptr && elementArrayBuffer->getSize() > 0)
+    {
+        getVertexArray()->updateCurrentElementArrayBuffer();
+    }
+
+    mGraphicsDirtyBits.set(DIRTY_BIT_INDEX_BUFFER);
+    mCurrentIndexBufferOffset = 0;
+    // Indirect draws bind the element buffer at offset zero.  Make sure the next non-indirect
+    // indexed draw does not reuse a stale offset.
+    mLastIndexBufferOffset = reinterpret_cast<const void *>(angle::DirtyPointer);
+}
+
+bool ContextVk::canBatchMultiDraw(const gl::Context *context,
+                                  gl::PrimitiveMode mode,
+                                  GLsizei drawcount) const
+{
+    if (drawcount <= 1 || !getFeatures().supportsMultiDrawIndirect.enabled)
+    {
+        return false;
+    }
+
+    const VkPhysicalDeviceLimits &limits = getRenderer()->getPhysicalDeviceProperties().limits;
+    if (static_cast<uint32_t>(drawcount) > limits.maxDrawIndirectCount)
+    {
+        return false;
+    }
+
+    // Avoid overflowing the command buffer size on 32-bit platforms.
+    constexpr size_t kMaxCommandSize = sizeof(VkDrawIndexedIndirectCommand);
+    if (static_cast<size_t>(drawcount) > std::numeric_limits<size_t>::max() / kMaxCommandSize)
+    {
+        return false;
+    }
+
+    // Line loops need index rewriting and streaming attributes need per-draw buffer setup.
+    const VertexArrayVk *vertexArrayVk = getVertexArray();
+    if (mode == gl::PrimitiveMode::LineLoop || vertexArrayVk->getStreamingVertexAttribsMask().any())
+    {
+        return false;
+    }
+
+    // gl_DrawID and transform feedback require per-draw CPU state.
+    const gl::ProgramExecutable *executable = mState.getLinkedProgramExecutable(context);
+    return executable != nullptr && !executable->hasDrawIDUniform() &&
+           !mState.isTransformFeedbackActiveUnpaused() && !mState.hasProtectedContent();
+}
+
+bool ContextVk::canBatchMultiDrawElements(const gl::Context *context,
+                                          gl::PrimitiveMode mode,
+                                          GLsizei drawcount,
+                                          gl::DrawElementsType type,
+                                          const GLvoid *const *indices) const
+{
+    if (!canBatchMultiDraw(context, mode, drawcount))
+    {
+        return false;
+    }
+
+    const gl::Buffer *elementArrayBuffer = getVertexArray()->getElementArrayBuffer();
+    if (elementArrayBuffer == nullptr || elementArrayBuffer->getSize() <= 0 ||
+        shouldConvertUint8VkIndexType(type))
+    {
+        return false;
+    }
+
+    // VkDrawIndexedIndirectCommand::firstIndex is in index units and is 32-bit.
+    const size_t indexSize = getVkIndexTypeSize(type);
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        const uintptr_t offset = reinterpret_cast<uintptr_t>(indices[drawID]);
+        if (offset % indexSize != 0 || offset / indexSize > std::numeric_limits<uint32_t>::max())
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+angle::Result ContextVk::multiDrawArraysIndirectBatch(const gl::Context *context,
+                                                      gl::PrimitiveMode mode,
+                                                      const GLint *firsts,
+                                                      const GLsizei *counts,
+                                                      const GLsizei *instanceCounts,
+                                                      GLsizei drawcount)
+{
+    // Eligibility is checked by canBatchMultiDraw().
+    constexpr uint32_t kIndirectStride = sizeof(VkDrawIndirectCommand);
+    const size_t commandsSize          = static_cast<size_t>(drawcount) * kIndirectStride;
+
+    vk::BufferHelper *indirectBuffer = nullptr;
+    ANGLE_TRY(mMultiDrawIndirectStorage.allocate(this, commandsSize, &indirectBuffer, nullptr));
+
+    VkDrawIndirectCommand *commands =
+        reinterpret_cast<VkDrawIndirectCommand *>(indirectBuffer->getMappedMemory());
+
+    bool anyDraw = false;
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        // Match the generic path: a draw that cannot generate a primitive is a no-op.  The caller
+        // has already checked that the program can draw.
+        const GLsizei instanceCount = instanceCounts ? instanceCounts[drawID] : 1;
+        const bool isNoop = instanceCount < 1 || counts[drawID] < gl::kMinimumPrimitiveCounts[mode];
+
+        commands[drawID].vertexCount   = isNoop ? 0u : static_cast<uint32_t>(counts[drawID]);
+        commands[drawID].instanceCount = isNoop ? 0u : static_cast<uint32_t>(instanceCount);
+        commands[drawID].firstVertex   = isNoop ? 0u : static_cast<uint32_t>(firsts[drawID]);
+        commands[drawID].firstInstance = 0u;
+        anyDraw                        = anyDraw || !isNoop;
+    }
+
+    ANGLE_TRY(indirectBuffer->flush(mRenderer));
+
+    if (!anyDraw)
+    {
+        return handleNoopMultiDrawEvent();
+    }
+
+    ANGLE_TRY(setupIndirectDraw(context, mode, mNonIndexedDirtyBitsMask, indirectBuffer));
+    mRenderPassCommandBuffer->drawIndirect(indirectBuffer->getBuffer(), indirectBuffer->getOffset(),
+                                           drawcount, kIndirectStride);
+    gl::MarkShaderStorageUsage(context);
+
+    return angle::Result::Continue;
+}
+
+angle::Result ContextVk::multiDrawElementsIndirectBatch(const gl::Context *context,
+                                                        gl::PrimitiveMode mode,
+                                                        const GLsizei *counts,
+                                                        gl::DrawElementsType type,
+                                                        const GLvoid *const *indices,
+                                                        const GLsizei *instanceCounts,
+                                                        GLsizei drawcount)
+{
+    // Eligibility is checked by canBatchMultiDrawElements().
+    constexpr uint32_t kIndirectStride = sizeof(VkDrawIndexedIndirectCommand);
+    const size_t commandsSize          = static_cast<size_t>(drawcount) * kIndirectStride;
+
+    vk::BufferHelper *indirectBuffer = nullptr;
+    ANGLE_TRY(mMultiDrawIndirectStorage.allocate(this, commandsSize, &indirectBuffer, nullptr));
+
+    VkDrawIndexedIndirectCommand *commands =
+        reinterpret_cast<VkDrawIndexedIndirectCommand *>(indirectBuffer->getMappedMemory());
+
+    const size_t indexSize = getVkIndexTypeSize(type);
+
+    bool anyDraw = false;
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        // Match the generic path: a draw that cannot generate a primitive is a no-op.  The caller
+        // has already checked that the program can draw.
+        const GLsizei instanceCount = instanceCounts ? instanceCounts[drawID] : 1;
+        const bool isNoop = instanceCount < 1 || counts[drawID] < gl::kMinimumPrimitiveCounts[mode];
+
+        commands[drawID].indexCount    = isNoop ? 0u : static_cast<uint32_t>(counts[drawID]);
+        commands[drawID].instanceCount = isNoop ? 0u : static_cast<uint32_t>(instanceCount);
+        commands[drawID].firstIndex =
+            isNoop
+                ? 0u
+                : static_cast<uint32_t>(reinterpret_cast<uintptr_t>(indices[drawID]) / indexSize);
+        commands[drawID].vertexOffset  = 0;
+        commands[drawID].firstInstance = 0u;
+        anyDraw                        = anyDraw || !isNoop;
+    }
+
+    ANGLE_TRY(indirectBuffer->flush(mRenderer));
+
+    if (!anyDraw)
+    {
+        return handleNoopMultiDrawEvent();
+    }
+
+    resetIndexBufferStateForIndirectDraw();
+
+    ANGLE_TRY(setupIndexedIndirectDraw(context, mode, type, indirectBuffer));
+    mRenderPassCommandBuffer->drawIndexedIndirect(
+        indirectBuffer->getBuffer(), indirectBuffer->getOffset(), drawcount, kIndirectStride);
+    gl::MarkShaderStorageUsage(context);
+
+    return angle::Result::Continue;
+}
+
 angle::Result ContextVk::multiDrawArrays(const gl::Context *context,
                                          gl::PrimitiveMode mode,
                                          const GLint *firsts,
                                          const GLsizei *counts,
                                          GLsizei drawcount)
 {
+    if (canBatchMultiDraw(context, mode, drawcount))
+    {
+        return multiDrawArraysIndirectBatch(context, mode, firsts, counts, nullptr, drawcount);
+    }
+
     return rx::MultiDrawArraysGeneral(this, context, mode, firsts, counts, drawcount);
 }
 
@@ -4550,6 +4753,12 @@ angle::Result ContextVk::multiDrawArraysInstanced(const gl::Context *context,
                                                   const GLsizei *instanceCounts,
                                                   GLsizei drawcount)
 {
+    if (canBatchMultiDraw(context, mode, drawcount))
+    {
+        return multiDrawArraysIndirectBatch(context, mode, firsts, counts, instanceCounts,
+                                            drawcount);
+    }
+
     return rx::MultiDrawArraysInstancedGeneral(this, context, mode, firsts, counts, instanceCounts,
                                                drawcount);
 }
@@ -4571,45 +4780,56 @@ angle::Result ContextVk::multiDrawArraysIndirectHelper(const gl::Context *contex
 {
     VertexArrayVk *vertexArrayVk = getVertexArray();
 
-    if (drawcount > 1 && !CanMultiDrawIndirectUseCmd(this, vertexArrayVk, mode, drawcount, stride))
+    if (drawcount > 1 && !CanMultiDrawIndirectUseCmd(this, vertexArrayVk, mode, drawcount, stride,
+                                                     sizeof(VkDrawIndirectCommand)))
     {
         return rx::MultiDrawArraysIndirectGeneral(this, context, mode, indirect, drawcount, stride);
     }
 
+    // Stride must be a multiple of the size of VkDrawIndirectCommand (stride = 0 is invalid when
+    // drawcount > 1).
     constexpr uint32_t kDefaultStride = sizeof(VkDrawIndirectCommand);
-    uint32_t vkStride = (stride == 0 && drawcount > 1) ? kDefaultStride : static_cast<uint32_t>(stride);
+    uint32_t vkStride =
+        (stride == 0 && drawcount > 1) ? kDefaultStride : static_cast<uint32_t>(stride);
 
     gl::Buffer *indirectBuffer = mState.getTargetBuffer(gl::BufferBinding::DrawIndirect);
-    vk::BufferHelper *currentIndirectBuf = &vk::GetImpl(indirectBuffer)->getBuffer();
+    ASSERT(indirectBuffer);
+    vk::BufferHelper *currentIndirectBuf  = &vk::GetImpl(indirectBuffer)->getBuffer();
     VkDeviceSize currentIndirectBufOffset = reinterpret_cast<VkDeviceSize>(indirect);
 
-    if (drawcount <= 1)
+    if (vertexArrayVk->getStreamingVertexAttribsMask().any())
     {
-        if (vertexArrayVk->getStreamingVertexAttribsMask().any())
-        {
-            ANGLE_TRY(currentIndirectBuf->invalidate(mRenderer, 0, sizeof(VkDrawIndirectCommand)));
-            uint8_t *buffPtr;
-            ANGLE_TRY(currentIndirectBuf->map(this, &buffPtr));
-            const VkDrawIndirectCommand *indirectData =
-                reinterpret_cast<const VkDrawIndirectCommand *>(
-                    ANGLE_UNSAFE_TODO(buffPtr + currentIndirectBufOffset));
+        // Handling instanced vertex attributes is not covered for drawcount > 1.
+        ASSERT(drawcount <= 1);
 
-            ANGLE_TRY(drawArraysInstanced(context, mode, indirectData->firstVertex,
-                                          indirectData->vertexCount, indirectData->instanceCount));
+        // We have instanced vertex attributes that need to be emulated for Vulkan.
+        // invalidate any cache and map the buffer so that we can read the indirect data.
+        // Mapping the buffer will cause a flush.
+        ANGLE_TRY(currentIndirectBuf->invalidate(mRenderer, currentIndirectBufOffset,
+                                                 sizeof(VkDrawIndirectCommand)));
+        uint8_t *buffPtr;
+        ANGLE_TRY(currentIndirectBuf->map(this, &buffPtr));
+        const VkDrawIndirectCommand *indirectData = reinterpret_cast<const VkDrawIndirectCommand *>(
+            ANGLE_UNSAFE_TODO(buffPtr + currentIndirectBufOffset));
 
-            currentIndirectBuf->unmap(mRenderer);
-            return angle::Result::Continue;
-        }
+        ANGLE_TRY(drawArraysInstanced(context, mode, indirectData->firstVertex,
+                                      indirectData->vertexCount, indirectData->instanceCount));
 
-        if (mode == gl::PrimitiveMode::LineLoop)
-        {
-            vk::BufferHelper *dstIndirectBuf = nullptr;
-            ANGLE_TRY(setupLineLoopIndirectDraw(context, mode, currentIndirectBuf,
-                                                currentIndirectBufOffset, &dstIndirectBuf));
-            mRenderPassCommandBuffer->drawIndexedIndirect(
-                dstIndirectBuf->getBuffer(), dstIndirectBuf->getOffset(), drawcount, vkStride);
-            return angle::Result::Continue;
-        }
+        currentIndirectBuf->unmap(mRenderer);
+        return angle::Result::Continue;
+    }
+
+    if (mode == gl::PrimitiveMode::LineLoop)
+    {
+        // Line loop only supports handling at most one indirect parameter.
+        ASSERT(drawcount <= 1);
+
+        vk::BufferHelper *dstIndirectBuf = nullptr;
+        ANGLE_TRY(setupLineLoopIndirectDraw(context, mode, currentIndirectBuf,
+                                            currentIndirectBufOffset, &dstIndirectBuf));
+        mRenderPassCommandBuffer->drawIndexedIndirect(
+            dstIndirectBuf->getBuffer(), dstIndirectBuf->getOffset(), drawcount, vkStride);
+        return angle::Result::Continue;
     }
 
     ANGLE_TRY(setupIndirectDraw(context, mode, mNonIndexedDirtyBitsMask, currentIndirectBuf));
@@ -4629,6 +4849,12 @@ angle::Result ContextVk::multiDrawElements(const gl::Context *context,
                                            const GLvoid *const *indices,
                                            GLsizei drawcount)
 {
+    if (canBatchMultiDrawElements(context, mode, drawcount, type, indices))
+    {
+        return multiDrawElementsIndirectBatch(context, mode, counts, type, indices, nullptr,
+                                              drawcount);
+    }
+
     return rx::MultiDrawElementsGeneral(this, context, mode, counts, type, indices, drawcount);
 }
 
@@ -4640,11 +4866,18 @@ angle::Result ContextVk::multiDrawElementsInstanced(const gl::Context *context,
                                                     const GLsizei *instanceCounts,
                                                     GLsizei drawcount)
 {
+    if (canBatchMultiDrawElements(context, mode, drawcount, type, indices))
+    {
+        return multiDrawElementsIndirectBatch(context, mode, counts, type, indices, instanceCounts,
+                                              drawcount);
+    }
+
     return rx::MultiDrawElementsInstancedGeneral(this, context, mode, counts, type, indices,
                                                  instanceCounts, drawcount);
 }
 
-bool ContextVk::canUseMultiDrawExt(gl::PrimitiveMode mode,
+bool ContextVk::canUseMultiDrawExt(const gl::Context *context,
+                                   gl::PrimitiveMode mode,
                                    gl::DrawElementsType type,
                                    const GLsizei *counts,
                                    const GLvoid *const *indices,
@@ -4658,6 +4891,15 @@ bool ContextVk::canUseMultiDrawExt(gl::PrimitiveMode mode,
     // A single draw is cheaper through the regular indexed path, and LineLoop requires index buffer
     // rewriting, which is incompatible with a single multi-draw command.
     if (drawcount <= 1 || mode == gl::PrimitiveMode::LineLoop) [[unlikely]]
+    {
+        return false;
+    }
+
+    // Per-draw shader inputs are provided through emulated uniforms that a single Vulkan multi-draw
+    // command cannot update.
+    const gl::ProgramExecutable *executable = mState.getLinkedProgramExecutable(context);
+    if (executable == nullptr || executable->hasDrawIDUniform() ||
+        executable->hasBaseVertexUniform()) [[unlikely]]
     {
         return false;
     }
@@ -4705,7 +4947,7 @@ angle::Result ContextVk::multiDrawElementsBaseVertex(const gl::Context *context,
                                                      GLsizei drawcount,
                                                      const GLint *baseVertices)
 {
-    if (canUseMultiDrawExt(mode, type, counts, indices, drawcount)) [[likely]]
+    if (canUseMultiDrawExt(context, mode, type, counts, indices, drawcount)) [[likely]]
     {
         VertexArrayVk *vertexArrayVk = getVertexArray();
 
@@ -4770,7 +5012,9 @@ angle::Result ContextVk::multiDrawElementsIndirect(const gl::Context *context,
                                                    GLsizei stride)
 {
     return multiDrawElementsIndirectHelper(context, mode, type, indirect, drawcount, stride);
-}angle::Result ContextVk::multiDrawElementsIndirectHelper(const gl::Context *context,
+}
+
+angle::Result ContextVk::multiDrawElementsIndirectHelper(const gl::Context *context,
                                                          gl::PrimitiveMode mode,
                                                          gl::DrawElementsType type,
                                                          const void *indirect,
@@ -4779,53 +5023,54 @@ angle::Result ContextVk::multiDrawElementsIndirect(const gl::Context *context,
 {
     VertexArrayVk *vertexArrayVk = getVertexArray();
 
-    if (drawcount > 1 && !CanMultiDrawIndirectUseCmd(this, vertexArrayVk, mode, drawcount, stride))
+    // Converting uint8 indices for an indirect draw only updates a single indirect command.  For
+    // multi-draw, fall back to the generic implementation which converts each draw separately.
+    const bool requiresIndexConversion = shouldConvertUint8VkIndexType(type);
+    if (drawcount > 1 && (requiresIndexConversion ||
+                          !CanMultiDrawIndirectUseCmd(this, vertexArrayVk, mode, drawcount, stride,
+                                                      sizeof(VkDrawIndexedIndirectCommand))))
     {
         return rx::MultiDrawElementsIndirectGeneral(this, context, mode, type, indirect, drawcount,
                                                     stride);
     }
 
+    // Stride must be a multiple of the size of VkDrawIndexedIndirectCommand (stride = 0 is invalid
+    // when drawcount > 1).
     constexpr uint32_t kDefaultStride = sizeof(VkDrawIndexedIndirectCommand);
-    uint32_t vkStride = (stride == 0 && drawcount > 1) ? kDefaultStride : static_cast<uint32_t>(stride);
+    uint32_t vkStride =
+        (stride == 0 && drawcount > 1) ? kDefaultStride : static_cast<uint32_t>(stride);
 
     gl::Buffer *indirectBuffer = mState.getTargetBuffer(gl::BufferBinding::DrawIndirect);
     ASSERT(indirectBuffer);
-    vk::BufferHelper *currentIndirectBuf = &vk::GetImpl(indirectBuffer)->getBuffer();
+    vk::BufferHelper *currentIndirectBuf  = &vk::GetImpl(indirectBuffer)->getBuffer();
     VkDeviceSize currentIndirectBufOffset = reinterpret_cast<VkDeviceSize>(indirect);
 
-    mGraphicsDirtyBits.set(DIRTY_BIT_INDEX_BUFFER);
-    mCurrentIndexBufferOffset = 0;
+    resetIndexBufferStateForIndirectDraw();
 
-    if (drawcount <= 1)
+    if (vertexArrayVk->getStreamingVertexAttribsMask().any())
     {
-        if (vertexArrayVk->getStreamingVertexAttribsMask().any())
-        {
-            ANGLE_TRY(
-                currentIndirectBuf->invalidate(mRenderer, 0, sizeof(VkDrawIndexedIndirectCommand)));
-            uint8_t *buffPtr;
-            ANGLE_TRY(currentIndirectBuf->map(this, &buffPtr));
-            const VkDrawIndexedIndirectCommand *indirectData =
-                reinterpret_cast<const VkDrawIndexedIndirectCommand *>(
-                    ANGLE_UNSAFE_TODO(buffPtr + currentIndirectBufOffset));
+        // Handling instanced vertex attributes is not covered for drawcount > 1.
+        ASSERT(drawcount <= 1);
 
-            ANGLE_TRY(drawElementsInstanced(context, mode, indirectData->indexCount, type, nullptr,
-                                            indirectData->instanceCount));
+        // We have instanced vertex attributes that need to be emulated for Vulkan.
+        // invalidate any cache and map the buffer so that we can read the indirect data.
+        // Mapping the buffer will cause a flush.
+        ANGLE_TRY(currentIndirectBuf->invalidate(mRenderer, currentIndirectBufOffset,
+                                                 sizeof(VkDrawIndexedIndirectCommand)));
+        uint8_t *buffPtr;
+        ANGLE_TRY(currentIndirectBuf->map(this, &buffPtr));
+        const VkDrawIndexedIndirectCommand *indirectData =
+            reinterpret_cast<const VkDrawIndexedIndirectCommand *>(
+                ANGLE_UNSAFE_TODO(buffPtr + currentIndirectBufOffset));
 
-            currentIndirectBuf->unmap(mRenderer);
-            return angle::Result::Continue;
-        }
+        ANGLE_TRY(drawElementsInstanced(context, mode, indirectData->indexCount, type, nullptr,
+                                        indirectData->instanceCount));
 
-        if (mode == gl::PrimitiveMode::LineLoop)
-        {
-            vk::BufferHelper *currentIndexBuf = vertexArrayVk->getCurrentElementArrayBuffer();
-            ANGLE_TRY(setupLineLoopIndexedIndirectDraw(context, mode, type, currentIndexBuf,
-                                                       currentIndirectBuf, currentIndirectBufOffset,
-                                                       &currentIndirectBuf));
-            currentIndirectBufOffset = 0;
-        }
+        currentIndirectBuf->unmap(mRenderer);
+        return angle::Result::Continue;
     }
 
-    if (shouldConvertUint8VkIndexType(type) && mGraphicsDirtyBits[DIRTY_BIT_INDEX_BUFFER])
+    if (requiresIndexConversion && mGraphicsDirtyBits[DIRTY_BIT_INDEX_BUFFER])
     {
         ANGLE_VK_PERF_WARNING(
             this, GL_DEBUG_SEVERITY_LOW,
@@ -8337,6 +8582,8 @@ angle::Result ContextVk::flushAndSubmitCommandsImpl(const vk::Semaphore *signalS
     // time we always wait for GPU to finish before destroying the dynamic buffers.
     mDefaultUniformStorage.updateQueueSerialAndReleaseInFlightBuffers(this,
                                                                       mLastFlushedQueueSerial);
+    mMultiDrawIndirectStorage.updateQueueSerialAndReleaseInFlightBuffers(this,
+                                                                         mLastFlushedQueueSerial);
 
     if (mHasInFlightStreamedVertexBuffers.any())
     {

@@ -4,7 +4,7 @@
 // found in the LICENSE file.
 //
 
-// MultiDrawTest: Tests of GL_ANGLE_multi_draw
+// MultiDrawTest: Tests of GL_ANGLE_multi_draw and GL_EXT_multi_draw_arrays
 // MultiDrawIndirectTest: Tests of GL_EXT_multi_draw_indirect
 
 #include "test_utils/ANGLETest.h"
@@ -135,6 +135,19 @@ class MultiDrawTest : public ANGLETestBase,
                       public ::testing::WithParamInterface<MultiDrawTestParams>
 {
   protected:
+    enum class MultiDrawAPI
+    {
+        ANGLE,
+        EXT,
+    };
+
+    enum class MultiDrawElementsAPI
+    {
+        ANGLE,
+        EXT,
+        EXTBaseVertex,
+    };
+
     MultiDrawTest()
         : ANGLETestBase(std::get<0>(GetParam())),
           mNonIndexedVertexBuffer(0u),
@@ -392,7 +405,7 @@ void main()
         }
     }
 
-    void doDrawArrays()
+    void doDrawArrays(MultiDrawAPI api = MultiDrawAPI::ANGLE)
     {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glBindBuffer(GL_ARRAY_BUFFER, mNonIndexedVertexBuffer);
@@ -408,6 +421,7 @@ void main()
 
         if (isInstancedTest())
         {
+            ASSERT_TRUE(api == MultiDrawAPI::ANGLE);
             glBindBuffer(GL_ARRAY_BUFFER, mInstanceBuffer);
             glEnableVertexAttribArray(mInstanceLoc);
             glVertexAttribPointer(mInstanceLoc, 1, GL_FLOAT, GL_FALSE, 0, nullptr);
@@ -416,13 +430,17 @@ void main()
             glMultiDrawArraysInstancedANGLE(GL_TRIANGLES, firsts.data(), counts.data(),
                                             instanceCounts.data(), kTriCount);
         }
+        else if (api == MultiDrawAPI::EXT)
+        {
+            glMultiDrawArraysEXT(GL_TRIANGLES, firsts.data(), counts.data(), kTriCount);
+        }
         else
         {
             glMultiDrawArraysANGLE(GL_TRIANGLES, firsts.data(), counts.data(), kTriCount);
         }
     }
 
-    void doDrawElements()
+    void doDrawElements(MultiDrawElementsAPI api = MultiDrawElementsAPI::ANGLE)
     {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mIndexBuffer);
@@ -439,6 +457,7 @@ void main()
 
         if (isInstancedTest())
         {
+            ASSERT_TRUE(api == MultiDrawElementsAPI::ANGLE);
             glBindBuffer(GL_ARRAY_BUFFER, mInstanceBuffer);
             glEnableVertexAttribArray(mInstanceLoc);
             glVertexAttribPointer(mInstanceLoc, 1, GL_FLOAT, GL_FALSE, 0, nullptr);
@@ -446,6 +465,17 @@ void main()
             std::vector<GLsizei> instanceCounts(kTriCount, 4);
             glMultiDrawElementsInstancedANGLE(GL_TRIANGLES, counts.data(), GL_UNSIGNED_SHORT,
                                               indices.data(), instanceCounts.data(), kTriCount);
+        }
+        else if (api == MultiDrawElementsAPI::EXTBaseVertex)
+        {
+            std::vector<GLint> baseVertices(kTriCount, 0);
+            glMultiDrawElementsBaseVertexEXT(GL_TRIANGLES, counts.data(), GL_UNSIGNED_SHORT,
+                                             indices.data(), kTriCount, baseVertices.data());
+        }
+        else if (api == MultiDrawElementsAPI::EXT)
+        {
+            glMultiDrawElementsEXT(GL_TRIANGLES, counts.data(), GL_UNSIGNED_SHORT, indices.data(),
+                                   kTriCount);
         }
         else
         {
@@ -767,6 +797,80 @@ TEST_P(MultiDrawTest, MultiDrawElements)
     doDrawElements();
     EXPECT_GL_NO_ERROR();
     checkDrawResult(DrawIDOptionOverride::Default);
+}
+
+// Tests basic functionality of glMultiDrawArraysEXT.  GL_EXT_multi_draw_arrays does not provide
+// gl_DrawID or instanced variants, so those test configurations are skipped.
+TEST_P(MultiDrawTest, MultiDrawArraysEXT)
+{
+    ANGLE_SKIP_TEST_IF(isInstancedTest());
+    ANGLE_SKIP_TEST_IF(isDrawIDTest());
+    ANGLE_SKIP_TEST_IF(!EnsureGLExtensionEnabled("GL_EXT_multi_draw_arrays"));
+
+    setupBuffers();
+    setupProgram();
+    doDrawArrays(MultiDrawAPI::EXT);
+    EXPECT_GL_NO_ERROR();
+    checkDrawResult(DrawIDOptionOverride::NoDrawID);
+}
+
+// Tests basic functionality of glMultiDrawElementsEXT.
+TEST_P(MultiDrawTest, MultiDrawElementsEXT)
+{
+    ANGLE_SKIP_TEST_IF(isInstancedTest());
+    ANGLE_SKIP_TEST_IF(isDrawIDTest());
+    ANGLE_SKIP_TEST_IF(!EnsureGLExtensionEnabled("GL_EXT_multi_draw_arrays"));
+
+    setupBuffers();
+    setupProgram();
+    doDrawElements(MultiDrawElementsAPI::EXT);
+    EXPECT_GL_NO_ERROR();
+    checkDrawResult(DrawIDOptionOverride::NoDrawID);
+}
+
+// Tests basic functionality of glMultiDrawElementsBaseVertexEXT, which becomes available when both
+// GL_EXT_multi_draw_arrays and GL_EXT_draw_elements_base_vertex are supported.
+TEST_P(MultiDrawTest, MultiDrawElementsBaseVertexEXT)
+{
+    ANGLE_SKIP_TEST_IF(isInstancedTest());
+    ANGLE_SKIP_TEST_IF(isDrawIDTest());
+    ANGLE_SKIP_TEST_IF(!EnsureGLExtensionEnabled("GL_EXT_multi_draw_arrays"));
+    ANGLE_SKIP_TEST_IF(!EnsureGLExtensionEnabled("GL_EXT_draw_elements_base_vertex"));
+
+    setupBuffers();
+    setupProgram();
+    doDrawElements(MultiDrawElementsAPI::EXTBaseVertex);
+    EXPECT_GL_NO_ERROR();
+    checkDrawResult(DrawIDOptionOverride::NoDrawID);
+
+    const GLsizei count            = 0;
+    const GLvoid *const indices[1] = {nullptr};
+    const GLint baseVertex         = 0;
+    glMultiDrawElementsBaseVertexEXT(GL_TRIANGLES, &count, GL_UNSIGNED_SHORT, indices, -1,
+                                     &baseVertex);
+    EXPECT_GL_ERROR(GL_INVALID_VALUE);
+}
+
+// Tests drawcount validation for the EXT_multi_draw_arrays entry points.
+TEST_P(MultiDrawTest, MultiDrawEXTValidation)
+{
+    ANGLE_SKIP_TEST_IF(!EnsureGLExtensionEnabled("GL_EXT_multi_draw_arrays"));
+
+    const GLint first              = 0;
+    const GLsizei count            = 0;
+    const GLvoid *const indices[1] = {nullptr};
+
+    glMultiDrawArraysEXT(GL_TRIANGLES, &first, &count, -1);
+    EXPECT_GL_ERROR(GL_INVALID_VALUE);
+
+    glMultiDrawArraysEXT(GL_TRIANGLES, &first, &count, 0);
+    EXPECT_GL_NO_ERROR();
+
+    glMultiDrawElementsEXT(GL_TRIANGLES, &count, GL_UNSIGNED_SHORT, indices, -1);
+    EXPECT_GL_ERROR(GL_INVALID_VALUE);
+
+    glMultiDrawElementsEXT(GL_TRIANGLES, &count, GL_UNSIGNED_SHORT, indices, 0);
+    EXPECT_GL_NO_ERROR();
 }
 
 // Bool uniform does not have a precision. If the "uniform sort by precision" places bool uniform
