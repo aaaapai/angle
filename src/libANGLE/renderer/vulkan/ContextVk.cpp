@@ -139,8 +139,10 @@ constexpr size_t kDynamicVertexDataSizeSmall    = 16 * 1024;
 // Batching N draws into one vkCmdDraw*Indirect costs a DynamicBuffer allocation, a host flush
 // (rounded up to nonCoherentAtomSize) and a HOST_WRITE -> DRAW_INDIRECT barrier.  Below this
 // drawcount that fixed cost is larger than the (N - 1) setupDraw() calls the batch saves, so the
-// per-draw loop is cheaper.
-constexpr GLsizei kMinDrawcountForIndirectBatch = 8;
+// per-draw loop is cheaper.  The original bound of 8 was optimistic: on Mali (ARM r21p0, G57) a
+// small batch measures no better than the loop, so keep the batching to drawcounts that actually
+// amortize the barrier.
+constexpr GLsizei kMinDrawcountForIndirectBatch = 32;
 
 // Sanity cap on the per-batch size.  maxDrawIndirectCount is UINT32_MAX on some drivers, and a
 // single allocation of that size is not something a low memory device can serve.
@@ -4984,14 +4986,20 @@ bool ContextVk::canUseMultiDrawExt(const gl::Context *context,
         return false;
     }
 
-    const uint32_t indexSize = static_cast<uint32_t>(gl::GetDrawElementsTypeSize(type));
-    ASSERT(indexSize > 0);
+    // Index type sizes are 1, 2 and 4, so the per-draw alignment and range checks are a mask and a
+    // shift instead of an integer division each.  These loops run once per sub-draw, so the
+    // divisions are not free for large drawcounts.
+    const uint32_t indexSize  = static_cast<uint32_t>(gl::GetDrawElementsTypeSize(type));
+    const uint32_t indexShift = static_cast<uint32_t>(gl::log2(indexSize));
+    ASSERT(indexSize > 0 && (indexSize & (indexSize - 1)) == 0);
 
+    const uintptr_t indexMask = indexSize - 1;
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
         const uintptr_t offset = reinterpret_cast<uintptr_t>(indices[drawID]);
-        if (counts[drawID] < 0 || offset % indexSize != 0 ||
-            (offset / indexSize) > std::numeric_limits<uint32_t>::max()) [[unlikely]]
+        if (counts[drawID] < 0 || (offset & indexMask) != 0 ||
+            (static_cast<uint64_t>(offset) >> indexShift) >
+                std::numeric_limits<uint32_t>::max()) [[unlikely]]
         {
             return false;
         }
@@ -5050,8 +5058,8 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
 
     ANGLE_TRY(setupDraw(context, mode, 0, 0, 0, 1, type, nullptr, mIndexedDirtyBitsMask));
 
-    const uint32_t indexSize = static_cast<uint32_t>(gl::GetDrawElementsTypeSize(type));
-    const uint32_t drawCount = static_cast<uint32_t>(drawcount);
+    const uint32_t indexShift = static_cast<uint32_t>(gl::log2(gl::GetDrawElementsTypeSize(type)));
+    const uint32_t drawCount  = static_cast<uint32_t>(drawcount);
 
     // A single vkCmdDrawMultiIndexedEXT can only carry |maxMultiDrawCount| draws.
     uint32_t batchSize = mRenderer->getMaxMultiDrawCount();
@@ -5075,7 +5083,7 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
             const GLsizei drawID = static_cast<GLsizei>(batchStart + i);
             VkMultiDrawIndexedInfoEXT &info = indexInfo[i];
             info.firstIndex =
-                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(indices[drawID]) / indexSize);
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(indices[drawID]) >> indexShift);
             info.indexCount   = static_cast<uint32_t>(counts[drawID]);
             // VkDrawIndexedIndirectCommand::vertexOffset has the same meaning as GL base vertex.
             info.vertexOffset = (baseVertices == nullptr) ? 0 : baseVertices[drawID];
@@ -5139,14 +5147,20 @@ bool ContextVk::canBatchMultiDrawElements(const gl::Context *context,
         return false;
     }
 
-    const uint32_t indexSize = static_cast<uint32_t>(gl::GetDrawElementsTypeSize(type));
-    ASSERT(indexSize > 0);
+    // Index type sizes are 1, 2 and 4, so the per-draw alignment and range checks are a mask and a
+    // shift instead of an integer division each.  These loops run once per sub-draw, so the
+    // divisions are not free for large drawcounts.
+    const uint32_t indexSize  = static_cast<uint32_t>(gl::GetDrawElementsTypeSize(type));
+    const uint32_t indexShift = static_cast<uint32_t>(gl::log2(indexSize));
+    ASSERT(indexSize > 0 && (indexSize & (indexSize - 1)) == 0);
 
+    const uintptr_t indexMask = indexSize - 1;
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
         const uintptr_t offset = reinterpret_cast<uintptr_t>(indices[drawID]);
-        if (counts[drawID] < 0 || offset % indexSize != 0 ||
-            (offset / indexSize) > std::numeric_limits<uint32_t>::max()) [[unlikely]]
+        if (counts[drawID] < 0 || (offset & indexMask) != 0 ||
+            (static_cast<uint64_t>(offset) >> indexShift) >
+                std::numeric_limits<uint32_t>::max()) [[unlikely]]
         {
             return false;
         }
@@ -5183,7 +5197,7 @@ angle::Result ContextVk::multiDrawElementsIndirectPacked(const gl::Context *cont
 
     ANGLE_TRY(setupDraw(context, mode, 0, 0, 0, 1, type, nullptr, mIndexedDirtyBitsMask));
 
-    const uint32_t indexSize   = static_cast<uint32_t>(gl::GetDrawElementsTypeSize(type));
+    const uint32_t indexShift  = static_cast<uint32_t>(gl::log2(gl::GetDrawElementsTypeSize(type)));
     const uint32_t commandSize = static_cast<uint32_t>(sizeof(VkDrawIndexedIndirectCommand));
     const uint32_t batchLimit  = GetMaxDrawcountPerIndirectBatch(this);
     const uint32_t totalDraws  = static_cast<uint32_t>(drawcount);
@@ -5207,8 +5221,8 @@ angle::Result ContextVk::multiDrawElementsIndirectPacked(const gl::Context *cont
             const GLsizei drawID                  = static_cast<GLsizei>(batchStart + i);
             VkDrawIndexedIndirectCommand &command = commands[i];
 
-            command.firstIndex = static_cast<uint32_t>(
-                reinterpret_cast<uintptr_t>(indices[drawID]) / indexSize);
+            command.firstIndex    = static_cast<uint32_t>(
+                reinterpret_cast<uintptr_t>(indices[drawID]) >> indexShift);
             command.indexCount    = static_cast<uint32_t>(counts[drawID]);
             // VkDrawIndexedIndirectCommand::vertexOffset has the same meaning as the GL base vertex.
             command.vertexOffset  = (baseVertices == nullptr) ? 0 : baseVertices[drawID];
