@@ -43,10 +43,15 @@ on:
           - 'x86_64-fastdebug'
           - 'all'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.platform }}-${{ inputs.android_arch }}-${{ inputs.ios_arch }}-${{ inputs.linux_arch }}
+  cancel-in-progress: true
+
 jobs:
   android:
     if: ${{ inputs.platform == 'android' || inputs.platform == 'all' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -65,6 +70,7 @@ jobs:
   linux:
     if: ${{ inputs.platform == 'linux'}}
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -83,6 +89,7 @@ jobs:
   ios:
     if: ${{ inputs.platform == 'ios' || inputs.platform == 'all' }}
     runs-on: macos-15
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:

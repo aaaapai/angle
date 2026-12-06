@@ -31,25 +31,6 @@ static void print_message(std::string_view msg)
 }
 
 #if defined(ANGLE_PLATFORM_ANDROID)
-// ---------------------------------------------------------------------------------------------
-// Android launchers do not ship a system libvulkan.so that is usable from inside an app
-// namespace, so the Vulkan driver is normally already loaded by the launcher and ANGLE is given
-// a way to reach it.  Three mechanisms exist, tried in this order:
-//
-//   1. libpojavexec / libpgw (Pojav / Zalith launchers) export `maybe_load_vulkan()`, which
-//      returns an already-loaded driver handle.
-//   2. VULKAN_PTR + ANGLE_LOAD_VULKAN_FROM_ENV: the launcher passes the address of the driver's
-//      vkGetInstanceProcAddr (or of the library base) as a hexadecimal string.
-//   3. The built-in driver helper (ANGLE_LOAD_VULKAN_WITH_BUILTIN_DRIVER_HELPER): ANGLE creates
-//      its own linker namespace and dlopens the driver from /system/lib64.
-//
-// All three hand back a library that is *already resident* in the process.  None of them gives
-// ANGLE an extra reference to that library, so the returned handle must never be closed.
-// ---------------------------------------------------------------------------------------------
-
-// Mechanism 2.  The env var is named VULKAN_PTR because that is the name every launcher already
-// sets; ANGLE_LOAD_VULKAN_FROM_ENV is the opt-in switch, so that a stale VULKAN_PTR left in the
-// environment by an unrelated tool cannot silently redirect ANGLE to a random address.
 static void *vulkan_load_from_env()
 {
     const char *vulkanPtrEnv = std::getenv("VULKAN_PTR");
@@ -82,7 +63,21 @@ static void *vulkan_load_from_env()
     return reinterpret_cast<void *>(static_cast<uintptr_t>(value));
 }
 
-// Mechanism 1.
+namespace
+{
+struct LauncherHandleExport
+{
+    const char *libraryName;
+    const char *exportName;
+};
+
+constexpr LauncherHandleExport kLauncherHandleExports[] = {
+    {"libpojavexec.so", "maybe_load_vulkan"},
+    {"libpgw.so", "maybe_load_vulkan"},
+    {"libmojoexec.so", "mojoexec_acq_vulkan_handle"},
+};
+}  // namespace
+
 static void *vulkan_load_from_pojavexec()
 {
     const char *enableEnv = std::getenv("ANGLE_LOAD_VULKAN_FROM_POJAVEXEC");
@@ -91,42 +86,46 @@ static void *vulkan_load_from_pojavexec()
         return nullptr;
     }
 
-    // Prefer a library that is already loaded; falling back to a plain dlopen only matters when
-    // the launcher loaded it into a different (but visible) namespace.
-    void *libHandle = dlopen("libpojavexec.so", RTLD_NOLOAD);
-    if (libHandle == nullptr)
-    {
-        libHandle = dlopen("libpojavexec.so", RTLD_LOCAL | RTLD_LAZY);
-    }
-    if (libHandle == nullptr)
-    {
-        libHandle = dlopen("libpgw.so", RTLD_NOLOAD);
-    }
-    if (libHandle == nullptr)
-    {
-        libHandle = dlopen("libpgw.so", RTLD_LOCAL | RTLD_LAZY);
-    }
-    if (libHandle == nullptr)
-    {
-        print_message("[ANGLE] ANGLE_LOAD_VULKAN_FROM_POJAVEXEC is set but neither libpojavexec.so "
-                      "nor libpgw.so could be loaded.\n");
-        return nullptr;
-    }
-
     using LoadVulkanFunc = void *(*)();
-    auto loadVulkanFunc  = reinterpret_cast<LoadVulkanFunc>(dlsym(libHandle, "maybe_load_vulkan"));
-    if (loadVulkanFunc == nullptr)
+
+    for (const LauncherHandleExport &entry : kLauncherHandleExports)
     {
-        print_message("[ANGLE] libpojavexec/libpgw does not export maybe_load_vulkan().\n");
-        return nullptr;
+        // Prefer a library that is already loaded; a plain dlopen only matters when the launcher
+        // loaded it into a different (but visible) namespace.
+        void *libHandle = dlopen(entry.libraryName, RTLD_NOLOAD);
+        if (libHandle == nullptr)
+        {
+            libHandle = dlopen(entry.libraryName, RTLD_LOCAL | RTLD_LAZY);
+        }
+        if (libHandle == nullptr)
+        {
+            continue;
+        }
+
+        auto loadVulkanFunc = reinterpret_cast<LoadVulkanFunc>(dlsym(libHandle, entry.exportName));
+        if (loadVulkanFunc == nullptr)
+        {
+            print_message(std::format("[ANGLE] {} does not export {}.\n", entry.libraryName,
+                                      entry.exportName));
+            continue;
+        }
+
+        void *result = loadVulkanFunc();
+        if (result == nullptr)
+        {
+            print_message(std::format("[ANGLE] {} {}() returned null.\n", entry.libraryName,
+                                      entry.exportName));
+            continue;
+        }
+
+        print_message(std::format("[ANGLE] Using {} {}() = {:#x}\n", entry.libraryName,
+                                  entry.exportName, reinterpret_cast<uintptr_t>(result)));
+        return result;
     }
 
-    void *result = loadVulkanFunc();
-    if (result != nullptr)
-    {
-        print_message("[ANGLE] Using libpojavexec/libpgw maybe_load_vulkan().\n");
-    }
-    return result;
+    print_message("[ANGLE] ANGLE_LOAD_VULKAN_FROM_POJAVEXEC is set but no launcher library "
+                  "exported a usable Vulkan handle.\n");
+    return nullptr;
 }
 
 extern "C" void *load_vulkan_with_driver_helper();

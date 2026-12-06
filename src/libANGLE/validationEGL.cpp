@@ -1178,7 +1178,21 @@ bool ValidateGetPlatformDisplayCommon(const ValidationContext *val,
     return true;
 }
 
-bool ValidateDisplay(const ValidationContext *val, const ThreadSafeDisplay *display)
+// Validates that `display` can be used by the current entry point.
+//
+// allowImplicitInitialize relaxes the EGL_NOT_INITIALIZED requirement for entry points that can
+// transparently initialize the display themselves (Display::ensureInitializedForApiUse()).  That
+// covers applications that call EGL functions on a display they never initialized, or that they
+// terminated with eglTerminate() and then kept using.  Real drivers tolerate both; this is the
+// compatibility relaxation over the EGL specification.
+//
+// Note on locking: validation runs with the display mutex already held by the entry point
+// (GetDisplayAndLockIfValid() takes it for the whole call).  Anything that needs that mutex must be
+// called directly, without locking again - mDisplayMutex is not recursive, and re-locking it here
+// is what used to turn this compatibility path into a silent hang.
+bool ValidateDisplay(const ValidationContext *val,
+                     const ThreadSafeDisplay *display,
+                     bool allowImplicitInitialize = false)
 {
     if (display == nullptr)
     {
@@ -1189,28 +1203,43 @@ bool ValidateDisplay(const ValidationContext *val, const ThreadSafeDisplay *disp
         return false;
     }
 
-    if (!display->isInitializedAndNotTerminating())
+    const bool initialized = display->isInitializedAndNotTerminating();
+    if (!initialized)
     {
-        ThreadSafeDisplay* mutableDisplay = const_cast<ThreadSafeDisplay*>(display);
-        egl::Display* internalDisplay = static_cast<egl::Display*>(mutableDisplay);
-        (void)internalDisplay->tryReinitializeIfTerminated();
-
-        if (!display->isInitializedAndNotTerminating())
+        // A display that is concurrently being terminated is reported by
+        // ensureInitializedForApiUse() below.
+        if (!allowImplicitInitialize)
         {
             if (val)
             {
-                val->setError(EGL_NOT_INITIALIZED, "display is not initialized.");
+                val->setError(EGL_NOT_INITIALIZED,
+                              "display is not initialized: eglInitialize() was never called, or "
+                              "the display was terminated and this entry point cannot implicitly "
+                              "initialize it.");
             }
             return false;
         }
-        else
+
+        // Initialize the display on the fly.  This is the only place it can be done for this entry
+        // point: the display mutex is already held here, so the initialization must not take it
+        // again (that is what used to deadlock), and the rest of validation plus the entry point
+        // body read state - extension bits, configs, the backend - that only exists once the
+        // display is initialized.
+        Display *mutableDisplay     = const_cast<Display *>(static_cast<const Display *>(display));
+        const Error initializeError = mutableDisplay->ensureInitializedForApiUse();
+        if (initializeError.isError()) [[unlikely]]
         {
-            WARN() << "eglCreateContext called on terminated display, implicitly re-initializing. "
-                   "This is a compatibility relaxation over EGL spec.";
+            if (val)
+            {
+                val->setError(initializeError.getID(), "%s", initializeError.getMessage().c_str());
+            }
+            return false;
         }
     }
 
-    if (display->isDeviceLost())
+    // isDeviceLost() requires an initialized display, hence the re-check: the display may have just
+    // been initialized on the fly above.
+    if (display->isInitializedAndNotTerminating() && display->isDeviceLost())
     {
         if (val)
         {
@@ -2934,11 +2963,15 @@ bool ValidateCreateContext(const ValidationContext *val,
 {
     if (configuration)
     {
+        // Validate the display first with the relaxation enabled: the config and attribute checks
+        // below read the extension strings and config set, which only exist once the display is
+        // initialized.  ValidateConfig() then re-validates the display, which is now a no-op.
+        ANGLE_VALIDATION_TRY(ValidateDisplay(val, display, true));
         ANGLE_VALIDATION_TRY(ValidateConfig(val, display, configuration));
     }
     else
     {
-        ANGLE_VALIDATION_TRY(ValidateDisplay(val, display));
+        ANGLE_VALIDATION_TRY(ValidateDisplay(val, display, true));
         const DisplayExtensions &displayExtensions = display->getExtensions();
         if (!displayExtensions.noConfigContext)
         {

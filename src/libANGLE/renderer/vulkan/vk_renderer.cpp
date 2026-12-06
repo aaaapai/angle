@@ -205,7 +205,7 @@ bool IsVulkan11(uint32_t apiVersion)
 bool IsRADV(uint32_t vendorId, uint32_t driverId, const char *deviceName)
 {
     // Check against RADV driver id first.
-    if (driverId == VK_DRIVER_ID_MESA_RADV || std::getenv("ANGLE_IsRADV"))
+    if (driverId == VK_DRIVER_ID_MESA_RADV)
     {
         return true;
     }
@@ -251,7 +251,7 @@ bool IsMesaDriver(uint32_t driverId)
 bool IsMesaPanVK(uint32_t driverId, const char *deviceName)
 {
     // rely on VkDriverId alone to identify MESA PanVK driver
-    if (driverId == VK_DRIVER_ID_MESA_PANVK || std::getenv("ANGLE_isMesaPanVK"))
+    if (driverId == VK_DRIVER_ID_MESA_PANVK)
     {
         return true;
     }
@@ -5546,18 +5546,6 @@ gl::Version Renderer::getMaxSupportedESVersion() const
     // Current highest supported version
     gl::Version maxVersion = gl::Version(3, 2);
 
-    const char* angle_gles_version = std::getenv("ANGLE_GLES_VERSION");
-    if (angle_gles_version != nullptr) {
-        std::string version_str = angle_gles_version;
-
-        if (version_str.find('.') != std::string::npos) {
-            int major = std::stoi(version_str.substr(0, version_str.find('.')));
-            int minor = std::stoi(version_str.substr(version_str.find('.') + 1));
-            maxVersion = LimitVersionTo(maxVersion, 
-                gl::Version(static_cast<uint8_t>(major), static_cast<uint8_t>(minor)));
-        }
-    }
-
     // Early out without downgrading ES version if mock ICD enabled.
     // Mock ICD doesn't expose sufficient capabilities yet.
     // https://github.com/KhronosGroup/Vulkan-Tools/issues/84
@@ -5879,19 +5867,19 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
         return;
     }
 
-    const bool isAMD      = (IsAMD(mPhysicalDeviceProperties.vendorID) || std::getenv("ANGLE_isAMD"));
-    const bool isApple    = (IsAppleGPU(mPhysicalDeviceProperties.vendorID) || std::getenv("ANGLE_isApple"));
-    const bool isARM      = (IsARM(mPhysicalDeviceProperties.vendorID) || std::getenv("ANGLE_isARM"));
+    const bool isAMD      = IsAMD(mPhysicalDeviceProperties.vendorID);
+    const bool isApple    = IsAppleGPU(mPhysicalDeviceProperties.vendorID);
+    const bool isARM      = IsARM(mPhysicalDeviceProperties.vendorID);
     const bool isIntel    = IsIntel(mPhysicalDeviceProperties.vendorID);
-    const bool isNvidia   = (IsNvidia(mPhysicalDeviceProperties.vendorID) || std::getenv("ANGLE_isNV"));
-    const bool isPowerVR  = (IsPowerVR(mPhysicalDeviceProperties.vendorID) || std::getenv("ANGLE_isPowerVR"));
-    const bool isQualcomm = (IsQualcomm(mPhysicalDeviceProperties.vendorID) || std::getenv("ANGLE_isQualcomm"));
+    const bool isNvidia   = IsNvidia(mPhysicalDeviceProperties.vendorID);
+    const bool isPowerVR  = IsPowerVR(mPhysicalDeviceProperties.vendorID);
+    const bool isQualcomm = IsQualcomm(mPhysicalDeviceProperties.vendorID);
     const bool isBroadcom = IsBroadcom(mPhysicalDeviceProperties.vendorID);
     const bool isSamsung  = IsSamsung(mPhysicalDeviceProperties.vendorID);
     const bool isSwiftShader =
-        (IsSwiftshader(mPhysicalDeviceProperties.vendorID, mPhysicalDeviceProperties.deviceID) || std::getenv("ANGLE_isSwiftShader"));
+        IsSwiftshader(mPhysicalDeviceProperties.vendorID, mPhysicalDeviceProperties.deviceID);
     const bool isLavapipe =
-        (IsLavapipe(mPhysicalDeviceProperties.vendorID, mPhysicalDeviceProperties.deviceID) || std::getenv("ANGLE_isLavapipe"));
+        IsLavapipe(mPhysicalDeviceProperties.vendorID, mPhysicalDeviceProperties.deviceID);
     const bool isSoftwareRenderer = isSwiftShader || isLavapipe;
 
     const bool isGalaxyS23 =
@@ -5899,8 +5887,8 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
 
     // Distinguish between the open source and proprietary Qualcomm drivers
     const bool isQualcommOpenSource =
-        (IsQualcommOpenSource(mPhysicalDeviceProperties.vendorID, mDriverProperties.driverID,
-                             mPhysicalDeviceProperties.deviceName) || (std::getenv("ANGLE_isQualcommOpenSource")));
+        IsQualcommOpenSource(mPhysicalDeviceProperties.vendorID, mDriverProperties.driverID,
+                             mPhysicalDeviceProperties.deviceName);
     const bool isQualcommProprietary = isQualcomm && !isQualcommOpenSource;
     bool isAdreno622 = mPhysicalDeviceProperties.deviceID == angle::kDeviceID_Adreno622;
     bool isAdreno702 = mPhysicalDeviceProperties.deviceID == angle::kDeviceID_Adreno702;
@@ -5922,6 +5910,21 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
 
     // Mesa on any platform.  VENDOR_ID_MESA is only reported by lavapipe and by ICDs that do not
     // identify the underlying hardware, so it is used as a secondary signal.
+    //
+    // The feature decisions below are keyed on the driver, not on the vendor, and that is what
+    // keeps the open source drivers on their intended paths.  Checked against Mesa 27.0-devel
+    // (../../../mesa/mesa-mirror), the drivers Android actually runs:
+    //   turnip : multiDrawIndirect + maxDrawIndirectCount = UINT32_MAX, EXT_multi_draw with
+    //            maxMultiDrawCount = 2048, pipelineStatisticsQuery = true, but
+    //            primitivesGeneratedQueryWithRasterizerDiscard = false -- so
+    //            allowPipelineStatisticsForPrimitivesGeneratedQuery must stay off.
+    //   panvk  : multiDrawIndirect only for arch >= v10 (G710+); v9 and older report
+    //            maxDrawIndirectCount = 1, and there is no EXT_multi_draw at all.  Multi-draw
+    //            therefore goes through the split indirect batching in ContextVk, and
+    //            maxDrawIndirectCount <= 1 correctly classifies these parts as JM based.
+    //   lavapipe: pipelineStatisticsQuery follows the gallium cap.
+    // Anything gated on *Proprietary below is a driver bug workaround and must not be extended to
+    // Mesa: those bugs were fixed there.
     const bool isMesaDriver = IsMesaDriver(mDriverProperties.driverID) ||
                               IsMesa(mPhysicalDeviceProperties.vendorID);
 
@@ -5948,10 +5951,7 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     // returning zero, which silently stops being true there -- an out-of-range fetch returns
     // whatever else lives in the same buffer.  The static path (stride in the pipeline, exact
     // per-attribute buffers) is what these parts were validated against.
-    //
-    // ANGLE_hasvkDynamicVertexState=1 opts back into the modern path, for A/B testing on device.
-    const bool useConservativeVertexInputOnHasVK =
-        isIntelGen75OrOlder && std::getenv("ANGLE_hasvkDynamicVertexState") == nullptr;
+    const bool useConservativeVertexInputOnHasVK = isIntelGen75OrOlder;
 
     // MoltenVK: Vulkan on top of Metal (macOS/iOS/macCatalyst).  VkDriverId is authoritative; the
     // extension names are spelled out because VK_KHR_portability_subset is guarded by
@@ -6028,8 +6028,7 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     // go through a full-frame channel swizzle in MoltenVK's present blit.  Reporting the actual
     // swapchain format as BGRA8 keeps the present a straight copy (and lets the render pass write
     // the layer format directly).  GL still sees RGBA8, the swizzle is ANGLE's business.
-    ANGLE_FEATURE_CONDITION(&mFeatures, preferBgra8ToRgba8,
-                            std::getenv("ANGLE_preferBGRA8") || isMoltenVK);
+    ANGLE_FEATURE_CONDITION(&mFeatures, preferBgra8ToRgba8, isMoltenVK);
 
     ANGLE_FEATURE_CONDITION(&mFeatures, appendAliasedMemoryDecorations, true);
 
@@ -6579,20 +6578,7 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
 
     // The number of minimum write commands in the command buffer to trigger one submission of
     // pending commands at draw call time
-    if (!std::getenv("ANGLE_NOT_EARLYSUBMIT"))
-    {
-        mMinRPWriteCommandCountToEarlySubmit = 32;
-    }
-    
-    const char *forceEarlySubmitEnv = std::getenv("ANGLE_FORCE_MINEARLYSUBMIT");
-    if (forceEarlySubmitEnv)
-    {
-        int val = std::atoi(forceEarlySubmitEnv);
-        if (val > 0)
-        {
-            mMinRPWriteCommandCountToEarlySubmit = static_cast<uint32_t>(val);
-        }
-    }
+    mMinRPWriteCommandCountToEarlySubmit = 32;
 
     // In order to support immutable samplers tied to external formats, we need to overallocate
     // descriptor counts for such immutable samplers

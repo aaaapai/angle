@@ -81,6 +81,7 @@ enum class CommandID : uint16_t
     DrawIndirect,
     DrawInstanced,
     DrawInstancedBaseInstance,
+    DrawMulti,
     EndDebugUtilsLabel,
     EndQuery,
     EndTransformFeedback,
@@ -465,6 +466,19 @@ struct DrawIndexedMultiParams
     uint32_t stride;
 };
 VERIFY_8_BYTE_ALIGNMENT(DrawIndexedMultiParams)
+
+// Followed by |drawCount| VkMultiDrawInfoEXT structures.
+struct DrawMultiParams
+{
+    CommandHeader header;
+
+    uint32_t padding;
+    uint32_t drawCount;
+    uint32_t instanceCount;
+    uint32_t firstInstance;
+    uint32_t stride;
+};
+VERIFY_8_BYTE_ALIGNMENT(DrawMultiParams)
 
 struct DrawIndirectParams
 {
@@ -1213,6 +1227,11 @@ class SecondaryCommandBuffer final : angle::NonCopyable
                                                     uint32_t firstIndex,
                                                     int32_t vertexOffset,
                                                     uint32_t firstInstance);
+    void drawMulti(const VkMultiDrawInfoEXT *vertexInfo,
+                   uint32_t drawCount,
+                   uint32_t instanceCount,
+                   uint32_t firstInstance,
+                   uint32_t stride);
     void drawIndexedMulti(const VkMultiDrawIndexedInfoEXT *indexInfo,
                           uint32_t drawCount,
                           uint32_t instanceCount,
@@ -2064,6 +2083,25 @@ ANGLE_INLINE void SecondaryCommandBuffer::drawIndexedInstancedBaseVertexBaseInst
     paramStruct->firstIndex    = firstIndex;
     paramStruct->vertexOffset  = vertexOffset;
     paramStruct->firstInstance = firstInstance;
+
+    mCommandTracker.onDraw();
+}
+
+ANGLE_INLINE void SecondaryCommandBuffer::drawMulti(const VkMultiDrawInfoEXT *vertexInfo,
+                                                    uint32_t drawCount,
+                                                    uint32_t instanceCount,
+                                                    uint32_t firstInstance,
+                                                    uint32_t stride)
+{
+    uint8_t *writePtr;
+    const ArrayParamSize arraySize = calculateArrayParameterSize<VkMultiDrawInfoEXT>(drawCount);
+    DrawMultiParams *paramStruct =
+        initCommand<DrawMultiParams>(CommandID::DrawMulti, arraySize.allocateBytes, &writePtr);
+    paramStruct->drawCount     = drawCount;
+    paramStruct->instanceCount = instanceCount;
+    paramStruct->firstInstance = firstInstance;
+    paramStruct->stride        = stride;
+    storeArrayParameter(writePtr, vertexInfo, arraySize);
 
     mCommandTracker.onDraw();
 }

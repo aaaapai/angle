@@ -1018,10 +1018,20 @@ angle::Result TextureVk::clearSubImageImpl(const gl::Context *context,
         usesBufferForClear            = true;
 
         const size_t pixelSize = static_cast<size_t>(inputFormatInfo.pixelBytes);
-        std::vector<uint8_t> pixelValue(pixelSize, 0);
+        // A clear is a per-frame operation on texture-backed render targets, so the fill value
+        // stays on the stack: 16 bytes covers every uncompressed format (RGBA32F/UI/SI).
+        constexpr size_t kMaxStackPixelSize = 16;
+        uint8_t stackPixelValue[kMaxStackPixelSize] = {};
+        std::vector<uint8_t> heapPixelValue;
+        uint8_t *pixelValue = stackPixelValue;
+        if (pixelSize > kMaxStackPixelSize) [[unlikely]]
+        {
+            heapPixelValue.assign(pixelSize, 0);
+            pixelValue = heapPixelValue.data();
+        }
         if (data != nullptr)
         {
-            ANGLE_UNSAFE_TODO(memcpy(pixelValue.data(), data, pixelSize));
+            ANGLE_UNSAFE_TODO(memcpy(pixelValue, data, pixelSize));
         }
 
         // For a cubemap, each face will be updated separately.
@@ -1039,7 +1049,7 @@ angle::Result TextureVk::clearSubImageImpl(const gl::Context *context,
         {
             for (GLuint i = 0; i < clearBufferSize; i += pixelSize)
             {
-                ANGLE_UNSAFE_TODO(memcpy(&clearBuffer[i], pixelValue.data(), pixelSize));
+                ANGLE_UNSAFE_TODO(memcpy(&clearBuffer[i], pixelValue, pixelSize));
             }
         }
         gl::PixelUnpackState pixelUnpackState = {};

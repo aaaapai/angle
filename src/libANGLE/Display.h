@@ -307,6 +307,10 @@ class ThreadSafeDisplay : public LabeledObject, public angle::NonCopyable
     bool isInitializedAndNotTerminating() const;
     bool isDeviceLost() const;
 
+    // Whether the application terminated this display itself with eglTerminate(), as opposed to
+    // ANGLE tearing it down internally.  Safe to call without holding mDisplayMutex.
+    bool isTerminatedByApi() const;
+
     const DisplayExtensions &getExtensions() const { return mDisplayExtensions.get(); }
     const angle::FrontendFeatures &getFrontendFeatures() const { return mFrontendFeatures.get(); }
     const Caps &getCaps() const { return mCaps.get(); }
@@ -560,7 +564,20 @@ class Display final : public angle::ObserverInterface, public ThreadSafeDisplay
     void onSubjectStateChange(angle::SubjectIndex index, angle::SubjectMessage message) override;
 
     Error initialize();
-    Error tryReinitializeIfTerminated();
+
+    // Compatibility relaxation for applications that keep calling EGL entry points on a display
+    // they terminated with eglTerminate() without calling eglInitialize() again: if the display was
+    // terminated by the application, rebuild the backend and re-initialize the display.
+    //
+    // Precondition: mDisplayMutex must be held by the caller.  Every EGL entry point takes that
+    // lock in GetDisplayAndLockIfValid() and holds it through validation and the entry point body,
+    // so this must not lock again: mDisplayMutex is not recursive, and the previous implementation
+    // that re-locked it hung silently here instead of reporting an error.
+    //
+    // The attempt happens at most once per terminate() cycle.  A failed attempt is latched so that
+    // subsequent entry point calls fail fast with EGL_NOT_INITIALIZED instead of recreating the
+    // backend on every call.
+    Error ensureInitializedForApiUse();
 
     enum class TerminateReason
     {
@@ -728,6 +745,10 @@ class Display final : public angle::ObserverInterface, public ThreadSafeDisplay
 
     Surface *mSurface;
     EGLenum mPlatform;
+
+    // Set before an implicit re-initialization is attempted by ensureInitializedForApiUse(), and
+    // cleared whenever the display is (re)initialized or terminated.  See that function.
+    bool mImplicitReinitAttempted;
 
     // mManagersMutex protects mTextureManager and mSemaphoreManager
     ContextMutex *mManagersMutex;

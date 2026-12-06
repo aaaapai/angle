@@ -1278,6 +1278,7 @@ PFN_vkGetDeviceFaultInfoEXT vkGetDeviceFaultInfoEXT = nullptr;
 PFN_vkResetQueryPoolEXT vkResetQueryPoolEXT = nullptr;
 
 // VK_EXT_multi_draw
+PFN_vkCmdDrawMultiEXT vkCmdDrawMultiEXT               = nullptr;
 PFN_vkCmdDrawMultiIndexedEXT vkCmdDrawMultiIndexedEXT = nullptr;
 
 // VK_EXT_transform_feedback
@@ -1604,6 +1605,7 @@ void InitFragmentShadingRateKHRDeviceFunction(VkDevice device)
 // VK_EXT_multi_draw
 void InitMultiDrawFunctions(VkDevice device)
 {
+    GET_DEVICE_FUNC(vkCmdDrawMultiEXT);
     GET_DEVICE_FUNC(vkCmdDrawMultiIndexedEXT);
 }
 

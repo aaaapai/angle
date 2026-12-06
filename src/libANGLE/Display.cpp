@@ -1179,6 +1179,11 @@ bool ThreadSafeDisplay::isDeviceLost() const
     return mState.deviceLost.load(std::memory_order_relaxed);
 }
 
+bool ThreadSafeDisplay::isTerminatedByApi() const
+{
+    return mTerminatedByApi.load(std::memory_order_acquire);
+}
+
 ScopedSyncRef ThreadSafeDisplay::getSync(egl::SyncID syncID) const
 {
     // Looking up a sync does not modify the display, but the returned ScopedSyncRef releases the
@@ -1503,6 +1508,7 @@ Display::Display(EGLenum platform, EGLNativeDisplayType displayId, Device *eglDe
       mAttributeMap(),
       mSurface(nullptr),
       mPlatform(platform),
+      mImplicitReinitAttempted(false),
       mManagersMutex(nullptr),
       mTextureManager(nullptr),
       mSemaphoreManager(nullptr),
@@ -1688,7 +1694,19 @@ Error Display::initialize()
     mCaps.set(initKey, mImplementation->getCaps());
 
     ConfigSet &configSet = mConfigSet.getMutable(initKey);
-    configSet            = mImplementation->generateConfigs();
+    if (configSet.size() == 0)
+    {
+        configSet = mImplementation->generateConfigs();
+    }
+    else
+    {
+        // The config set survived a previous eglTerminate() (see terminate()), or this is an
+        // implicit re-initialization.  Keep it: EGLConfig values handed out before the terminate
+        // are pointers into it, and applications that re-initialize a display expect those handles
+        // to remain usable.
+        INFO() << "ANGLE Display: reusing " << configSet.size()
+               << " configs from the previous initialization";
+    }
 
     if (configSet.size() == 0) [[unlikely]]
     {
@@ -1771,49 +1789,102 @@ Error Display::initialize()
 
     setInitialized();
 
+    // Only on success: a failed initialize() - including a failed implicit re-initialization -
+    // keeps the attempt latched, so ensureInitializedForApiUse() reports EGL_NOT_INITIALIZED
+    // without rebuilding the backend again on every entry point call.  A later explicit
+    // eglInitialize() clears it and gets a real attempt.
+    mImplicitReinitAttempted = false;
+
     INFO() << "ANGLE Display: initialize done";
 
     return NoError();
 }
 
-Error Display::tryReinitializeIfTerminated()
+Error Display::ensureInitializedForApiUse()
 {
-    std::lock_guard<angle::SimpleMutex> lock(mDisplayMutex);
+    // Callers are EGL entry points, which hold mDisplayMutex from GetDisplayAndLockIfValid() until
+    // the end of the call.  Do not lock here: mDisplayMutex is a non-recursive SimpleMutex, so
+    // re-locking deadlocks the calling thread while holding the display lock, which is exactly the
+    // silent hang this compatibility path used to produce.
+    mDisplayMutex.assertLocked();
 
-    if (isInitialized())
+    if (isInitializedAndNotTerminating())
     {
         return NoError();
     }
 
-    if (isTerminating() || !mTerminatedByApi.load(std::memory_order_acquire))
+    if (isTerminating())
     {
-        return egl::Error(EGL_NOT_INITIALIZED, "Display is not initialized.");
+        // A concurrent eglTerminate() owns the display; do not fight it.
+        return egl::Error(EGL_NOT_INITIALIZED,
+                          "Display is being terminated, it cannot be re-initialized.");
     }
 
-    // terminate() leaves mImplementation in a destroyed state: the Vulkan renderer has torn down
-    // its instance/device and the GL display has dropped its native EGL display.  initialize()
-    // expects a fresh implementation, so reusing the old one re-initializes dead backend state.
-    // Rebuild it from the same attributes eglInitialize() would have used.
-    rx::DisplayImpl *impl = nullptr;
-    if (mPlatform == EGL_PLATFORM_DEVICE_EXT && mDevice.get() != nullptr)
+    if (!isTerminatedByApi())
     {
-        impl = CreateDisplayFromDevice(mDevice.get(), getState());
+        // The display was never initialized, or it was torn down for an internal cleanup.  There is
+        // no dead backend to rebuild in that case: eglGetDisplay() already created the
+        // implementation, so a plain initialize() is all that eglInitialize() would have done.
+        if (mImplementation == nullptr) [[unlikely]]
+        {
+            return egl::Error(EGL_NOT_INITIALIZED,
+                              "Display was not created correctly, there is no backend to "
+                              "initialize.");
+        }
     }
-    else
-    {
-        EGLAttrib displayType = mAttributeMap.get(EGL_PLATFORM_ANGLE_TYPE_ANGLE);
-        EGLAttrib deviceType  = mAttributeMap.get(EGL_PLATFORM_ANGLE_DEVICE_TYPE_ANGLE);
-        impl                  = CreateDisplayFromAttribs(
-            displayType, deviceType, GetPlatformTypeFromAttribs(mPlatform, mAttributeMap),
-            getState());
-    }
-    if (impl == nullptr) [[unlikely]]
-    {
-        return egl::Error(EGL_NOT_INITIALIZED, "Failed to recreate display implementation.");
-    }
-    setupDisplayPlatform(impl);
 
-    return initialize();
+    if (mImplicitReinitAttempted)
+    {
+        // An earlier implicit initialization already failed.  Report that instead of initializing
+        // the backend again on every entry point call the application makes.
+        return egl::Error(EGL_NOT_INITIALIZED,
+                          "Display was not initialized and implicit initialization already "
+                          "failed.");
+    }
+    mImplicitReinitAttempted = true;
+
+    // Log before doing any work: if the backend wedges while creating its instance/device, this
+    // line is the only trace the application would otherwise never see.
+    WARN() << "EGL entry point called on a display that is not initialized (eglInitialize() was "
+              "never called, or the application terminated it with eglTerminate()).  Implicitly "
+              "initializing it; this is a compatibility relaxation over the EGL specification.";
+
+    if (isTerminatedByApi())
+    {
+        // terminate() leaves mImplementation in a destroyed state: the Vulkan renderer has torn
+        // down its instance/device and the GL display has dropped its native EGL display.
+        // initialize() expects a fresh implementation, so reusing the old one re-initializes dead
+        // backend state.  Rebuild it from the same attributes eglInitialize() would have used.
+        rx::DisplayImpl *impl = nullptr;
+        if (mPlatform == EGL_PLATFORM_DEVICE_EXT && mDevice.get() != nullptr)
+        {
+            impl = CreateDisplayFromDevice(mDevice.get(), getState());
+        }
+        else
+        {
+            EGLAttrib displayType = mAttributeMap.get(EGL_PLATFORM_ANGLE_TYPE_ANGLE);
+            EGLAttrib deviceType  = mAttributeMap.get(EGL_PLATFORM_ANGLE_DEVICE_TYPE_ANGLE);
+            impl = CreateDisplayFromAttribs(displayType, deviceType,
+                                            GetPlatformTypeFromAttribs(mPlatform, mAttributeMap),
+                                            getState());
+        }
+        if (impl == nullptr) [[unlikely]]
+        {
+            ERR() << "Failed to recreate the display implementation for implicit initialization.";
+            return egl::Error(EGL_NOT_INITIALIZED, "Failed to recreate display implementation.");
+        }
+        setupDisplayPlatform(impl);
+    }
+
+    Error error = initialize();
+    if (error.isError()) [[unlikely]]
+    {
+        ERR() << "Implicit initialization of the display failed: " << error.getMessage();
+        return error;
+    }
+
+    INFO() << "ANGLE Display: implicitly initialized on demand";
+    return NoError();
 }
 
 Error Display::destroyInvalidEglObjects()
@@ -1851,6 +1922,8 @@ Error Display::terminate(Thread *thread, TerminateReason terminateReason)
     if (terminateReason == TerminateReason::Api)
     {
         mTerminatedByApi = true;
+        // A new terminate() cycle: give ensureInitializedForApiUse() one fresh attempt again.
+        mImplicitReinitAttempted = false;
     }
 
     // All subsequent calls assume the display to be valid and terminated by app.
@@ -1922,7 +1995,12 @@ Error Display::terminate(Thread *thread, TerminateReason terminateReason)
 
     mSyncSet.clearPools();
 
-    mConfigSet.reset(DisplayInitKey{});
+    // The config set is intentionally kept alive across termination.  eglChooseConfig() hands out
+    // EGLConfig values that are pointers into it, and applications that terminate a display and
+    // later re-initialize it (or that keep using it, which ensureInitializedForApiUse() tolerates)
+    // still pass those values to eglCreateContext()/eglCreateWindowSurface().  Destroying the
+    // configs here would turn every such handle into a dangling pointer.  initialize() reuses the
+    // surviving set instead of regenerating it.
     mFeatures.reset(DisplayInitKey{});
 
     Device *device = mDevice.get();
@@ -2209,6 +2287,12 @@ Error Display::createContext(const Config *configuration,
                              const AttributeMap &attribs,
                              gl::Context **outContext)
 {
+    // Compatibility relaxation: eglCreateContext() is accepted on a display the application
+    // terminated with eglTerminate() but did not re-initialize.  This is the point where the
+    // display can be revived safely: the display mutex is already held, and the backend is rebuilt
+    // under it.  Failure to revive is reported here as EGL_NOT_INITIALIZED.
+    ANGLE_TRY(ensureInitializedForApiUse());
+
     ASSERT(!mTerminatedByApi);
     ASSERT(isInitialized());
 

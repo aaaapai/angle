@@ -60,6 +60,7 @@ extern PFN_vkGetDeviceFaultInfoEXT vkGetDeviceFaultInfoEXT;
 extern PFN_vkResetQueryPoolEXT vkResetQueryPoolEXT;
 
 // VK_EXT_multi_draw
+extern PFN_vkCmdDrawMultiEXT vkCmdDrawMultiEXT;
 extern PFN_vkCmdDrawMultiIndexedEXT vkCmdDrawMultiIndexedEXT;
 
 // VK_EXT_transform_feedback

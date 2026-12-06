@@ -68,13 +68,18 @@ runs:
       shell: bash
       run: |
         export PATH=`pwd`/depot_tools:$PATH
-        if [ ! -f .gclient ]; then
-          python3 scripts/bootstrap.py
+        # DEPS 只在 ANGLE 升级依赖时变化，而这个 workflow 由手动的 workflow_dispatch 触发。
+        # depot_tools / llvm-build 由上面的 cache 步骤提供，所以只要它们还在，就可以直接跳过
+        # sync —— 这是整个 job 里最耗时的一步（2~5 分钟纯网络 IO）。
+        if [ -f .gclient ] && [ -d third_party/llvm-build ] && [ -x depot_tools/gclient ]; then
+          echo "[gclient] deps already present, skipping sync"
+        else
+          if [ ! -f .gclient ]; then
+            python3 scripts/bootstrap.py
+          fi
+          gclient sync --no-history --shallow --reset --force
         fi
-        COMMIT_COUNT=$(git ls-remote origin | wc -l)
-        echo "ANGLE_COMMIT_COUNT=$COMMIT_COUNT" >> $GITHUB_ENV
         echo "DEPOT_TOOLS_COMMIT=$(git -C depot_tools rev-parse HEAD)" >> $GITHUB_ENV
-        gclient sync --no-history --shallow --reset --force
 
     - name: Apply patches
       shell: bash
@@ -85,8 +90,8 @@ runs:
       uses: hendrikmuhs/ccache-action@main
       with:
         key: angle-ccache-${{ runner.os }}-${{ inputs.platform }}-${{ inputs.arch }}
-        max-size: '8G'
-        update-package-index: true
+        max-size: '2G'
+        update-package-index: false
         restore: true
         variant: 'ccache'
         save: true
@@ -105,12 +110,20 @@ runs:
 
     - name: Build ANGLE
       shell: bash
+      env:
+        CCACHE_COMPRESS: 'true'
+        CCACHE_COMPRESSLEVEL: '6'
+        CCACHE_MAXSIZE: '2G'
+        CCACHE_NOHASHDIR: 'true'
+        CCACHE_SLOPPINESS: 'time_macros,include_file_ctime,include_file_mtime,file_stat_matches'
+        CCACHE_BASEDIR: ${{ github.workspace }}
       run: |
         export PATH=`pwd`/depot_tools:$PATH
         gn gen "out/${{ inputs.out-dir }}" --threads=8
-        gn args "out/${{ inputs.out-dir }}" --list --short
         ccache -z
         autoninja -C "out/${{ inputs.out-dir }}" -j 8
+        echo "=== ccache statistics ==="
+        ccache -s
 
     - name: List build outputs
       if: success()
@@ -159,8 +172,6 @@ runs:
         path: out/${{ inputs.out-dir }}/${{ inputs.upload-path }}
         if-no-files-found: warn
 
-    # fastdebug 会编译 VkLayer_khronos_validation；它和 json manifest 不在
-    # upload-path 的 glob 里，单独上传，否则产物里没有验证层可用。
     - name: Upload Vulkan layer data (iOS)
       if: inputs.platform == 'ios'
       uses: actions/upload-artifact@main

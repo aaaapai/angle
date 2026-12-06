@@ -574,13 +574,10 @@ template <class T, size_t N, class Storage>
 ANGLE_NOINLINE void FastVector<T, N, Storage>::increase_capacity(size_t capacity)
 {
     ASSERT(capacity > N);
-    // Use 1.5x growth factor (rounded up) for better memory reuse.
     size_type newSize = std::max(mReservedSize, N);
     while (newSize < capacity)
     {
-        newSize = newSize + newSize / 2;  // 1.5x
-        if (newSize < capacity)
-            newSize = capacity;  // ensure at least capacity
+        newSize *= 2;
     }
 
     pointer newData = new value_type[newSize];

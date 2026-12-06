@@ -27,7 +27,6 @@
 # ==SECTION:base==
 is_component_build = false
 is_clang = true
-jobs = 6
 use_goma = false
 use_lld = true
 use_mold = false
@@ -108,13 +107,12 @@ angle_extra_cflags = [
   "-fdata-sections",
   "-ffunction-sections",
   "-fmerge-all-constants",
-  "-ftree-vectorize",
-  "-fvectorize",
-  "-fslp-vectorize",
   "-pipe",
   "-integrated-as",
   "-mllvm",
-  "-inlinehint-threshold=1000",
+  "-inline-threshold=350",
+  "-mllvm",
+  "-inlinehint-threshold=500",
   "-flto",
   "-D_FILE_OFFSET_BITS=64",
   "-D__USE_BSD",
@@ -133,13 +131,12 @@ angle_extra_cflags_cc = [
   "-fdata-sections",
   "-ffunction-sections",
   "-fmerge-all-constants",
-  "-ftree-vectorize",
-  "-fvectorize",
-  "-fslp-vectorize",
   "-pipe",
   "-integrated-as",
   "-mllvm",
-  "-inlinehint-threshold=1000",
+  "-inline-threshold=350",
+  "-mllvm",
+  "-inlinehint-threshold=500",
   "-flto",
   "-D_FILE_OFFSET_BITS=64",
   "-D__USE_BSD",

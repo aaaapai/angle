@@ -233,40 +233,68 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
                                               GLsizei drawcount,
                                               const GLint *baseVertices) override;
 
-    // Whether multiDrawElementsBaseVertex can be issued as a single vkCmdDrawMultiIndexedEXT.
+    // Whether a multi-draw can be issued as a single vkCmdDrawMultiEXT / vkCmdDrawMultiIndexedEXT.
+    // The draw parameters travel inside the command stream, so these paths need no indirect buffer,
+    // host flush or barrier.
+    bool canUseMultiDrawArraysExt(const gl::Context *context,
+                                  gl::PrimitiveMode mode,
+                                  GLsizei drawcount) const;
+    // |perDrawBaseVertex| must be true when the emulated gl_BaseVertex uniform carries a different
+    // value for every draw, i.e. for multiDrawElementsBaseVertex.
     bool canUseMultiDrawExt(const gl::Context *context,
                             gl::PrimitiveMode mode,
                             gl::DrawElementsType type,
                             const GLsizei *counts,
                             const GLvoid *const *indices,
-                            GLsizei drawcount) const;
+                            GLsizei drawcount,
+                            bool perDrawBaseVertex) const;
+    angle::Result multiDrawArraysExt(const gl::Context *context,
+                                     gl::PrimitiveMode mode,
+                                     const GLint *firsts,
+                                     const GLsizei *counts,
+                                     GLsizei drawcount);
+    // |baseVertices| may be null, in which case every draw uses a vertex offset of zero.
+    angle::Result multiDrawElementsExt(const gl::Context *context,
+                                       gl::PrimitiveMode mode,
+                                       const GLsizei *counts,
+                                       gl::DrawElementsType type,
+                                       const GLvoid *const *indices,
+                                       GLsizei drawcount,
+                                       const GLint *baseVertices);
 
-    // Fast path for non-indirect multi-draw.  Batches the draws into a single indirect draw when
-    // the state allows it, and otherwise falls back to the per-draw implementation.
-    bool canBatchMultiDraw(const gl::Context *context,
-                           gl::PrimitiveMode mode,
-                           GLsizei drawcount) const;
+    // Whether a multi-draw can be packed into one vkCmdDraw*Indirect.  This needs
+    // multiDrawIndirect with maxDrawIndirectCount > 1, otherwise the batch only pays the buffer
+    // allocation, host flush and barrier without saving any draw.
+    bool canBatchMultiDrawArrays(const gl::Context *context,
+                                 gl::PrimitiveMode mode,
+                                 GLsizei drawcount) const;
     bool canBatchMultiDrawElements(const gl::Context *context,
                                    gl::PrimitiveMode mode,
-                                   GLsizei drawcount,
                                    gl::DrawElementsType type,
-                                   const GLvoid *const *indices) const;
-    angle::Result multiDrawArraysIndirectBatch(const gl::Context *context,
-                                               gl::PrimitiveMode mode,
-                                               const GLint *firsts,
-                                               const GLsizei *counts,
-                                               const GLsizei *instanceCounts,
-                                               GLsizei drawcount);
-    angle::Result multiDrawElementsIndirectBatch(const gl::Context *context,
-                                                 gl::PrimitiveMode mode,
-                                                 const GLsizei *counts,
-                                                 gl::DrawElementsType type,
-                                                 const GLvoid *const *indices,
-                                                 const GLsizei *instanceCounts,
-                                                 GLsizei drawcount);
+                                   const GLsizei *counts,
+                                   const GLvoid *const *indices,
+                                   GLsizei drawcount,
+                                   bool perDrawBaseVertex) const;
+
+    // |instanceCounts| and |baseVertices| may be null, in which case every draw uses an instance
+    // count of one and a vertex offset of zero.
+    angle::Result multiDrawArraysIndirectPacked(const gl::Context *context,
+                                                gl::PrimitiveMode mode,
+                                                const GLint *firsts,
+                                                const GLsizei *counts,
+                                                const GLsizei *instanceCounts,
+                                                GLsizei drawcount);
+    angle::Result multiDrawElementsIndirectPacked(const gl::Context *context,
+                                                  gl::PrimitiveMode mode,
+                                                  const GLsizei *counts,
+                                                  gl::DrawElementsType type,
+                                                  const GLvoid *const *indices,
+                                                  const GLsizei *instanceCounts,
+                                                  const GLint *baseVertices,
+                                                  GLsizei drawcount);
 
     // Restores the index buffer state that setupIndexedDraw() normally prepares for a draw, for
-    // paths that issue an indirect indexed draw directly.
+    // paths that issue an indexed draw without going through it.
     void resetIndexBufferStateForIndirectDraw();
 
     // MultiDrawIndirect helper functions
@@ -1830,8 +1858,13 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     // Storage for default uniforms of ProgramVks and ProgramPipelineVks.
     vk::DynamicBuffer mDefaultUniformStorage;
 
-    // Storage for indirect commands generated by the non-indirect multi-draw fast paths.
+    // Host visible indirect command buffer for multi-draws that VK_EXT_multi_draw cannot express.
     vk::DynamicBuffer mMultiDrawIndirectStorage;
+
+    // Scratch arrays for vkCmdDrawMultiEXT / vkCmdDrawMultiIndexedEXT, reused across calls to avoid
+    // a heap allocation per multi-draw.
+    std::vector<VkMultiDrawInfoEXT> mMultiDrawInfo;
+    std::vector<VkMultiDrawIndexedInfoEXT> mMultiDrawIndexInfo;
 
     std::vector<std::string> mCommandBufferDiagnostics;
 
