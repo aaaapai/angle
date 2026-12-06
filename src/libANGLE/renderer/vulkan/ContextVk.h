@@ -262,36 +262,6 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
                                        GLsizei drawcount,
                                        const GLint *baseVertices);
 
-    // Whether a multi-draw can be packed into one vkCmdDraw*Indirect.  This needs
-    // multiDrawIndirect with maxDrawIndirectCount > 1, otherwise the batch only pays the buffer
-    // allocation, host flush and barrier without saving any draw.
-    bool canBatchMultiDrawArrays(const gl::Context *context,
-                                 gl::PrimitiveMode mode,
-                                 GLsizei drawcount) const;
-    bool canBatchMultiDrawElements(const gl::Context *context,
-                                   gl::PrimitiveMode mode,
-                                   gl::DrawElementsType type,
-                                   const GLsizei *counts,
-                                   const GLvoid *const *indices,
-                                   GLsizei drawcount,
-                                   bool perDrawBaseVertex) const;
-
-    // |instanceCounts| and |baseVertices| may be null, in which case every draw uses an instance
-    // count of one and a vertex offset of zero.
-    angle::Result multiDrawArraysIndirectPacked(const gl::Context *context,
-                                                gl::PrimitiveMode mode,
-                                                const GLint *firsts,
-                                                const GLsizei *counts,
-                                                const GLsizei *instanceCounts,
-                                                GLsizei drawcount);
-    angle::Result multiDrawElementsIndirectPacked(const gl::Context *context,
-                                                  gl::PrimitiveMode mode,
-                                                  const GLsizei *counts,
-                                                  gl::DrawElementsType type,
-                                                  const GLvoid *const *indices,
-                                                  const GLsizei *instanceCounts,
-                                                  const GLint *baseVertices,
-                                                  GLsizei drawcount);
 
     // Restores the index buffer state that setupIndexedDraw() normally prepares for a draw, for
     // paths that issue an indexed draw without going through it.
@@ -1857,9 +1827,6 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
 
     // Storage for default uniforms of ProgramVks and ProgramPipelineVks.
     vk::DynamicBuffer mDefaultUniformStorage;
-
-    // Host visible indirect command buffer for multi-draws that VK_EXT_multi_draw cannot express.
-    vk::DynamicBuffer mMultiDrawIndirectStorage;
 
     // Scratch arrays for vkCmdDrawMultiEXT / vkCmdDrawMultiIndexedEXT, reused across calls to avoid
     // a heap allocation per multi-draw.
