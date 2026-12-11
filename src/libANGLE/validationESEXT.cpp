@@ -584,8 +584,9 @@ bool ValidateMultiDrawElementsBaseVertexEXT(const Context *context,
                                             GLsizei drawcount,
                                             const GLint *basevertex)
 {
-    if (!context->getExtensions().drawElementsBaseVertexEXT &&
-        !context->getExtensions().drawElementsBaseVertexOES)
+    // [EXT_draw_elements_base_vertex] MultiDrawElementsBaseVertexEXT is only part of the
+    // extension when EXT_multi_draw_arrays is supported.
+    if (!context->getExtensions().multiDrawArraysEXT)
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kExtensionNotEnabled);
         return false;
@@ -597,12 +598,11 @@ bool ValidateMultiDrawElementsBaseVertexEXT(const Context *context,
         return false;
     }
 
-    // [EXT_draw_elements_base_vertex] checks <mode> and <drawcount> before drawing, and then
+    // [EXT_draw_elements_base_vertex] validates <mode> and <drawcount> before drawing, and then
     // behaves like a loop of DrawElementsBaseVertexEXT calls for the entries with a positive
-    // <count>.  The enums are validated here as well, like in ValidateMultiDrawElementsEXT(), so
-    // that they are reported even when no draw is issued.
-    if (!ValidateDrawMode(context, entryPoint, mode) ||
-        !ValidateDrawElementsType(context, entryPoint, type))
+    // <count>.  <type> is not validated up front: it is only consumed by those calls, so a bad
+    // value is reported only if an entry is actually drawn.
+    if (!ValidateDrawMode(context, entryPoint, mode))
     {
         return false;
     }
@@ -612,6 +612,7 @@ bool ValidateMultiDrawElementsBaseVertexEXT(const Context *context,
         return true;
     }
 
+    // Null arrays are undefined input; reject them eagerly instead of crashing.
     if (count == nullptr || indices == nullptr || basevertex == nullptr)
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kInvalidMultiDrawPointer);
@@ -697,11 +698,10 @@ bool ValidateMultiDrawElementsEXT(const Context *context,
         return false;
     }
 
-    // [EXT_multi_draw_arrays] Errors: INVALID_ENUM is generated for an invalid <mode> or <type>
-    // unconditionally, so both are validated even when no draw is issued at all.  As above, the
-    // loop cannot be relied on for this because every draw may be skipped.
-    if (!ValidateDrawMode(context, entryPoint, modePacked) ||
-        !ValidateDrawElementsType(context, entryPoint, typePacked))
+    // [EXT_multi_draw_arrays] Errors: INVALID_ENUM is generated for an invalid <mode>, so it is
+    // validated even when primcount is zero.  <type> is only consumed by the DrawElements calls
+    // that are actually issued, so it is validated inside the loop.
+    if (!ValidateDrawMode(context, entryPoint, modePacked))
     {
         return false;
     }

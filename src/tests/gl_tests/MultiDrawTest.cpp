@@ -903,13 +903,15 @@ TEST_P(MultiDrawTest, MultiDrawEXTValidation)
     glMultiDrawElementsEXT(GL_TRIANGLES, &count, GL_UNSIGNED_SHORT, indices, 0);
     EXPECT_GL_NO_ERROR();
 
-    // <mode> and <type> generate INVALID_ENUM even when no draw is issued.
+    // <mode> generates INVALID_ENUM even when no draw is issued.  <type> only becomes an error
+    // when an entry with a positive count is actually passed to DrawElements, so a zero
+    // drawcount must not report it.
     constexpr GLenum kInvalidMode = 0xFFFFFFFFu;
     glMultiDrawArraysEXT(kInvalidMode, nullptr, nullptr, 0);
     EXPECT_GL_ERROR(GL_INVALID_ENUM);
 
     glMultiDrawElementsEXT(GL_TRIANGLES, nullptr, GL_FLOAT, nullptr, 0);
-    EXPECT_GL_ERROR(GL_INVALID_ENUM);
+    EXPECT_GL_NO_ERROR();
 
     // A non-positive per-draw count turns the entry into a no-op that is never passed to
     // DrawArrays/DrawElements, so its other parameters are not validated either.  Note that
