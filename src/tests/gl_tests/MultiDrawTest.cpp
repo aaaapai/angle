@@ -862,8 +862,17 @@ TEST_P(MultiDrawTest, MultiDrawElementsBaseVertexEXT)
                                      &baseVertex);
     EXPECT_GL_ERROR(GL_INVALID_VALUE);
 
-    // A non-positive count is a no-op whose parameters are not validated.
-    glMultiDrawElementsBaseVertexEXT(GL_TRIANGLES, &count, GL_UNSIGNED_SHORT, indices, 1,
+    // A non-positive count is a no-op whose parameters are not validated, so neither a negative
+    // count nor an unaligned index offset may generate an error.
+    const GLsizei negativeCount             = -2;
+    const GLvoid *const unalignedIndices[1] = {
+        reinterpret_cast<const GLvoid *>(static_cast<uintptr_t>(1))};
+
+    glMultiDrawElementsBaseVertexEXT(GL_TRIANGLES, &negativeCount, GL_UNSIGNED_SHORT,
+                                     unalignedIndices, 1, &baseVertex);
+    EXPECT_GL_NO_ERROR();
+
+    glMultiDrawElementsBaseVertexEXT(GL_TRIANGLES, &count, GL_UNSIGNED_SHORT, unalignedIndices, 1,
                                      &baseVertex);
     EXPECT_GL_NO_ERROR();
 

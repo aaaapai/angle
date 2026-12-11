@@ -597,9 +597,10 @@ bool ValidateMultiDrawElementsBaseVertexEXT(const Context *context,
         return false;
     }
 
-    // [EXT_draw_elements_base_vertex] MultiDrawElementsBaseVertexEXT validates <mode> and
-    // <drawcount> up front and then behaves like a loop of DrawElementsBaseVertexEXT calls for the
-    // entries with a positive <count>, so <mode>/<type> are validated even when no draw is issued.
+    // [EXT_draw_elements_base_vertex] checks <mode> and <drawcount> before drawing, and then
+    // behaves like a loop of DrawElementsBaseVertexEXT calls for the entries with a positive
+    // <count>.  The enums are validated here as well, like in ValidateMultiDrawElementsEXT(), so
+    // that they are reported even when no draw is issued.
     if (!ValidateDrawMode(context, entryPoint, mode) ||
         !ValidateDrawElementsType(context, entryPoint, type))
     {
