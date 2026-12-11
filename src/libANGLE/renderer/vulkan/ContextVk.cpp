@@ -4618,14 +4618,14 @@ angle::Result ContextVk::multiDrawArraysExt(const gl::Context *context,
         for (uint32_t i = 0; i < batchCount; ++i)
         {
             const GLsizei drawID = static_cast<GLsizei>(batchStart + i);
-            // Validation already rejected a negative |first|, so this conversion is lossless.
-            ASSERT(firsts[drawID] >= 0);
-            // Match the generic path: a draw below the minimum primitive count is a no-op.
-            vertexInfo[i].firstVertex = static_cast<uint32_t>(firsts[drawID]);
+            // Match the generic path: a draw below the minimum primitive count is a no-op.  The
+            // parameters of such an entry are not validated, so <first> is only read for draws
+            // that are actually issued.
+            const bool isNoop = counts[drawID] < gl::kMinimumPrimitiveCounts[mode];
+            ASSERT(isNoop || firsts[drawID] >= 0);
+            vertexInfo[i].firstVertex = isNoop ? 0u : static_cast<uint32_t>(firsts[drawID]);
             vertexInfo[i].vertexCount =
-                counts[drawID] < gl::kMinimumPrimitiveCounts[mode]
-                    ? 0u
-                    : gl::GetClampedVertexCount<uint32_t>(counts[drawID]);
+                isNoop ? 0u : gl::GetClampedVertexCount<uint32_t>(counts[drawID]);
         }
 
         mRenderPassCommandBuffer->drawMulti(vertexInfo, batchCount, 1, 0,
@@ -4820,8 +4820,15 @@ bool ContextVk::canUseMultiDrawExt(const gl::Context *context,
     const uintptr_t indexMask = indexSize - 1;
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
+        // Entries with a non-positive count are emitted as no-op draws whose index offset is never
+        // read, so their parameters do not constrain the batch.
+        if (counts[drawID] <= 0)
+        {
+            continue;
+        }
+
         const uintptr_t offset = reinterpret_cast<uintptr_t>(indices[drawID]);
-        if (counts[drawID] < 0 || (offset & indexMask) != 0 ||
+        if ((offset & indexMask) != 0 ||
             (static_cast<uint64_t>(offset) >> indexShift) >
                 std::numeric_limits<uint32_t>::max()) [[unlikely]]
         {
@@ -4899,12 +4906,20 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
         for (uint32_t i = 0; i < batchCount; ++i)
         {
             const GLsizei drawID = static_cast<GLsizei>(batchStart + i);
+
+            // Entries with a non-positive count are no-ops whose parameters are not validated, so
+            // they are emitted as empty draws instead of reading their index offset.
+            const bool isNoop = counts[drawID] <= 0;
+
             VkMultiDrawIndexedInfoEXT &info = indexInfo[i];
             info.firstIndex =
-                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(indices[drawID]) >> indexShift);
-            info.indexCount   = static_cast<uint32_t>(counts[drawID]);
+                isNoop ? 0u
+                       : static_cast<uint32_t>(
+                             reinterpret_cast<uintptr_t>(indices[drawID]) >> indexShift);
+            info.indexCount = isNoop ? 0u : static_cast<uint32_t>(counts[drawID]);
             // VkDrawIndexedIndirectCommand::vertexOffset has the same meaning as GL base vertex.
-            info.vertexOffset = (baseVertices == nullptr) ? 0 : baseVertices[drawID];
+            info.vertexOffset =
+                (isNoop || baseVertices == nullptr) ? 0 : baseVertices[drawID];
         }
 
         mRenderPassCommandBuffer->drawIndexedMulti(indexInfo, batchCount, 1, 0,

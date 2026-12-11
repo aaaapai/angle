@@ -405,12 +405,27 @@ void main()
         }
     }
 
-    void doDrawArrays(MultiDrawAPI api = MultiDrawAPI::ANGLE)
+    // Binds the buffers and the vertex attribute used by the non-indexed draw tests.
+    void bindNonIndexedVertexData()
     {
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glBindBuffer(GL_ARRAY_BUFFER, mNonIndexedVertexBuffer);
         glEnableVertexAttribArray(mPositionLoc);
         glVertexAttribPointer(mPositionLoc, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
+    }
+
+    // Binds the buffers and the vertex attribute used by the indexed draw tests.
+    void bindIndexedVertexData()
+    {
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mIndexBuffer);
+        glBindBuffer(GL_ARRAY_BUFFER, mVertexBuffer);
+        glEnableVertexAttribArray(mPositionLoc);
+        glVertexAttribPointer(mPositionLoc, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
+    }
+
+    void doDrawArrays(MultiDrawAPI api = MultiDrawAPI::ANGLE)
+    {
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        bindNonIndexedVertexData();
 
         std::vector<GLint> firsts(kTriCount);
         std::vector<GLsizei> counts(kTriCount, 3);
@@ -443,10 +458,7 @@ void main()
     void doDrawElements(MultiDrawElementsAPI api = MultiDrawElementsAPI::ANGLE)
     {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mIndexBuffer);
-        glBindBuffer(GL_ARRAY_BUFFER, mVertexBuffer);
-        glEnableVertexAttribArray(mPositionLoc);
-        glVertexAttribPointer(mPositionLoc, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
+        bindIndexedVertexData();
 
         std::vector<GLsizei> counts(kTriCount, 3);
         std::vector<const GLvoid *> indices(kTriCount);
@@ -851,7 +863,8 @@ TEST_P(MultiDrawTest, MultiDrawElementsBaseVertexEXT)
     EXPECT_GL_ERROR(GL_INVALID_VALUE);
 }
 
-// Tests drawcount validation for the EXT_multi_draw_arrays entry points.
+// Tests drawcount, <mode>/<type> and per-draw count validation for the EXT_multi_draw_arrays
+// entry points.
 TEST_P(MultiDrawTest, MultiDrawEXTValidation)
 {
     ANGLE_SKIP_TEST_IF(!EnsureGLExtensionEnabled("GL_EXT_multi_draw_arrays"));
@@ -871,6 +884,98 @@ TEST_P(MultiDrawTest, MultiDrawEXTValidation)
 
     glMultiDrawElementsEXT(GL_TRIANGLES, &count, GL_UNSIGNED_SHORT, indices, 0);
     EXPECT_GL_NO_ERROR();
+
+    // <mode> and <type> generate INVALID_ENUM even when no draw is issued.
+    constexpr GLenum kInvalidMode = 0xFFFFFFFFu;
+    glMultiDrawArraysEXT(kInvalidMode, nullptr, nullptr, 0);
+    EXPECT_GL_ERROR(GL_INVALID_ENUM);
+
+    glMultiDrawElementsEXT(GL_TRIANGLES, nullptr, GL_FLOAT, nullptr, 0);
+    EXPECT_GL_ERROR(GL_INVALID_ENUM);
+
+    // A non-positive per-draw count turns the entry into a no-op that is never passed to
+    // DrawArrays/DrawElements, so its other parameters are not validated either.  Note that
+    // <count> is zero here.
+    const GLint negativeFirst   = -1;
+    const GLsizei negativeCount = -2;
+
+    glMultiDrawArraysEXT(GL_TRIANGLES, &negativeFirst, &count, 1);
+    EXPECT_GL_NO_ERROR();
+    glMultiDrawArraysEXT(GL_TRIANGLES, &first, &negativeCount, 1);
+    EXPECT_GL_NO_ERROR();
+
+    glMultiDrawElementsEXT(GL_TRIANGLES, &count, GL_UNSIGNED_SHORT, indices, 1);
+    EXPECT_GL_NO_ERROR();
+    glMultiDrawElementsEXT(GL_TRIANGLES, &negativeCount, GL_UNSIGNED_SHORT, indices, 1);
+    EXPECT_GL_NO_ERROR();
+
+    // A positive count is validated as a regular DrawArrays call.
+    const GLsizei positiveCount = 3;
+    glMultiDrawArraysEXT(GL_TRIANGLES, &negativeFirst, &positiveCount, 1);
+    EXPECT_GL_ERROR(GL_INVALID_VALUE);
+}
+
+// Tests that entries with a non-positive count do not disturb the draws around them.
+TEST_P(MultiDrawTest, MultiDrawArraysEXTNonPositiveCounts)
+{
+    ANGLE_SKIP_TEST_IF(isInstancedTest());
+    ANGLE_SKIP_TEST_IF(isDrawIDTest());
+    ANGLE_SKIP_TEST_IF(!EnsureGLExtensionEnabled("GL_EXT_multi_draw_arrays"));
+
+    setupBuffers();
+    setupProgram();
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    bindNonIndexedVertexData();
+
+    std::vector<GLint> firsts(kTriCount + 2);
+    std::vector<GLsizei> counts(kTriCount + 2, 3);
+    for (uint32_t i = 0; i < kTriCount; ++i)
+    {
+        firsts[i] = static_cast<GLint>(i * 3);
+    }
+
+    // Two extra entries that are skipped.  Their <first> is negative, which must not be an error
+    // because the entry never reaches DrawArrays.
+    firsts[kTriCount]     = -1;
+    counts[kTriCount]     = 0;
+    firsts[kTriCount + 1] = -3;
+    counts[kTriCount + 1] = -2;
+
+    glMultiDrawArraysEXT(GL_TRIANGLES, firsts.data(), counts.data(),
+                         static_cast<GLsizei>(firsts.size()));
+    EXPECT_GL_NO_ERROR();
+    checkDrawResult(DrawIDOptionOverride::NoDrawID);
+}
+
+// Tests that indexed entries with a non-positive count do not disturb the draws around them.
+TEST_P(MultiDrawTest, MultiDrawElementsEXTNonPositiveCounts)
+{
+    ANGLE_SKIP_TEST_IF(isInstancedTest());
+    ANGLE_SKIP_TEST_IF(isDrawIDTest());
+    ANGLE_SKIP_TEST_IF(!EnsureGLExtensionEnabled("GL_EXT_multi_draw_arrays"));
+
+    setupBuffers();
+    setupProgram();
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    bindIndexedVertexData();
+
+    std::vector<GLsizei> counts(kTriCount + 2, 3);
+    std::vector<const GLvoid *> indices(kTriCount + 2, nullptr);
+    for (uint32_t i = 0; i < kTriCount; ++i)
+    {
+        indices[i] = reinterpret_cast<const GLvoid *>(static_cast<uintptr_t>(i * 3 * 2));
+    }
+
+    // Two extra entries that are skipped.  The second offset is not even aligned to the index
+    // type: it must be ignored because the entry never reaches DrawElements.
+    counts[kTriCount]      = 0;
+    counts[kTriCount + 1]  = -2;
+    indices[kTriCount + 1] = reinterpret_cast<const GLvoid *>(static_cast<uintptr_t>(1));
+
+    glMultiDrawElementsEXT(GL_TRIANGLES, counts.data(), GL_UNSIGNED_SHORT, indices.data(),
+                           static_cast<GLsizei>(counts.size()));
+    EXPECT_GL_NO_ERROR();
+    checkDrawResult(DrawIDOptionOverride::NoDrawID);
 }
 
 // Bool uniform does not have a precision. If the "uniform sort by precision" places bool uniform

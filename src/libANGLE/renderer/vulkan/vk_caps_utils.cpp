@@ -405,8 +405,9 @@ void Renderer::ensureCapsInitialized() const
     mNativeExtensions.textureShadowLodEXT = true;
 
     // Enable EXT_multi_draw_arrays.  The draw commands are emulated by issuing one draw per
-    // (first, count) / (count, indices) pair through MultiDraw*General, so no Vulkan feature is
-    // required.
+    // (first, count) / (count, indices) pair through MultiDraw*General.  When VK_EXT_multi_draw is
+    // supported they are packed into a single vkCmdDrawMulti* call instead; the extension itself
+    // does not require any Vulkan feature.
     mNativeExtensions.multiDrawArraysEXT = true;
 
     // Enable EXT_multi_draw_indirect

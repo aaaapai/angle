@@ -636,16 +636,30 @@ bool ValidateMultiDrawArraysEXT(const Context *context,
                                 const GLsizei *count,
                                 GLsizei primcount)
 {
-    // GL_EXT_multi_draw_arrays is defined to behave as if DrawArrays was called for each
-    // (first[i], count[i]) pair with a positive count.  Validate each draw individually.
     if (ANGLE_UNLIKELY(primcount < 0))
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeDrawcount);
         return false;
     }
 
+    // [EXT_multi_draw_arrays] Errors: INVALID_ENUM is generated for an invalid <mode>
+    // unconditionally, so it is validated even when no draw is issued at all.  The loop below
+    // cannot cover that case because every draw can be skipped.
+    if (!ValidateDrawMode(context, entryPoint, modePacked))
+    {
+        return false;
+    }
+
+    // Per the extension, the function behaves as if DrawArrays was called for each (first, count)
+    // pair with a positive count.  Entries with a non-positive count are therefore skipped
+    // entirely, including their parameter validation; no draw state is validated for them either.
     for (GLsizei drawID = 0; drawID < primcount; ++drawID)
     {
+        if (count[drawID] <= 0)
+        {
+            continue;
+        }
+
         if (!ValidateDrawArraysCommon(context, entryPoint, modePacked, first[drawID], count[drawID],
                                       1))
         {
@@ -665,16 +679,30 @@ bool ValidateMultiDrawElementsEXT(const Context *context,
                                   const void *const *indices,
                                   GLsizei primcount)
 {
-    // GL_EXT_multi_draw_arrays is defined to behave as if DrawElements was called for each
-    // (count[i], indices[i]) pair with a positive count.  Validate each draw individually.
     if (ANGLE_UNLIKELY(primcount < 0))
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeDrawcount);
         return false;
     }
 
+    // [EXT_multi_draw_arrays] Errors: INVALID_ENUM is generated for an invalid <mode> or <type>
+    // unconditionally, so both are validated even when no draw is issued at all.  As above, the
+    // loop cannot be relied on for this because every draw may be skipped.
+    if (!ValidateDrawMode(context, entryPoint, modePacked) ||
+        !ValidateDrawElementsType(context, entryPoint, typePacked))
+    {
+        return false;
+    }
+
+    // See ValidateMultiDrawArraysEXT(): non-positive counts turn the draw into a no-op that is
+    // never passed to DrawElements, so the entry is skipped entirely.
     for (GLsizei drawID = 0; drawID < primcount; ++drawID)
     {
+        if (count[drawID] <= 0)
+        {
+            continue;
+        }
+
         if (!ValidateDrawElements(context, entryPoint, modePacked, count[drawID], typePacked,
                                   indices[drawID]))
         {
