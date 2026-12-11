@@ -4619,8 +4619,8 @@ angle::Result ContextVk::multiDrawArraysExt(const gl::Context *context,
         {
             const GLsizei drawID = static_cast<GLsizei>(batchStart + i);
             // Match the generic path: a draw below the minimum primitive count is a no-op.  The
-            // parameters of such an entry are not validated, so <first> is only read for draws
-            // that are actually issued.
+            // parameters of such an entry are not validated, so <first> is only converted for
+            // draws that are actually issued.
             const bool isNoop = counts[drawID] < gl::kMinimumPrimitiveCounts[mode];
             ASSERT(isNoop || firsts[drawID] >= 0);
             vertexInfo[i].firstVertex = isNoop ? 0u : static_cast<uint32_t>(firsts[drawID]);

@@ -861,6 +861,15 @@ TEST_P(MultiDrawTest, MultiDrawElementsBaseVertexEXT)
     glMultiDrawElementsBaseVertexEXT(GL_TRIANGLES, &count, GL_UNSIGNED_SHORT, indices, -1,
                                      &baseVertex);
     EXPECT_GL_ERROR(GL_INVALID_VALUE);
+
+    // A non-positive count is a no-op whose parameters are not validated.
+    glMultiDrawElementsBaseVertexEXT(GL_TRIANGLES, &count, GL_UNSIGNED_SHORT, indices, 1,
+                                     &baseVertex);
+    EXPECT_GL_NO_ERROR();
+
+    // <mode> is validated even when no draw is issued.
+    glMultiDrawElementsBaseVertexEXT(0xFFFFFFFFu, nullptr, GL_UNSIGNED_SHORT, nullptr, 0, nullptr);
+    EXPECT_GL_ERROR(GL_INVALID_ENUM);
 }
 
 // Tests drawcount, <mode>/<type> and per-draw count validation for the EXT_multi_draw_arrays

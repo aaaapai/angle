@@ -597,6 +597,15 @@ bool ValidateMultiDrawElementsBaseVertexEXT(const Context *context,
         return false;
     }
 
+    // [EXT_draw_elements_base_vertex] MultiDrawElementsBaseVertexEXT validates <mode> and
+    // <drawcount> up front and then behaves like a loop of DrawElementsBaseVertexEXT calls for the
+    // entries with a positive <count>, so <mode>/<type> are validated even when no draw is issued.
+    if (!ValidateDrawMode(context, entryPoint, mode) ||
+        !ValidateDrawElementsType(context, entryPoint, type))
+    {
+        return false;
+    }
+
     if (drawcount == 0)
     {
         return true;
@@ -610,10 +619,12 @@ bool ValidateMultiDrawElementsBaseVertexEXT(const Context *context,
 
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
-        if (count[drawID] < 0)
+        // Entries with a non-positive count are no-ops that are never passed to
+        // DrawElementsBaseVertexEXT, so they are skipped entirely, including their parameter
+        // validation.
+        if (count[drawID] <= 0)
         {
-            ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeCount);
-            return false;
+            continue;
         }
 
         // Validate each draw exactly like the corresponding DrawElementsBaseVertexEXT call.  State
