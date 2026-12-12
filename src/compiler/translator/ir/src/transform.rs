@@ -24,6 +24,8 @@ pub mod rewrite_struct_samplers;
 pub mod scalarize_vec_and_mat_constructor_args;
 pub mod sort_uniforms;
 
+#[cfg(any(angle_enable_msl, angle_enable_wgsl))]
+pub mod move_non_finite_global_initializers_to_main;
 #[cfg(any(angle_enable_hlsl, angle_enable_wgsl))]
 pub mod remove_switch_fall_through;
 #[cfg(any(angle_enable_glsl, angle_enable_hlsl))]
@@ -46,6 +48,8 @@ pub mod hlsl {
 pub mod msl {}
 #[cfg(angle_enable_spirv)]
 pub mod spirv {
+    pub mod rewrite_depth_range;
+    pub mod rewrite_r32f_images;
     mod vertex_instance_id;
     pub mod vertex_pass1;
 }

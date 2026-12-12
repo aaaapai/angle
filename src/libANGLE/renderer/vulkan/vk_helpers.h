@@ -11,6 +11,7 @@
 
 #include "common/MemoryBuffer.h"
 #include "common/SimpleMutex.h"
+#include "common/span.h"
 #include "common/unsafe_buffers.h"
 #include "libANGLE/renderer/vulkan/MemoryTracking.h"
 #include "libANGLE/renderer/vulkan/Suballocation.h"
@@ -401,8 +402,9 @@ class DynamicDescriptorPool final : angle::NonCopyable
                                   uint32_t currentFrame);
 
     static constexpr uint32_t kMaxSetsPerPoolMax = 512;
-    static uint32_t mMaxSetsPerPool;
+    static uint32_t mDefaultMaxSetsPerPool;
     static uint32_t mMaxSetsPerPoolMultiplier;
+    uint32_t mMaxSetsPerPool;
     std::vector<DescriptorPoolPointer> mDescriptorPools;
     std::vector<VkDescriptorPoolSize> mPoolSizes;
     // This cached handle is used for verifying the layout being used to allocate descriptor sets
@@ -600,7 +602,8 @@ class QueryResult final
     }
 
     size_t getDataSize() const { return mIntsPerResult * sizeof(uint64_t); }
-    void setResults(uint64_t *results, uint32_t queryCount);
+    uint32_t getIntsPerResult() const { return mIntsPerResult; }
+    void setResults(angle::Span<const uint64_t> results);
     uint64_t getResult(size_t index) const
     {
         ASSERT(index < mIntsPerResult);
@@ -1213,6 +1216,7 @@ class PackedClearValuesArray final
 enum class AttachmentClearFlag
 {
     Enabled,
+    Scissored,
 
     InvalidEnum,
     EnumCount = InvalidEnum,
@@ -2038,13 +2042,16 @@ class RenderPassCommandBufferHelper final : public CommandBufferHelperCommon
     }
 
     void setColorAttachmentCleared(PackedAttachmentIndex index,
+                                   bool isScissored,
                                    uint32_t cmdCountAfterClear,
                                    const VkClearValue &clearValue);
     void setDepthAttachmentCleared(const gl::State &state,
+                                   bool isScissored,
                                    uint32_t cmdCountAfterClear,
                                    const VkClearValue &clearValue);
     void setStencilAttachmentCleared(const gl::State &state,
                                      GLuint framebufferStencilSize,
+                                     bool isScissored,
                                      uint32_t cmdCountAfterClear,
                                      const VkClearValue &clearValue);
 
@@ -2391,8 +2398,7 @@ class ImageHelper final : public Resource, public angle::Subject
     angle::Result initExternalMemory(ErrorContext *context,
                                      const MemoryProperties &memoryProperties,
                                      const VkMemoryRequirements &memoryRequirements,
-                                     uint32_t extraAllocationInfoCount,
-                                     const void **extraAllocationInfo,
+                                     angle::Span<const void *const> extraAllocationInfo,
                                      DeviceQueueIndex currentDeviceQueueIndex,
                                      VkMemoryPropertyFlags flags);
 
@@ -2620,6 +2626,9 @@ class ImageHelper final : public Resource, public angle::Subject
     // image.
     gl::Extents getLevelExtents2D(LevelIndex levelVk) const;
     gl::Extents getRotatedLevelExtents2D(LevelIndex levelVk) const;
+    // Helper function to get the layer count or depth of a level, used for barrier,
+    // defined-content tracking and staged updates.
+    uint32_t getLevelLayerCountOrDepth(LevelIndex levelVk) const;
 
     bool isDepthOrStencil() const;
 
@@ -2678,13 +2687,13 @@ class ImageHelper final : public Resource, public angle::Subject
     void removeStagedUpdates(ErrorContext *context,
                              gl::OwnerLevel levelGLStart,
                              gl::OwnerLevel levelGLEnd);
-    void redefineLevels(ErrorContext *context,
-                        gl::OwnerLevel levelGLStart,
-                        gl::OwnerLevel levelGLEnd);
+    void redefineWholeLevel(ErrorContext *context,
+                            gl::OwnerLevel levelIndexGL,
+                            TextureLevelDefinition levelDefinition);
     void redefineSingleSubresource(ContextVk *contextVk,
                                    gl::OwnerLevel levelIndexGL,
                                    gl::OwnerLayer layerIndex,
-                                   uint32_t layerCount);
+                                   TextureLevelDefinition levelDefinition);
 
     angle::Result stagePartialClear(ContextVk *contextVk,
                                     const gl::Box &clearArea,

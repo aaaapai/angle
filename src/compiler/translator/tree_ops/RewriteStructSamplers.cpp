@@ -8,10 +8,13 @@
 
 #include "compiler/translator/tree_ops/RewriteStructSamplers.h"
 
+#include <iomanip>
+
 #include "GLSLANG/ShaderVars.h"
 #include "common/angleutils.h"
 #include "common/hash_containers.h"
 #include "common/span.h"
+#include "compiler/translator/Common.h"
 #include "compiler/translator/Compiler.h"
 #include "compiler/translator/ImmutableString.h"
 #include "compiler/translator/ImmutableStringBuilder.h"
@@ -22,6 +25,24 @@
 namespace sh
 {
 const char kExtractedSamplerNamePrefix[] = "extractedSampler";
+
+std::string GetExtractedSamplerNameFromPath(const std::string &samplerPath)
+{
+    // The name is made of a hash of the path (64-bit FNV-1a).  Note: the IR's
+    // rewrite_struct_samplers transformation implements the same naming, and the two must match.
+    uint64_t hash = 0xcbf29ce484222325ull;
+    for (char c : samplerPath)
+    {
+        hash ^= static_cast<uint8_t>(c);
+        hash *= 0x100000001b3ull;
+    }
+
+    // Use the "C" locale so that nothing (such as thousands separators) is added to the hash.
+    std::ostringstream name = sh::InitializeStream<std::ostringstream>();
+    name << kExtractedSamplerNamePrefix << "_" << std::hex << std::setw(16) << std::setfill('0')
+         << hash;
+    return name.str();
+}
 
 namespace
 {
@@ -264,6 +285,18 @@ TIntermTyped *RewriteModifiedStructFieldSelectionExpression(
             case EOpIndexDirectStruct:
                 if (!isSampler)
                 {
+                    // In general, usages of fields who themselves need transformation is removed
+                    // from the AST before getting here (sometimes pruned as no-op, other times
+                    // functions are monomorphized).  However, one case remains that is a standalone
+                    // statement selecting a to-be-eliminated field but which involves side effects
+                    // in array indices (so it couldn't be no-op'ed).  For simplicity, stop indexing
+                    // in such cases.  THIS IS INCORRECT, but it's overly complicated to try and
+                    // support it.  The IR already handles this correctly.
+                    if (indexNode->getRight()->getAsConstantUnion()->getIConst(0) >=
+                        static_cast<int>(rewritten->getType().getStruct()->fields().size()))
+                    {
+                        return CreateZeroNode(TType(EbtInt, EbpMedium));
+                    }
                     rewritten =
                         new TIntermBinary(EOpIndexDirectStruct, rewritten, indexNode->getRight());
                 }
@@ -304,8 +337,10 @@ TIntermTyped *RewriteModifiedStructFieldSelectionExpression(
 class RewriteStructSamplersTraverser final : public TIntermTraverser
 {
   public:
-    explicit RewriteStructSamplersTraverser(TCompiler *compiler, TSymbolTable *symbolTable)
-        : TIntermTraverser(true, false, false, symbolTable), mCompiler(compiler)
+    explicit RewriteStructSamplersTraverser(TCompiler *compiler,
+                                            TSymbolTable *symbolTable,
+                                            ExtractedSamplerNaming naming)
+        : TIntermTraverser(true, false, false, symbolTable), mCompiler(compiler), mNaming(naming)
     {}
 
 
@@ -560,6 +595,25 @@ class RewriteStructSamplersTraverser final : public TIntermTraverser
         }
     }
 
+    // Returns the name of the sampler extracted from the struct field at |path|.
+    std::string getExtractedSamplerName(const std::string &path) const
+    {
+        switch (mNaming)
+        {
+            case ExtractedSamplerNaming::Index:
+            {
+                std::ostringstream name = sh::InitializeStream<std::ostringstream>();
+                name << kExtractedSamplerNamePrefix << "_" << mExtractedSamplers.size();
+                return name.str();
+            }
+            case ExtractedSamplerNaming::Path:
+                return GetExtractedSamplerNameFromPath(path);
+            default:
+                UNREACHABLE();
+                return std::string();
+        }
+    }
+
     // Extracts a sampler from a struct. Declares the new extracted sampler.
     void extractSampler(const std::string &path,
                         const TType &fieldType,
@@ -576,9 +630,7 @@ class RewriteStructSamplersTraverser final : public TIntermTraverser
         GenerateArraySizesFromStack(&parentArraySizes);
         newType->makeArrays(parentArraySizes);
 
-        std::ostringstream newNameBuilder;
-        newNameBuilder << kExtractedSamplerNamePrefix << "_" << mExtractedSamplers.size();
-        const std::string newName = newNameBuilder.str();
+        const std::string newName = getExtractedSamplerName(path);
 
         ImmutableStringBuilder nameBuilder(newName.size() + 1);
         nameBuilder << newName;
@@ -611,6 +663,7 @@ class RewriteStructSamplersTraverser final : public TIntermTraverser
     }
 
     TCompiler *mCompiler;
+    ExtractedSamplerNaming mNaming;
 
     // Map structures with samplers to ones that have their samplers removed.
     StructureMap mStructureMap;
@@ -628,9 +681,12 @@ class RewriteStructSamplersTraverser final : public TIntermTraverser
 };
 }  // anonymous namespace
 
-bool RewriteStructSamplers(TCompiler *compiler, TIntermBlock *root, TSymbolTable *symbolTable)
+bool RewriteStructSamplers(TCompiler *compiler,
+                           TIntermBlock *root,
+                           TSymbolTable *symbolTable,
+                           ExtractedSamplerNaming naming)
 {
-    RewriteStructSamplersTraverser traverser(compiler, symbolTable);
+    RewriteStructSamplersTraverser traverser(compiler, symbolTable, naming);
     root->traverse(&traverser);
     return traverser.updateTree(compiler, root);
 }

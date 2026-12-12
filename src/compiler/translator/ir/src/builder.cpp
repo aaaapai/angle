@@ -218,6 +218,11 @@ void Builder::setGsMaxVertices(uint32_t value)
     mBuilder->set_gs_max_vertices(value);
 }
 
+void Builder::setComputeLocalSize(uint32_t x, uint32_t y, uint32_t z)
+{
+    mBuilder->set_compute_local_size(x, y, z);
+}
+
 VariableId Builder::declareInterfaceVariable(const ImmutableString &name,
                                              TypeId typeId,
                                              const TType &type,
@@ -281,6 +286,14 @@ void Builder::initialize(VariableId id)
     if (!mHasError)
     {
         mBuilder->initialize(id);
+    }
+}
+
+void Builder::prependZeroInitToMain(VariableId id, bool indexZero)
+{
+    if (!mHasError)
+    {
+        mBuilder->prepend_zero_init_to_main(id, indexZero);
     }
 }
 

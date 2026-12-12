@@ -30,8 +30,9 @@ namespace vk
 class ExternalFence;
 using SharedExternalFence = std::shared_ptr<ExternalFence>;
 
-constexpr size_t kInFlightCommandsLimit    = 64u;   // was 64 (upstream: 50)
-constexpr size_t kMaxFinishedCommandsLimit = 80u;   // was 80 (upstream: 64)
+// Local tuning: allow deeper batching of submissions than upstream (8 / 64).
+constexpr size_t kInFlightCommandsLimit    = 64u;
+constexpr size_t kMaxFinishedCommandsLimit = 80u;
 static_assert(kInFlightCommandsLimit <= kMaxFinishedCommandsLimit);
 
 struct CommandQueuePerfCounters

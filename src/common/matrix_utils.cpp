@@ -4,9 +4,7 @@
 // found in the LICENSE file.
 //
 
-// matrix_utils.cpp: Contains implementations for Mat4 methods.
-// All implementations are now inline in matrix_utils.h.
+// matrix_utils.cpp: intentionally empty.
+// Mat4 is header-only; implementations live inline in matrix_utils.h.
 
 #include "common/matrix_utils.h"
-
-// (Empty – all Mat4 functions are defined inline in the header.)

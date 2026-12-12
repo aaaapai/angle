@@ -1892,6 +1892,12 @@ struct FeaturesVk : FeatureSetBase
         &members,
     };
 
+    FeatureInfo avoidGlobalPipelineBinaryKeyQuery = {
+        "avoidGlobalPipelineBinaryKeyQuery",
+        FeatureCategory::VulkanWorkarounds,
+        &members,
+    };
+
     FeatureInfo disableRGB888RecordableBit = {
         "disableRGB888RecordableBit",
         FeatureCategory::VulkanAppWorkarounds,
