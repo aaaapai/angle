@@ -744,7 +744,7 @@ static gl::TextureCaps GenerateTextureFormatCaps(const FunctionsGL *functions,
         glFormatInfo.isRequiredRenderbufferFormat(gl::Version(3, 0)) &&
         textureCaps.sampleCounts.getMaxSamples() < 4)
     {
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     ASSERT(functions->getError() == GL_NO_ERROR);
@@ -903,7 +903,7 @@ void GenerateCaps(const FunctionsGL *functions,
     else
     {
         // Can't support ES3 without 3D textures
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     caps->max2DTextureSize = QuerySingleGLInt(functions, GL_MAX_TEXTURE_SIZE);  // GL 1.0 / ES 2.0
@@ -920,7 +920,7 @@ void GenerateCaps(const FunctionsGL *functions,
     else
     {
         // Can't support ES3 without array textures
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     if (functions->isAtLeastGL(gl::Version(1, 5)) ||
@@ -931,7 +931,7 @@ void GenerateCaps(const FunctionsGL *functions,
     }
     else
     {
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     if (functions->isAtLeastGL(gl::Version(3, 0)) ||
@@ -964,7 +964,7 @@ void GenerateCaps(const FunctionsGL *functions,
         // Framebuffer is required to have at least one drawbuffer even if the extension is not
         // supported
         //caps->maxDrawBuffers = 1;
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     caps->maxViewportWidth =
@@ -1074,7 +1074,7 @@ void GenerateCaps(const FunctionsGL *functions,
     }
     else
     {
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     // Table 6.31, implementation dependent vertex shader limits
@@ -1119,7 +1119,7 @@ void GenerateCaps(const FunctionsGL *functions,
     {
         // There doesn't seem, to be a desktop extension to add this cap, maybe it could be given a
         // safe limit instead of limiting the supported ES version.
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     // Table 6.32, implementation dependent fragment shader limits
@@ -1145,7 +1145,7 @@ void GenerateCaps(const FunctionsGL *functions,
     {
         // There doesn't seem, to be a desktop extension to add this cap, maybe it could be given a
         // safe limit instead of limiting the supported ES version.
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     if (functions->isAtLeastGL(gl::Version(3, 0)) || functions->isAtLeastGLES(gl::Version(3, 0)))
@@ -1156,7 +1156,7 @@ void GenerateCaps(const FunctionsGL *functions,
     else
     {
         // Can't support ES3 without texel offset, could possibly be emulated in the shader
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     // Table 6.33, implementation dependent aggregate shader limits
@@ -1184,7 +1184,7 @@ void GenerateCaps(const FunctionsGL *functions,
     else
     {
         // Can't support ES3 without uniform blocks
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     if (functions->standard == STANDARD_GL_DESKTOP &&
@@ -1238,7 +1238,7 @@ void GenerateCaps(const FunctionsGL *functions,
     else
     {
         // Can't support ES3 without transform feedback
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     GLint sampleCountLimit = std::numeric_limits<GLint>::max();
@@ -1257,7 +1257,7 @@ void GenerateCaps(const FunctionsGL *functions,
     }
     else
     {
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     // Non-constant sampler array indexing is required for OpenGL ES 2 and OpenGL ES after 3.2.
@@ -1270,7 +1270,7 @@ void GenerateCaps(const FunctionsGL *functions,
     if (!nativegl::SupportsSamplerObjects(functions))
     {
         // Can't support ES3 without sampler objects
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     // Can't support ES3 without texture swizzling
@@ -1279,7 +1279,7 @@ void GenerateCaps(const FunctionsGL *functions,
         !functions->hasGLExtension("GL_EXT_texture_swizzle") &&
         !functions->isAtLeastGLES(gl::Version(3, 0)))
     {
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
 
         // Texture swizzling is required to work around the luminance texture format not being
         // present in the core profile
@@ -1297,7 +1297,7 @@ void GenerateCaps(const FunctionsGL *functions,
         !functions->hasGLExtension("GL_ARB_shading_language_packing") &&
         !functions->isAtLeastGLES(gl::Version(3, 0)))
     {
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     // ES3 needs to support explicit layout location qualifiers, while it might be possible to
@@ -1306,7 +1306,7 @@ void GenerateCaps(const FunctionsGL *functions,
         !functions->hasGLExtension("GL_ARB_explicit_attrib_location") &&
         !functions->isAtLeastGLES(gl::Version(3, 0)))
     {
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     if (!functions->isAtLeastGL(gl::Version(4, 3)) &&
@@ -1507,7 +1507,7 @@ void GenerateCaps(const FunctionsGL *functions,
     // disallowing ES3.
     if (!CanMapBufferForRead(functions))
     {
-        LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+        //LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
     }
 
     // GL_OES_texture_cube_map_array
@@ -2221,13 +2221,6 @@ void GenerateCaps(const FunctionsGL *functions,
     {
         caps->maxVaryingVectors    = std::min(caps->maxVaryingVectors, 15);
         caps->maxVaryingComponents = std::min(caps->maxVaryingComponents, 60);
-    }
-
-    // GLES 2.0 is not supported. Any capability check above that concluded ES 3.0 cannot be
-    // provided must fail device creation instead of falling back to ES 2.0.
-    if (*maxSupportedESVersion < gl::Version(3, 0))
-    {
-        LimitVersion(maxSupportedESVersion, gl::Version(0, 0));
     }
 }
 
