@@ -283,11 +283,15 @@ void UnlockVulkanQueueANGLE(Thread *thread, egl::Display *dpyPacked);
 EGLBoolean PrepareSwapBuffersANGLE(Thread *thread,
                                    egl::ThreadSafeDisplay *dpyPacked,
                                    egl::Surface *surfacePacked);
-void ReleaseHighPowerGPUANGLE(Thread *thread, egl::Display *dpyPacked, gl::Context *ctxPacked);
-void ReacquireHighPowerGPUANGLE(Thread *thread, egl::Display *dpyPacked, gl::Context *ctxPacked);
-void HandleGPUSwitchANGLE(Thread *thread, egl::Display *dpyPacked);
+void ReleaseHighPowerGPUANGLE(Thread *thread,
+                              egl::ThreadSafeDisplay *dpyPacked,
+                              gl::Context *ctxPacked);
+void ReacquireHighPowerGPUANGLE(Thread *thread,
+                                egl::ThreadSafeDisplay *dpyPacked,
+                                gl::Context *ctxPacked);
+void HandleGPUSwitchANGLE(Thread *thread, egl::ThreadSafeDisplay *dpyPacked);
 void ForceGPUSwitchANGLE(Thread *thread,
-                         egl::Display *dpyPacked,
+                         egl::ThreadSafeDisplay *dpyPacked,
                          EGLint gpuIDHigh,
                          EGLint gpuIDLow);
 EGLBoolean QueryDisplayAttribANGLE(Thread *thread,
@@ -295,14 +299,14 @@ EGLBoolean QueryDisplayAttribANGLE(Thread *thread,
                                    EGLint attribute,
                                    EGLAttrib *value);
 EGLBoolean ExportVkImageANGLE(Thread *thread,
-                              egl::Display *dpyPacked,
+                              egl::ThreadSafeDisplay *dpyPacked,
                               egl::Image *imagePacked,
                               void *vk_image,
                               void *vk_image_create_info);
 void *CopyMetalSharedEventANGLE(Thread *thread,
                                 egl::ThreadSafeDisplay *dpyPacked,
                                 egl::Sync *syncPacked);
-void WaitUntilWorkScheduledANGLE(Thread *thread, egl::Display *dpyPacked);
+void WaitUntilWorkScheduledANGLE(Thread *thread, egl::ThreadSafeDisplay *dpyPacked);
 void SetValidationEnabledANGLE(Thread *thread, EGLBoolean validationState);
 }  // namespace egl
 #endif  // LIBGLESV2_EGL_EXT_STUBS_AUTOGEN_H_

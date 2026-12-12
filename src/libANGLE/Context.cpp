@@ -485,6 +485,7 @@ void GetPerfMonitorString(const std::string &name,
                           GLsizei *length,
                           GLchar *stringOut)
 {
+    ASSERT(bufSize >= 0);
     GLsizei numCharsWritten = std::min(bufSize, static_cast<GLsizei>(name.size()));
 
     if (length)
@@ -1086,7 +1087,7 @@ egl::Error Context::makeCurrent(egl::ThreadSafeDisplay *display,
                                 egl::Surface *drawSurface,
                                 egl::Surface *readSurface)
 {
-    mDisplay = static_cast<egl::Display *>(display);
+    ASSERT(mDisplay == static_cast<egl::Display *>(display));
 
     EGLint width  = 0;
     EGLint height = 0;
@@ -3240,7 +3241,17 @@ void Context::flush()
 
 void Context::finish()
 {
-    ANGLE_CONTEXT_TRY(mImplementation->finish(this));
+    // When frame capture is enabled, ANGLE_CAPTURE_GL(Finish, ...) runs before the unlocked tail
+    // call and may synchronize coherent buffer shadow memory, so GPU completion must happen before
+    // finish() returns.
+    if (getShareGroup()->getFrameCaptureShared()->enabled())
+    {
+        ANGLE_CONTEXT_TRY(mImplementation->finishImmutable(this));
+    }
+    else
+    {
+        ANGLE_CONTEXT_TRY(mImplementation->finish(this));
+    }
 }
 
 void Context::insertEventMarker(GLsizei length, const char *marker)
@@ -6284,6 +6295,11 @@ angle::Result Context::syncStateForBlit(GLbitfield mask)
 angle::Result Context::syncStateForClear()
 {
     return syncState(kClearDirtyBits, kClearExtendedDirtyBits, mClearDirtyObjects, Command::Clear);
+}
+
+state::DirtyBits Context::getClearDirtyBits() const
+{
+    return kClearDirtyBits;
 }
 
 angle::Result Context::syncTextureForCopy(Texture *texture)
@@ -9902,7 +9918,7 @@ void Context::dirtyAllState()
 
 void Context::finishImmutable() const
 {
-    ANGLE_CONTEXT_TRY(mImplementation->finish(this));
+    ANGLE_CONTEXT_TRY(mImplementation->finishImmutable(this));
 }
 
 void Context::beginPerfMonitor(GLuint monitor)
@@ -11129,4 +11145,5 @@ void PrivateStateCache::updateVertexAttribTypesValidation(const Context *context
         }};
     }
 }
+
 }  // namespace gl

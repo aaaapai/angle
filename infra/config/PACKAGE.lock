@@ -1,5 +1,5 @@
 {
-	"lucicfg": "1.46.9",
+	"lucicfg": "1.47.0",
 	"packages": [
 		{
 			"name": "@angle-project",
@@ -16,7 +16,7 @@
 			"name": "@chromium-luci",
 			"source": {
 				"repo": "https://chromium.googlesource.com/infra/chromium/+/refs/heads/main",
-				"revision": "0c94eca41017b13a587598dcf9db7d378477304d",
+				"revision": "7b4a1e8816d39dbca760bb0a5abafd82575a2945",
 				"path": "starlark-libs/chromium-luci"
 			},
 			"lucicfg": "1.46.1"
@@ -25,7 +25,7 @@
 			"name": "@chromium-targets",
 			"source": {
 				"repo": "https://chromium.googlesource.com/chromium/src/+/refs/heads/main",
-				"revision": "275faa581d2362e62a4750d2bf8c36a3678de903",
+				"revision": "a49278b3111fe6fcbdfe98551a39f71af6a31a91",
 				"path": "infra/config/targets"
 			},
 			"deps": [

@@ -1984,7 +1984,7 @@ void DumpPipelineCacheGraph(Renderer *renderer, const std::ostringstream &graph)
     filename += std::to_string(sContextIndex.fetch_add(1));
     filename += ".dump";
 
-    INFO() << "Dumping pipeline cache transition graph to: \"" << filename << "\"";
+    INFO() << "Dumping pipeline cache graph to: \"" << filename << "\"";
 
     std::ofstream out = std::ofstream(filename, std::ofstream::binary);
     if (!out.is_open())
@@ -6543,10 +6543,13 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
         &mFeatures, preferDrawClearOverVkCmdClearAttachments,
         isQualcommProprietary && driverVersion < angle::VersionTriple(512, 762, 12));
 
-    // R32F imageAtomicExchange emulation is done if shaderImageFloat32Atomics feature is not
-    // supported.
-    ANGLE_FEATURE_CONDITION(&mFeatures, emulateR32fImageAtomicExchange,
-                            mShaderAtomicFloatFeatures.shaderImageFloat32Atomics != VK_TRUE);
+    // R32F imageAtomicExchange needs support for both images and texel buffers.  The
+    // shaderImageFloat32Atomics feature does not guarantee atomic support for R32F buffer views.
+    ANGLE_FEATURE_CONDITION(
+        &mFeatures, emulateR32fImageAtomicExchange,
+        mShaderAtomicFloatFeatures.shaderImageFloat32Atomics != VK_TRUE ||
+            !hasBufferFormatFeatureBits(angle::FormatID::R32_FLOAT,
+                                        VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_ATOMIC_BIT));
 
     // Whether non-conformant configurations and extensions should be exposed.
     ANGLE_FEATURE_CONDITION(&mFeatures, exposeNonConformantExtensionsAndVersions,
@@ -6622,14 +6625,16 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
                             mSwapchainMaintenance1Features.swapchainMaintenance1 == VK_TRUE &&
                                 useVulkanSwapchain == UseVulkanSwapchain::Yes);
 
-    // ANI crashes on NVIDIA/Wayland on a swapchain with deferred memory allocation.
-    // http://anglebug.com/499347835
-    // Keyed on the window system this display resolved to, so it covers the
-    // Wayland WSI exactly and leaves XWayland's xcb swapchains alone.
+    // Disable deferred swapchain memory allocation on Linux NVIDIA due to driver bugs on both WSI
+    // backends:
+    // - Wayland: vkAcquireNextImageKHR crashes on swapchains created with deferred memory
+    //   allocation (http://anglebug.com/499347835).
+    // - X11: vkCreateSwapchainKHR succeeds, but vkGetSwapchainImagesKHR intermittently fails with
+    //   "Failed to map swapchain image (249561094)" (observed on driver 595.104.02, causing
+    //   eglCreateWindowSurface to fail with EGL_BAD_SURFACE; http://anglebug.com/594493198).
     ANGLE_FEATURE_CONDITION(
         &mFeatures, swapchainDeferredMemoryAllocation,
-        mFeatures.supportsSwapchainMaintenance1.enabled &&
-            !(nativeWindowSystem == angle::NativeWindowSystem::Wayland && isNvidia));
+        mFeatures.supportsSwapchainMaintenance1.enabled && !(IsLinux() && isNvidia));
 
     // The VK_EXT_legacy_dithering extension enables dithering support without emulation
     // Disable the usage of VK_EXT_legacy_dithering on ARM until the driver bug
@@ -7240,7 +7245,6 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
 
     // Off by default while pipeline binaries are tested.  Tests turn them on with
     // allowPipelineBinariesForTesting, which only takes effect where the extension is supported.
-    ANGLE_FEATURE_CONDITION(&mFeatures, allowPipelineBinariesForTesting, false);
     ANGLE_FEATURE_CONDITION(&mFeatures, preferPipelineBinaries,
                             mFeatures.supportsPipelineBinary.enabled &&
                                 mFeatures.allowPipelineBinariesForTesting.enabled);
@@ -7260,6 +7264,14 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     // from the libraries directly.
     ANGLE_FEATURE_CONDITION(&mFeatures, cachePipelineBinariesForLinkedPipelines,
                             isQualcommProprietary);
+
+    // On NVIDIA drivers (observed on Linux 595.104.02 through 620.70.06, and Windows 610.47
+    // through 621.47), vkGetPipelineKeyKHR with pPipelineCreateInfo == nullptr has an off-by-one
+    // stack write that corrupts a callee-saved register (%rbx on Linux, %rdi on Windows).  Per-
+    // pipeline vkGetPipelineKeyKHR and all other pipeline binary entry points are unaffected.
+    // Avoid calling the global key query and synthesize the key from VkPhysicalDeviceProperties
+    // instead.  http://anglebug.com/594728341  https://forums.developer.nvidia.com/t/373306
+    ANGLE_FEATURE_CONDITION(&mFeatures, avoidGlobalPipelineBinaryKeyQuery, isNvidia);
 
     // To avoid memory bloating due to using pipeline caches per program, the pipeline cache in the
     // renderer can be used.

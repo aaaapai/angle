@@ -134,14 +134,17 @@ std::shared_ptr<ShaderTranslateTask> ShaderGL::compile(const gl::Context *contex
                        mState.getShaderType() == gl::ShaderType::Fragment))
     {
         options->initOutputVariables = true;
+    }
+
+    if (isHardened)
+    {
         // Some GL vendors crash during compilation before link rejects the shader for having too
         // many samplers.  Do extra validation in shader, enabled for all vendors for consistency.
         options->validateResourceUseCount = true;
-    }
-
-    if (isHardened && !context->getState().getEnableFeature(GL_TEXTURE_RECTANGLE_ANGLE))
-    {
-        options->disableARBTextureRectangle = true;
+        if (!context->getState().getEnableFeature(GL_TEXTURE_RECTANGLE_ANGLE))
+        {
+            options->disableARBTextureRectangle = true;
+        }
     }
 
     if (features.emulateAbsIntFunction.enabled)
@@ -283,6 +286,11 @@ std::shared_ptr<ShaderTranslateTask> ShaderGL::compile(const gl::Context *contex
     if (features.limitShaderVariableFieldsAtCompileTime.enabled)
     {
         options->limitShaderVariableFieldsAtCompileTime = true;
+    }
+
+    if (features.limitVertexAttributesAtCompileTime.enabled)
+    {
+        options->limitVertexAttributesAtCompileTime = true;
     }
 
     if (features.forceHighpPrecision.enabled)

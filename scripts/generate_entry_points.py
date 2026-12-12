@@ -1876,6 +1876,7 @@ def is_egl_threadsafe_display_entry_point(cmd_name):
             "eglDestroyImage",
             "eglCreateImageKHR",
             "eglDestroyImageKHR",
+            "eglExportVkImageANGLE",
             # EGLStream entry points
             "eglCreateStreamKHR",
             "eglCreateStreamProducerD3DTextureANGLE",
@@ -1905,6 +1906,13 @@ def is_egl_threadsafe_display_entry_point(cmd_name):
             # EGL_EXT_image_dma_buf_import_modifiers entry points
             "eglQueryDmaBufFormatsEXT",
             "eglQueryDmaBufModifiersEXT",
+            # EGL_ANGLE_wait_until_work_scheduled entry points
+            "eglWaitUntilWorkScheduledANGLE",
+            # EGL_ANGLE_power_preference entry points
+            "eglReleaseHighPowerGPUANGLE",
+            "eglReacquireHighPowerGPUANGLE",
+            "eglHandleGPUSwitchANGLE",
+            "eglForceGPUSwitchANGLE",
     ]:
         return True
     return False
