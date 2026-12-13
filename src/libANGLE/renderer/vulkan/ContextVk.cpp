@@ -136,88 +136,33 @@ constexpr VkBufferUsageFlags kVertexBufferUsage = VK_BUFFER_USAGE_VERTEX_BUFFER_
 constexpr size_t kDynamicVertexDataSizeLarge    = 128 * 1024;
 constexpr size_t kDynamicVertexDataSizeSmall    = 16 * 1024;
 
-// Whether every draw of a multi-draw indirect call must be issued separately because it changes
-// state that cannot be shared: line loop rewrites the index buffer and streaming attributes are
-// updated by the CPU.
-bool RequiresPerDrawIndirectEmulation(const VertexArrayVk *vertexArray, gl::PrimitiveMode mode)
+bool CanMultiDrawIndirectUseCmd(ContextVk *contextVk,
+                                VertexArrayVk *vertexArray,
+                                gl::PrimitiveMode mode,
+                                GLsizei drawcount,
+                                GLsizei stride,
+                                size_t commandSize)
 {
-    return mode == gl::PrimitiveMode::LineLoop ||
-           vertexArray->getStreamingVertexAttribsMask().any();
-}
+    // Use the generic implementation if multiDrawIndirect is disabled, if line loop is being used
+    // for multiDraw, if drawcount is greater than maxDrawIndirectCount, if there are streaming
+    // vertex attributes, or if the stride is too small for Vulkan's indirect draw requirements.
+    ASSERT(drawcount > 1);
+    const bool supportsMultiDrawIndirect =
+        contextVk->getFeatures().supportsMultiDrawIndirect.enabled;
+    const bool isMultiDrawLineLoop = (mode == gl::PrimitiveMode::LineLoop);
+    const bool isDrawCountBeyondLimit =
+        (static_cast<uint32_t>(drawcount) >
+         contextVk->getRenderer()->getPhysicalDeviceProperties().limits.maxDrawIndirectCount);
+    const bool isMultiDrawWithStreamingAttribs = vertexArray->getStreamingVertexAttribsMask().any();
+    // Vulkan requires stride to be at least the size of the command when drawCount is greater
+    // than one.  GL only requires stride to be zero or a multiple of four, so an application can
+    // request a smaller stride that is only valid for the generic emulation path.
+    const bool isStrideTooSmall = stride > 0 && static_cast<size_t>(stride) < commandSize;
 
-// Returns the maximum number of draws that can be issued in a single vkCmdDraw*Indirect command.
-// The result is always at least one.
-uint32_t GetIndirectDrawChunkSize(ContextVk *contextVk, GLsizei stride, size_t commandSize)
-{
-    // vkCmdDraw*Indirect with drawCount == 1 is core Vulkan.  The multiDrawIndirect feature is
-    // only needed to put more than one draw in a single command.
-    if (!contextVk->getFeatures().supportsMultiDrawIndirect.enabled)
-    {
-        return 1;
-    }
-
-    // A driver is allowed to report a limit of one (or, defensively, zero).  Treat zero as one
-    // draw per command so that the chunk loop always makes progress.
-    uint32_t maxDrawCount =
-        contextVk->getRenderer()->getPhysicalDeviceProperties().limits.maxDrawIndirectCount;
-    maxDrawCount = std::max(maxDrawCount, 1u);
-
-    // Vulkan requires stride to be a multiple of four and at least the size of the command when
-    // drawCount is greater than one.  GL allows a smaller stride, and KHR_no_error contexts can
-    // skip the multiple-of-four check.  Issue one draw per command in those cases; the stride is
-    // ignored for drawCount == 1.
-    if (stride > 0 && ((stride & 3) != 0 || static_cast<size_t>(stride) < commandSize))
-    {
-        maxDrawCount = 1;
-    }
-
-    return maxDrawCount;
-}
-
-// Lower bound on the count at which a draw can produce a primitive.  At least one vertex or index
-// is always required; the table has no entry for modes such as Patches.
-GLsizei GetMinimumMultiDrawCount(gl::PrimitiveMode mode)
-{
-    return std::max<GLsizei>(gl::kMinimumPrimitiveCounts[mode], 1);
-}
-
-// Returns true if every multi-draw entry with a drawable count uses the same instance count.
-// Entries with a count below |minimumCount| are no-ops and their instance count is irrelevant.  If
-// every entry is a no-op, |instanceCountOut| is set to one.
-bool GetCommonMultiDrawInstanceCount(GLsizei minimumCount,
-                                     const GLsizei *counts,
-                                     const GLsizei *instanceCounts,
-                                     GLsizei drawcount,
-                                     GLsizei *instanceCountOut)
-{
-    GLsizei instanceCount = 1;
-    bool foundDraw        = false;
-
-    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
-    {
-        if (counts[drawID] < minimumCount)
-        {
-            continue;
-        }
-
-        if (instanceCounts[drawID] < 0)
-        {
-            return false;
-        }
-
-        if (!foundDraw)
-        {
-            instanceCount = instanceCounts[drawID];
-            foundDraw     = true;
-        }
-        else if (instanceCounts[drawID] != instanceCount)
-        {
-            return false;
-        }
-    }
-
-    *instanceCountOut = instanceCount;
-    return true;
+    const bool canMultiDrawIndirectUseCmd = supportsMultiDrawIndirect && !isMultiDrawLineLoop &&
+                                            !isDrawCountBeyondLimit &&
+                                            !isMultiDrawWithStreamingAttribs && !isStrideTooSmall;
+    return canMultiDrawIndirectUseCmd;
 }
 
 uint32_t GetCoverageSampleCount(const gl::State &glState, GLint samples)
@@ -1946,13 +1891,6 @@ angle::Result ContextVk::onFrameBoundary(const gl::Context *contextGL)
     return mRenderer->onFrameBoundary(contextGL);
 }
 
-bool ContextVk::shouldSubmitRenderPassForCommandLimit() const
-{
-    return (mRenderPassCommands->getCommandBuffer().getRenderPassWriteCommandCount() >
-            mRenderer->getMinRenderPassWriteCommandCountToEarlySubmit()) &&
-           mCommandsPendingSubmissionCount > 0 && mImageWithTileMemory == nullptr;
-}
-
 inline angle::Result ContextVk::setupDraw(const gl::Context *context,
                                    gl::PrimitiveMode mode,
                                    GLint firstVertexOrInvalid,
@@ -1973,7 +1911,9 @@ inline angle::Result ContextVk::setupDraw(const gl::Context *context,
         mGraphicsDirtyBits.set(DIRTY_BIT_DRIVER_UNIFORMS);
     }
 
-    if (shouldSubmitRenderPassForCommandLimit())
+    if ((mRenderPassCommands->getCommandBuffer().getRenderPassWriteCommandCount() >
+                       mRenderer->getMinRenderPassWriteCommandCountToEarlySubmit()) &&
+        mCommandsPendingSubmissionCount > 0 && mImageWithTileMemory == nullptr)
     {
         ANGLE_TRY(
             submitCommands(nullptr, nullptr, QueueSubmitReason::RenderPassCommandLimitReached));
@@ -4609,7 +4549,7 @@ angle::Result ContextVk::multiDrawArrays(const gl::Context *context,
 {
     if (canUseMultiDrawArraysExt(context, mode, drawcount)) [[likely]]
     {
-        return multiDrawArraysExt(context, mode, firsts, counts, drawcount, 1);
+        return multiDrawArraysExt(context, mode, firsts, counts, drawcount);
     }
 
     return rx::MultiDrawArraysGeneral(this, context, mode, firsts, counts, drawcount);
@@ -4651,14 +4591,12 @@ angle::Result ContextVk::multiDrawArraysExt(const gl::Context *context,
                                             gl::PrimitiveMode mode,
                                             const GLint *firsts,
                                             const GLsizei *counts,
-                                            GLsizei drawcount,
-                                            GLsizei instanceCount)
+                                            GLsizei drawcount)
 {
-    ANGLE_TRY(setupDraw(context, mode, 0, 0, 0, instanceCount,
-                        gl::DrawElementsType::InvalidEnum, nullptr, mNonIndexedDirtyBitsMask));
+    ANGLE_TRY(setupDraw(context, mode, 0, 0, 0, 1, gl::DrawElementsType::InvalidEnum, nullptr,
+                        mNonIndexedDirtyBitsMask));
 
-    const uint32_t drawCount       = static_cast<uint32_t>(drawcount);
-    const GLsizei minimumDrawCount = GetMinimumMultiDrawCount(mode);
+    const uint32_t drawCount = static_cast<uint32_t>(drawcount);
 
     // A single vkCmdDrawMultiEXT can only carry |maxMultiDrawCount| draws.
     uint32_t batchSize = mRenderer->getMaxMultiDrawCount();
@@ -4672,7 +4610,6 @@ angle::Result ContextVk::multiDrawArraysExt(const gl::Context *context,
         mMultiDrawInfo.resize(batchSize);
     }
     VkMultiDrawInfoEXT *vertexInfo = mMultiDrawInfo.data();
-    bool anyDraw                   = false;
 
     for (uint32_t batchStart = 0; batchStart < drawCount; batchStart += batchSize)
     {
@@ -4681,25 +4618,18 @@ angle::Result ContextVk::multiDrawArraysExt(const gl::Context *context,
         for (uint32_t i = 0; i < batchCount; ++i)
         {
             const GLsizei drawID = static_cast<GLsizei>(batchStart + i);
-            // Match the generic path: a draw below the minimum primitive count is a no-op, so its
-            // parameters are not consumed.
-            const bool isNoop = counts[drawID] < minimumDrawCount;
+            // Match the generic path: a draw below the minimum primitive count is a no-op.  The
+            // parameters of such an entry are not validated, so <first> is only converted for
+            // draws that are actually issued.
+            const bool isNoop = counts[drawID] < gl::kMinimumPrimitiveCounts[mode];
             ASSERT(isNoop || firsts[drawID] >= 0);
             vertexInfo[i].firstVertex = isNoop ? 0u : static_cast<uint32_t>(firsts[drawID]);
             vertexInfo[i].vertexCount =
                 isNoop ? 0u : gl::GetClampedVertexCount<uint32_t>(counts[drawID]);
-            anyDraw = anyDraw || !isNoop;
         }
 
-        mRenderPassCommandBuffer->drawMulti(vertexInfo, batchCount,
-                                            static_cast<uint32_t>(instanceCount), 0,
+        mRenderPassCommandBuffer->drawMulti(vertexInfo, batchCount, 1, 0,
                                             sizeof(VkMultiDrawInfoEXT));
-    }
-
-    if (anyDraw && instanceCount > 0)
-    {
-        // Match the generic path: an issued draw may have written shader storage.
-        gl::MarkShaderStorageUsage(context);
     }
 
     return angle::Result::Continue;
@@ -4712,17 +4642,6 @@ angle::Result ContextVk::multiDrawArraysInstanced(const gl::Context *context,
                                                   const GLsizei *instanceCounts,
                                                   GLsizei drawcount)
 {
-    // vkCmdDrawMultiEXT takes one instance count for the whole command, so share the fast path only
-    // when every drawing entry agrees on it.
-    const GLsizei minimumCount = GetMinimumMultiDrawCount(mode);
-    GLsizei instanceCount      = 1;
-    if (canUseMultiDrawArraysExt(context, mode, drawcount) &&
-        GetCommonMultiDrawInstanceCount(minimumCount, counts, instanceCounts, drawcount,
-                                        &instanceCount))
-    {
-        return multiDrawArraysExt(context, mode, firsts, counts, drawcount, instanceCount);
-    }
-
     return rx::MultiDrawArraysInstancedGeneral(this, context, mode, firsts, counts, instanceCounts,
                                                drawcount);
 }
@@ -4752,65 +4671,6 @@ void ContextVk::resetIndexBufferStateForIndirectDraw()
     mLastIndexBufferOffset    = reinterpret_cast<const void *>(angle::DirtyPointer);
 }
 
-angle::Result ContextVk::recordIndirectDrawChunks(const gl::Context *context,
-                                                  gl::PrimitiveMode mode,
-                                                  IndirectDrawType drawType,
-                                                  gl::DrawElementsType type,
-                                                  vk::BufferHelper *indirectBuffer,
-                                                  VkDeviceSize offset,
-                                                  uint32_t drawCount,
-                                                  uint32_t chunkSize,
-                                                  uint32_t stride)
-{
-    ASSERT(drawCount > 0);
-    ASSERT(chunkSize > 0);
-    ASSERT(hasActiveRenderPass());
-
-    const bool indexed              = drawType == IndirectDrawType::Indexed;
-    const vk::Buffer &buffer        = indirectBuffer->getBuffer();
-    const VkDeviceSize bufferOffset = indirectBuffer->getOffset();
-
-    uint32_t remaining = drawCount;
-    while (remaining > 0)
-    {
-        const uint32_t chunk = std::min(remaining, chunkSize);
-        if (indexed)
-        {
-            mRenderPassCommandBuffer->drawIndexedIndirect(buffer, bufferOffset + offset, chunk,
-                                                          stride);
-        }
-        else
-        {
-            mRenderPassCommandBuffer->drawIndirect(buffer, bufferOffset + offset, chunk, stride);
-        }
-
-        remaining -= chunk;
-        if (remaining == 0)
-        {
-            break;
-        }
-
-        offset += static_cast<VkDeviceSize>(chunk) * stride;
-
-        // If an early submission is due, the render pass will be closed; re-emit the state for the
-        // next chunk.
-        if (shouldSubmitRenderPassForCommandLimit())
-        {
-            if (indexed)
-            {
-                ANGLE_TRY(setupIndexedIndirectDraw(context, mode, type, indirectBuffer));
-            }
-            else
-            {
-                ANGLE_TRY(setupIndirectDraw(context, mode, mNonIndexedDirtyBitsMask,
-                                            indirectBuffer));
-            }
-        }
-    }
-
-    return angle::Result::Continue;
-}
-
 angle::Result ContextVk::multiDrawArraysIndirectHelper(const gl::Context *context,
                                                        gl::PrimitiveMode mode,
                                                        const void *indirect,
@@ -4819,24 +4679,11 @@ angle::Result ContextVk::multiDrawArraysIndirectHelper(const gl::Context *contex
 {
     VertexArrayVk *vertexArrayVk = getVertexArray();
 
-    // Non-positive counts are invalid; KHR_no_error contexts can still reach this path.
-    if (drawcount <= 0)
+    if (drawcount > 1 &&
+        !CanMultiDrawIndirectUseCmd(this, vertexArrayVk, mode, drawcount, stride,
+                                    sizeof(VkDrawIndirectCommand)))
     {
-        return angle::Result::Continue;
-    }
-
-    // All chunks share one draw state setup, so it is emitted once per call instead of once per
-    // sub-draw as MultiDrawArraysIndirectGeneral() does.
-    uint32_t chunkSize = static_cast<uint32_t>(drawcount);
-    if (drawcount > 1)
-    {
-        if (RequiresPerDrawIndirectEmulation(vertexArrayVk, mode))
-        {
-            return rx::MultiDrawArraysIndirectGeneral(this, context, mode, indirect, drawcount,
-                                                      stride);
-        }
-        chunkSize = std::min(
-            chunkSize, GetIndirectDrawChunkSize(this, stride, sizeof(VkDrawIndirectCommand)));
+        return rx::MultiDrawArraysIndirectGeneral(this, context, mode, indirect, drawcount, stride);
     }
 
     constexpr uint32_t kDefaultStride = sizeof(VkDrawIndirectCommand);
@@ -4878,10 +4725,12 @@ angle::Result ContextVk::multiDrawArraysIndirectHelper(const gl::Context *contex
 
     ANGLE_TRY(setupIndirectDraw(context, mode, mNonIndexedDirtyBitsMask, currentIndirectBuf));
 
-    return recordIndirectDrawChunks(context, mode, IndirectDrawType::Arrays,
-                                    gl::DrawElementsType::InvalidEnum, currentIndirectBuf,
-                                    currentIndirectBufOffset, static_cast<uint32_t>(drawcount),
-                                    chunkSize, vkStride);
+    mRenderPassCommandBuffer->drawIndirect(
+        currentIndirectBuf->getBuffer(),
+        currentIndirectBuf->getOffset() + currentIndirectBufOffset,
+        drawcount, vkStride);
+
+    return angle::Result::Continue;
 }
 
 angle::Result ContextVk::multiDrawElements(const gl::Context *context,
@@ -4893,7 +4742,7 @@ angle::Result ContextVk::multiDrawElements(const gl::Context *context,
 {
     if (canUseMultiDrawExt(context, mode, type, counts, indices, drawcount, false)) [[likely]]
     {
-        return multiDrawElementsExt(context, mode, counts, type, indices, drawcount, nullptr, 1);
+        return multiDrawElementsExt(context, mode, counts, type, indices, drawcount, nullptr);
     }
 
     return rx::MultiDrawElementsGeneral(this, context, mode, counts, type, indices, drawcount);
@@ -4907,16 +4756,6 @@ angle::Result ContextVk::multiDrawElementsInstanced(const gl::Context *context,
                                                     const GLsizei *instanceCounts,
                                                     GLsizei drawcount)
 {
-    // vkCmdDrawMultiIndexedEXT takes one instance count for the whole command, so share the fast
-    // path only when every drawing entry agrees on it.
-    GLsizei instanceCount = 1;
-    if (canUseMultiDrawExt(context, mode, type, counts, indices, drawcount, false) &&
-        GetCommonMultiDrawInstanceCount(1, counts, instanceCounts, drawcount, &instanceCount))
-    {
-        return multiDrawElementsExt(context, mode, counts, type, indices, drawcount, nullptr,
-                                    instanceCount);
-    }
-
     return rx::MultiDrawElementsInstancedGeneral(this, context, mode, counts, type, indices,
                                                  instanceCounts, drawcount);
 }
@@ -4981,7 +4820,7 @@ bool ContextVk::canUseMultiDrawExt(const gl::Context *context,
     const uintptr_t indexMask = indexSize - 1;
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
-        // Entries with a non-positive count are emitted as empty draws whose index offset is never
+        // Entries with a non-positive count are emitted as no-op draws whose index offset is never
         // read, so their parameters do not constrain the batch.
         if (counts[drawID] <= 0)
         {
@@ -5010,8 +4849,7 @@ angle::Result ContextVk::multiDrawElementsBaseVertex(const gl::Context *context,
 {
     if (canUseMultiDrawExt(context, mode, type, counts, indices, drawcount, true)) [[likely]]
     {
-        return multiDrawElementsExt(context, mode, counts, type, indices, drawcount, baseVertices,
-                                    1);
+        return multiDrawElementsExt(context, mode, counts, type, indices, drawcount, baseVertices);
     }
 
     return rx::MultiDrawElementsBaseVertexGeneral(this, context, mode, counts, type, indices,
@@ -5024,8 +4862,7 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
                                               gl::DrawElementsType type,
                                               const GLvoid *const *indices,
                                               GLsizei drawcount,
-                                              const GLint *baseVertices,
-                                              GLsizei instanceCount)
+                                              const GLint *baseVertices)
 {
     VertexArrayVk *vertexArrayVk = getVertexArray();
 
@@ -5044,12 +4881,10 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
     mCurrentIndexBuffer = vertexArrayVk->getCurrentElementArrayBuffer();
     ASSERT(mCurrentIndexBuffer != nullptr);
 
-    ANGLE_TRY(setupDraw(context, mode, 0, 0, 0, instanceCount, type, nullptr,
-                        mIndexedDirtyBitsMask));
+    ANGLE_TRY(setupDraw(context, mode, 0, 0, 0, 1, type, nullptr, mIndexedDirtyBitsMask));
 
-    const uint32_t indexShift =
-        static_cast<uint32_t>(gl::log2(gl::GetDrawElementsTypeSize(type)));
-    const uint32_t drawCount = static_cast<uint32_t>(drawcount);
+    const uint32_t indexShift = static_cast<uint32_t>(gl::log2(gl::GetDrawElementsTypeSize(type)));
+    const uint32_t drawCount  = static_cast<uint32_t>(drawcount);
 
     // A single vkCmdDrawMultiIndexedEXT can only carry |maxMultiDrawCount| draws.
     uint32_t batchSize = mRenderer->getMaxMultiDrawCount();
@@ -5063,7 +4898,6 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
         mMultiDrawIndexInfo.resize(batchSize);
     }
     VkMultiDrawIndexedInfoEXT *indexInfo = mMultiDrawIndexInfo.data();
-    bool anyDraw                        = false;
 
     for (uint32_t batchStart = 0; batchStart < drawCount; batchStart += batchSize)
     {
@@ -5073,8 +4907,8 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
         {
             const GLsizei drawID = static_cast<GLsizei>(batchStart + i);
 
-            // Entries with a non-positive count are no-ops, so they are emitted as empty draws
-            // without reading their index offset.
+            // Entries with a non-positive count are no-ops whose parameters are not validated, so
+            // they are emitted as empty draws instead of reading their index offset.
             const bool isNoop = counts[drawID] <= 0;
 
             VkMultiDrawIndexedInfoEXT &info = indexInfo[i];
@@ -5084,19 +4918,12 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
                              reinterpret_cast<uintptr_t>(indices[drawID]) >> indexShift);
             info.indexCount = isNoop ? 0u : static_cast<uint32_t>(counts[drawID]);
             // VkDrawIndexedIndirectCommand::vertexOffset has the same meaning as GL base vertex.
-            info.vertexOffset = (isNoop || baseVertices == nullptr) ? 0 : baseVertices[drawID];
-            anyDraw           = anyDraw || !isNoop;
+            info.vertexOffset =
+                (isNoop || baseVertices == nullptr) ? 0 : baseVertices[drawID];
         }
 
-        mRenderPassCommandBuffer->drawIndexedMulti(indexInfo, batchCount,
-                                                   static_cast<uint32_t>(instanceCount), 0,
+        mRenderPassCommandBuffer->drawIndexedMulti(indexInfo, batchCount, 1, 0,
                                                    sizeof(VkMultiDrawIndexedInfoEXT));
-    }
-
-    if (anyDraw && instanceCount > 0)
-    {
-        // Match the generic path: an issued draw may have written shader storage.
-        gl::MarkShaderStorageUsage(context);
     }
 
     return angle::Result::Continue;
@@ -5121,29 +4948,16 @@ angle::Result ContextVk::multiDrawElementsIndirectHelper(const gl::Context *cont
 {
     VertexArrayVk *vertexArrayVk = getVertexArray();
 
-    // Non-positive counts are invalid; KHR_no_error contexts can still reach this path.
-    if (drawcount <= 0)
-    {
-        return angle::Result::Continue;
-    }
-
     // Converting uint8 indices for an indirect draw only rewrites a single command.  For multi-draw,
     // let the generic path convert each draw separately.
     const bool requiresIndexConversion = shouldConvertUint8VkIndexType(type);
-
-    // All chunks share one draw state setup, so the index buffer binding and the rest of the state
-    // are emitted once per call instead of once per sub-draw.
-    uint32_t chunkSize = static_cast<uint32_t>(drawcount);
-    if (drawcount > 1)
+    if (drawcount > 1 &&
+        (requiresIndexConversion ||
+         !CanMultiDrawIndirectUseCmd(this, vertexArrayVk, mode, drawcount, stride,
+                                     sizeof(VkDrawIndexedIndirectCommand))))
     {
-        if (requiresIndexConversion || RequiresPerDrawIndirectEmulation(vertexArrayVk, mode))
-        {
-            return rx::MultiDrawElementsIndirectGeneral(this, context, mode, type, indirect,
-                                                        drawcount, stride);
-        }
-        chunkSize = std::min(
-            chunkSize,
-            GetIndirectDrawChunkSize(this, stride, sizeof(VkDrawIndexedIndirectCommand)));
+        return rx::MultiDrawElementsIndirectGeneral(this, context, mode, type, indirect, drawcount,
+                                                    stride);
     }
 
     constexpr uint32_t kDefaultStride = sizeof(VkDrawIndexedIndirectCommand);
@@ -5217,9 +5031,12 @@ angle::Result ContextVk::multiDrawElementsIndirectHelper(const gl::Context *cont
         ANGLE_TRY(setupIndexedIndirectDraw(context, mode, type, currentIndirectBuf));
     }
 
-    return recordIndirectDrawChunks(context, mode, IndirectDrawType::Indexed, type,
-                                    currentIndirectBuf, currentIndirectBufOffset,
-                                    static_cast<uint32_t>(drawcount), chunkSize, vkStride);
+    mRenderPassCommandBuffer->drawIndexedIndirect(
+        currentIndirectBuf->getBuffer(),
+        currentIndirectBuf->getOffset() + currentIndirectBufOffset,
+        drawcount, vkStride);
+
+    return angle::Result::Continue;
 }
 
 angle::Result ContextVk::multiDrawArraysInstancedBaseInstance(const gl::Context *context,
