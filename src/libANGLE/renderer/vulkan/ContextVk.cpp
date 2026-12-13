@@ -4909,11 +4909,9 @@ angle::Result ContextVk::multiDrawElementsInstanced(const gl::Context *context,
 {
     // vkCmdDrawMultiIndexedEXT takes one instance count for the whole command, so share the fast
     // path only when every drawing entry agrees on it.
-    const GLsizei minimumCount = GetMinimumMultiDrawCount(mode);
-    GLsizei instanceCount      = 1;
+    GLsizei instanceCount = 1;
     if (canUseMultiDrawExt(context, mode, type, counts, indices, drawcount, false) &&
-        GetCommonMultiDrawInstanceCount(minimumCount, counts, instanceCounts, drawcount,
-                                        &instanceCount))
+        GetCommonMultiDrawInstanceCount(1, counts, instanceCounts, drawcount, &instanceCount))
     {
         return multiDrawElementsExt(context, mode, counts, type, indices, drawcount, nullptr,
                                     instanceCount);
@@ -4980,13 +4978,12 @@ bool ContextVk::canUseMultiDrawExt(const gl::Context *context,
     const uint32_t indexShift = static_cast<uint32_t>(gl::log2(indexSize));
     ASSERT(indexSize > 0 && (indexSize & (indexSize - 1)) == 0);
 
-    const uintptr_t indexMask      = indexSize - 1;
-    const GLsizei minimumDrawCount = GetMinimumMultiDrawCount(mode);
+    const uintptr_t indexMask = indexSize - 1;
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
-        // Entries below the minimum primitive count are emitted as empty draws whose index offset
-        // is never read, so their parameters do not constrain the batch.
-        if (counts[drawID] < minimumDrawCount)
+        // Entries with a non-positive count are emitted as empty draws whose index offset is never
+        // read, so their parameters do not constrain the batch.
+        if (counts[drawID] <= 0)
         {
             continue;
         }
@@ -5052,8 +5049,7 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
 
     const uint32_t indexShift =
         static_cast<uint32_t>(gl::log2(gl::GetDrawElementsTypeSize(type)));
-    const uint32_t drawCount       = static_cast<uint32_t>(drawcount);
-    const GLsizei minimumDrawCount = GetMinimumMultiDrawCount(mode);
+    const uint32_t drawCount = static_cast<uint32_t>(drawcount);
 
     // A single vkCmdDrawMultiIndexedEXT can only carry |maxMultiDrawCount| draws.
     uint32_t batchSize = mRenderer->getMaxMultiDrawCount();
@@ -5077,9 +5073,9 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
         {
             const GLsizei drawID = static_cast<GLsizei>(batchStart + i);
 
-            // Entries below the minimum primitive count are no-ops, so they are emitted as empty
-            // draws without reading their index offset.
-            const bool isNoop = counts[drawID] < minimumDrawCount;
+            // Entries with a non-positive count are no-ops, so they are emitted as empty draws
+            // without reading their index offset.
+            const bool isNoop = counts[drawID] <= 0;
 
             VkMultiDrawIndexedInfoEXT &info = indexInfo[i];
             info.firstIndex =
