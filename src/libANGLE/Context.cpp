@@ -7122,6 +7122,7 @@ void Context::drawArraysInstancedBaseInstance(PrimitiveMode mode,
     ANGLE_CONTEXT_TRY(mImplementation->drawArraysInstancedBaseInstance(
         this, mode, first, count, instanceCount, baseInstance));
     MarkTransformFeedbackBufferUsage(this, count, 1);
+    MarkShaderStorageUsage(this);
 }
 
 void Context::drawElementsInstancedBaseInstance(PrimitiveMode mode,
@@ -7169,6 +7170,7 @@ void Context::drawElementsInstancedBaseVertexBaseInstance(PrimitiveMode mode,
 
     ANGLE_CONTEXT_TRY(mImplementation->drawElementsInstancedBaseVertexBaseInstance(
         this, mode, count, type, indices, instanceCount, baseVertex, baseInstance));
+    MarkShaderStorageUsage(this);
 }
 
 void Context::multiDrawArraysInstancedBaseInstance(PrimitiveMode mode,
