@@ -4678,24 +4678,33 @@ angle::Result ContextVk::multiDrawArraysIndirectHelper(const gl::Context *contex
                                                        GLsizei drawcount,
                                                        GLsizei stride)
 {
-    // KHR_no_error contexts can pass a non-positive drawcount, which must not reach the unsigned
-    // conversions and draw commands below.
+    // KHR_no_error contexts skip the frontend validation, so a non-positive drawcount or a negative
+    // stride can reach this function.  Issue nothing for the former, and treat the latter as
+    // tightly packed instead of letting the unsigned conversions below produce huge values.
     if (drawcount <= 0)
     {
         return angle::Result::Continue;
     }
 
+    const GLsizei effectiveStride = std::max(stride, 0);
+
     VertexArrayVk *vertexArrayVk = getVertexArray();
 
     if (drawcount > 1 &&
-        !CanMultiDrawIndirectUseCmd(this, vertexArrayVk, mode, drawcount, stride,
+        !CanMultiDrawIndirectUseCmd(this, vertexArrayVk, mode, drawcount, effectiveStride,
                                     sizeof(VkDrawIndirectCommand)))
     {
-        return rx::MultiDrawArraysIndirectGeneral(this, context, mode, indirect, drawcount, stride);
+        return rx::MultiDrawArraysIndirectGeneral(this, context, mode, indirect, drawcount,
+                                                  effectiveStride);
     }
 
     constexpr uint32_t kDefaultStride = sizeof(VkDrawIndirectCommand);
-    uint32_t vkStride = (stride == 0 && drawcount > 1) ? kDefaultStride : static_cast<uint32_t>(stride);
+
+    // A GL stride of zero means tightly packed commands; Vulkan takes the command size in that case
+    // when more than one draw is issued.
+    const uint32_t vkStride = (effectiveStride == 0 && drawcount > 1)
+                                  ? kDefaultStride
+                                  : static_cast<uint32_t>(effectiveStride);
 
     gl::Buffer *indirectBuffer = mState.getTargetBuffer(gl::BufferBinding::DrawIndirect);
     vk::BufferHelper *currentIndirectBuf = &vk::GetImpl(indirectBuffer)->getBuffer();
@@ -4953,12 +4962,15 @@ angle::Result ContextVk::multiDrawElementsIndirectHelper(const gl::Context *cont
                                                          GLsizei drawcount,
                                                          GLsizei stride)
 {
-    // KHR_no_error contexts can pass a non-positive drawcount, which must not reach the unsigned
-    // conversions and draw commands below.
+    // KHR_no_error contexts skip the frontend validation, so a non-positive drawcount or a negative
+    // stride can reach this function.  Issue nothing for the former, and treat the latter as
+    // tightly packed instead of letting the unsigned conversions below produce huge values.
     if (drawcount <= 0)
     {
         return angle::Result::Continue;
     }
+
+    const GLsizei effectiveStride = std::max(stride, 0);
 
     VertexArrayVk *vertexArrayVk = getVertexArray();
 
@@ -4967,15 +4979,20 @@ angle::Result ContextVk::multiDrawElementsIndirectHelper(const gl::Context *cont
     const bool requiresIndexConversion = shouldConvertUint8VkIndexType(type);
     if (drawcount > 1 &&
         (requiresIndexConversion ||
-         !CanMultiDrawIndirectUseCmd(this, vertexArrayVk, mode, drawcount, stride,
+         !CanMultiDrawIndirectUseCmd(this, vertexArrayVk, mode, drawcount, effectiveStride,
                                      sizeof(VkDrawIndexedIndirectCommand))))
     {
         return rx::MultiDrawElementsIndirectGeneral(this, context, mode, type, indirect, drawcount,
-                                                    stride);
+                                                    effectiveStride);
     }
 
     constexpr uint32_t kDefaultStride = sizeof(VkDrawIndexedIndirectCommand);
-    uint32_t vkStride = (stride == 0 && drawcount > 1) ? kDefaultStride : static_cast<uint32_t>(stride);
+
+    // A GL stride of zero means tightly packed commands; Vulkan takes the command size in that case
+    // when more than one draw is issued.
+    const uint32_t vkStride = (effectiveStride == 0 && drawcount > 1)
+                                  ? kDefaultStride
+                                  : static_cast<uint32_t>(effectiveStride);
 
     gl::Buffer *indirectBuffer = mState.getTargetBuffer(gl::BufferBinding::DrawIndirect);
     ASSERT(indirectBuffer);
