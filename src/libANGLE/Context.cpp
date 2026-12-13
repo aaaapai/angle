@@ -7000,6 +7000,7 @@ void Context::multiDrawArrays(PrimitiveMode mode,
 
     ANGLE_CONTEXT_TRY(prepareForDraw(mode));
     ANGLE_CONTEXT_TRY(mImplementation->multiDrawArrays(this, mode, firsts, counts, drawcount));
+    MarkShaderStorageUsage(this);
 }
 
 void Context::multiDrawArraysInstanced(PrimitiveMode mode,
@@ -7017,6 +7018,7 @@ void Context::multiDrawArraysInstanced(PrimitiveMode mode,
     ANGLE_CONTEXT_TRY(prepareForDraw(mode));
     ANGLE_CONTEXT_TRY(mImplementation->multiDrawArraysInstanced(this, mode, firsts, counts,
                                                                 instanceCounts, drawcount));
+    MarkShaderStorageUsage(this);
 }
 
 void Context::multiDrawArraysIndirect(PrimitiveMode mode,
@@ -7051,6 +7053,7 @@ void Context::multiDrawElements(PrimitiveMode mode,
     ANGLE_CONTEXT_TRY(prepareForDraw(mode));
     ANGLE_CONTEXT_TRY(
         mImplementation->multiDrawElements(this, mode, counts, type, indices, drawcount));
+    MarkShaderStorageUsage(this);
 }
 
 void Context::multiDrawElementsInstanced(PrimitiveMode mode,
@@ -7069,6 +7072,7 @@ void Context::multiDrawElementsInstanced(PrimitiveMode mode,
     ANGLE_CONTEXT_TRY(prepareForDraw(mode));
     ANGLE_CONTEXT_TRY(mImplementation->multiDrawElementsInstanced(this, mode, counts, type, indices,
                                                                   instanceCounts, drawcount));
+    MarkShaderStorageUsage(this);
 }
 
 void Context::multiDrawElementsIndirect(PrimitiveMode mode,
@@ -7183,6 +7187,7 @@ void Context::multiDrawArraysInstancedBaseInstance(PrimitiveMode mode,
     ANGLE_CONTEXT_TRY(prepareForDraw(mode));
     ANGLE_CONTEXT_TRY(mImplementation->multiDrawArraysInstancedBaseInstance(
         this, mode, firsts, counts, instanceCounts, baseInstances, drawcount));
+    MarkShaderStorageUsage(this);
 }
 
 void Context::multiDrawElementsBaseVertex(PrimitiveMode mode,
@@ -7223,6 +7228,7 @@ void Context::multiDrawElementsInstancedBaseVertexBaseInstance(PrimitiveMode mod
     ANGLE_CONTEXT_TRY(prepareForDraw(mode));
     ANGLE_CONTEXT_TRY(mImplementation->multiDrawElementsInstancedBaseVertexBaseInstance(
         this, mode, counts, type, indices, instanceCounts, baseVertices, baseInstances, drawcount));
+    MarkShaderStorageUsage(this);
 }
 
 GLenum Context::checkFramebufferStatus(GLenum target)
