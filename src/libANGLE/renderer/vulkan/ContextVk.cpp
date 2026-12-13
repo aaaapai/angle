@@ -155,8 +155,8 @@ bool CanMultiDrawIndirectUseCmd(ContextVk *contextVk,
          contextVk->getRenderer()->getPhysicalDeviceProperties().limits.maxDrawIndirectCount);
     const bool isMultiDrawWithStreamingAttribs = vertexArray->getStreamingVertexAttribsMask().any();
     // Vulkan requires stride to be a multiple of four and at least the size of the command when
-    // drawCount is greater than one.  GL only validates the multiple-of-four rule, and KHR_no_error
-    // contexts skip validation entirely, so an unusable stride can reach this path.
+    // drawCount is greater than one.  GL has no minimum-size rule, so a smaller stride is valid
+    // and needs the generic emulation path.
     const bool isStrideUnusable =
         stride > 0 && ((stride & 3) != 0 || static_cast<size_t>(stride) < commandSize);
 
@@ -4619,9 +4619,8 @@ angle::Result ContextVk::multiDrawArraysExt(const gl::Context *context,
         for (uint32_t i = 0; i < batchCount; ++i)
         {
             const GLsizei drawID = static_cast<GLsizei>(batchStart + i);
-            // Match the generic path: a draw below the minimum primitive count is a no-op.  The
-            // parameters of such an entry are not validated, so <first> is only converted for
-            // draws that are actually issued.
+            // Match the generic path: a draw below the minimum primitive count is a no-op, so
+            // <first> is only converted for entries that issue a draw.
             const bool isNoop = counts[drawID] < gl::kMinimumPrimitiveCounts[mode];
             ASSERT(isNoop || firsts[drawID] >= 0);
             vertexInfo[i].firstVertex = isNoop ? 0u : static_cast<uint32_t>(firsts[drawID]);
@@ -4679,10 +4678,19 @@ angle::Result ContextVk::multiDrawArraysIndirectHelper(const gl::Context *contex
                                                        GLsizei stride)
 {
     // Context::multiDrawArraysIndirect() turns a non-positive drawcount into a no-op, so the
-    // invariant holds here.  KHR_no_error contexts can still pass a negative stride, which must be
-    // treated as tightly packed instead of being cast to a huge unsigned value.
+    // invariant holds here.
     ASSERT(drawcount > 0);
 
+    // KHR_no_error contexts skip the validation that rejects an indirect offset which is not a
+    // multiple of four, and Vulkan requires the draw offset to be aligned that way.  Record
+    // nothing rather than an invalid draw.
+    if ((reinterpret_cast<uintptr_t>(indirect) % sizeof(uint32_t)) != 0)
+    {
+        return angle::Result::Continue;
+    }
+
+    // The same contexts can pass a negative stride; treat it as tightly packed instead of casting
+    // it to a huge unsigned value.
     const GLsizei effectiveStride = std::max(stride, 0);
 
     VertexArrayVk *vertexArrayVk = getVertexArray();
@@ -4960,10 +4968,19 @@ angle::Result ContextVk::multiDrawElementsIndirectHelper(const gl::Context *cont
                                                          GLsizei stride)
 {
     // Context::multiDrawElementsIndirect() turns a non-positive drawcount into a no-op, so the
-    // invariant holds here.  KHR_no_error contexts can still pass a negative stride, which must be
-    // treated as tightly packed instead of being cast to a huge unsigned value.
+    // invariant holds here.
     ASSERT(drawcount > 0);
 
+    // KHR_no_error contexts skip the validation that rejects an indirect offset which is not a
+    // multiple of four, and Vulkan requires the draw offset to be aligned that way.  Record
+    // nothing rather than an invalid draw.
+    if ((reinterpret_cast<uintptr_t>(indirect) % sizeof(uint32_t)) != 0)
+    {
+        return angle::Result::Continue;
+    }
+
+    // The same contexts can pass a negative stride; treat it as tightly packed instead of casting
+    // it to a huge unsigned value.
     const GLsizei effectiveStride = std::max(stride, 0);
 
     VertexArrayVk *vertexArrayVk = getVertexArray();
