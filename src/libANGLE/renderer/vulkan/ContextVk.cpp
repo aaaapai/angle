@@ -4678,13 +4678,10 @@ angle::Result ContextVk::multiDrawArraysIndirectHelper(const gl::Context *contex
                                                        GLsizei drawcount,
                                                        GLsizei stride)
 {
-    // KHR_no_error contexts skip the frontend validation, so a non-positive drawcount or a negative
-    // stride can reach this function.  Issue nothing for the former, and treat the latter as
-    // tightly packed instead of letting the unsigned conversions below produce huge values.
-    if (drawcount <= 0)
-    {
-        return angle::Result::Continue;
-    }
+    // Context::multiDrawArraysIndirect() turns a non-positive drawcount into a no-op, so the
+    // invariant holds here.  KHR_no_error contexts can still pass a negative stride, which must be
+    // treated as tightly packed instead of being cast to a huge unsigned value.
+    ASSERT(drawcount > 0);
 
     const GLsizei effectiveStride = std::max(stride, 0);
 
@@ -4962,13 +4959,10 @@ angle::Result ContextVk::multiDrawElementsIndirectHelper(const gl::Context *cont
                                                          GLsizei drawcount,
                                                          GLsizei stride)
 {
-    // KHR_no_error contexts skip the frontend validation, so a non-positive drawcount or a negative
-    // stride can reach this function.  Issue nothing for the former, and treat the latter as
-    // tightly packed instead of letting the unsigned conversions below produce huge values.
-    if (drawcount <= 0)
-    {
-        return angle::Result::Continue;
-    }
+    // Context::multiDrawElementsIndirect() turns a non-positive drawcount into a no-op, so the
+    // invariant holds here.  KHR_no_error contexts can still pass a negative stride, which must be
+    // treated as tightly packed instead of being cast to a huge unsigned value.
+    ASSERT(drawcount > 0);
 
     const GLsizei effectiveStride = std::max(stride, 0);
 
