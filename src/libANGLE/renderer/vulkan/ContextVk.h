@@ -255,11 +255,14 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
                             const GLvoid *const *indices,
                             GLsizei drawcount,
                             bool perDrawBaseVertex) const;
+    // |instanceCount| is shared by every draw; per-draw instance counts are not representable in
+    // vkCmdDrawMultiEXT / vkCmdDrawMultiIndexedEXT.
     angle::Result multiDrawArraysExt(const gl::Context *context,
                                      gl::PrimitiveMode mode,
                                      const GLint *firsts,
                                      const GLsizei *counts,
-                                     GLsizei drawcount);
+                                     GLsizei drawcount,
+                                     GLsizei instanceCount);
     // |baseVertices| may be null, in which case every draw uses a vertex offset of zero.
     angle::Result multiDrawElementsExt(const gl::Context *context,
                                        gl::PrimitiveMode mode,
@@ -267,7 +270,8 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
                                        gl::DrawElementsType type,
                                        const GLvoid *const *indices,
                                        GLsizei drawcount,
-                                       const GLint *baseVertices);
+                                       const GLint *baseVertices,
+                                       GLsizei instanceCount);
 
 
     // Restores the index buffer state that setupIndexedDraw() normally prepares for a draw, for
@@ -1209,6 +1213,8 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
 
     bool isSingleBufferedWindowCurrent() const;
     bool hasSomethingToFlush() const;
+    // Whether the current render pass has enough recorded commands to justify an early submit.
+    bool shouldSubmitRenderPassForCommandLimit() const;
 
     angle::Result setupDraw(const gl::Context *context,
                             gl::PrimitiveMode mode,
@@ -1235,6 +1241,24 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
                                            gl::PrimitiveMode mode,
                                            gl::DrawElementsType indexType,
                                            vk::BufferHelper *indirectBuffer);
+    enum class IndirectDrawType
+    {
+        Arrays,
+        Indexed,
+    };
+
+    // Records |drawCount| indirect draws, split into commands of at most |chunkSize| draws.  The
+    // caller must have already set up the draw state; this function re-emits it only when an early
+    // submission ends the render pass mid-way.
+    angle::Result recordIndirectDrawChunks(const gl::Context *context,
+                                           gl::PrimitiveMode mode,
+                                           IndirectDrawType drawType,
+                                           gl::DrawElementsType type,
+                                           vk::BufferHelper *indirectBuffer,
+                                           VkDeviceSize offset,
+                                           uint32_t drawCount,
+                                           uint32_t chunkSize,
+                                           uint32_t stride);
 
     angle::Result setupLineLoopIndexedIndirectDraw(const gl::Context *context,
                                                    gl::PrimitiveMode mode,
