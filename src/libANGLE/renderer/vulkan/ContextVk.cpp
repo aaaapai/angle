@@ -145,7 +145,7 @@ bool CanMultiDrawIndirectUseCmd(ContextVk *contextVk,
 {
     // Use the generic implementation if multiDrawIndirect is disabled, if line loop is being used
     // for multiDraw, if drawcount is greater than maxDrawIndirectCount, if there are streaming
-    // vertex attributes, or if the stride is too small for Vulkan's indirect draw requirements.
+    // vertex attributes, or if the stride is unusable for Vulkan's indirect draw requirements.
     ASSERT(drawcount > 1);
     const bool supportsMultiDrawIndirect =
         contextVk->getFeatures().supportsMultiDrawIndirect.enabled;
@@ -154,14 +154,15 @@ bool CanMultiDrawIndirectUseCmd(ContextVk *contextVk,
         (static_cast<uint32_t>(drawcount) >
          contextVk->getRenderer()->getPhysicalDeviceProperties().limits.maxDrawIndirectCount);
     const bool isMultiDrawWithStreamingAttribs = vertexArray->getStreamingVertexAttribsMask().any();
-    // Vulkan requires stride to be at least the size of the command when drawCount is greater
-    // than one.  GL only requires stride to be zero or a multiple of four, so an application can
-    // request a smaller stride that is only valid for the generic emulation path.
-    const bool isStrideTooSmall = stride > 0 && static_cast<size_t>(stride) < commandSize;
+    // Vulkan requires stride to be a multiple of four and at least the size of the command when
+    // drawCount is greater than one.  GL only validates the multiple-of-four rule, and KHR_no_error
+    // contexts skip validation entirely, so an unusable stride can reach this path.
+    const bool isStrideUnusable =
+        stride > 0 && ((stride & 3) != 0 || static_cast<size_t>(stride) < commandSize);
 
     const bool canMultiDrawIndirectUseCmd = supportsMultiDrawIndirect && !isMultiDrawLineLoop &&
                                             !isDrawCountBeyondLimit &&
-                                            !isMultiDrawWithStreamingAttribs && !isStrideTooSmall;
+                                            !isMultiDrawWithStreamingAttribs && !isStrideUnusable;
     return canMultiDrawIndirectUseCmd;
 }
 
@@ -4677,6 +4678,13 @@ angle::Result ContextVk::multiDrawArraysIndirectHelper(const gl::Context *contex
                                                        GLsizei drawcount,
                                                        GLsizei stride)
 {
+    // KHR_no_error contexts can pass a non-positive drawcount, which must not reach the unsigned
+    // conversions and draw commands below.
+    if (drawcount <= 0)
+    {
+        return angle::Result::Continue;
+    }
+
     VertexArrayVk *vertexArrayVk = getVertexArray();
 
     if (drawcount > 1 &&
@@ -4918,8 +4926,7 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
                              reinterpret_cast<uintptr_t>(indices[drawID]) >> indexShift);
             info.indexCount = isNoop ? 0u : static_cast<uint32_t>(counts[drawID]);
             // VkDrawIndexedIndirectCommand::vertexOffset has the same meaning as GL base vertex.
-            info.vertexOffset =
-                (isNoop || baseVertices == nullptr) ? 0 : baseVertices[drawID];
+            info.vertexOffset = (isNoop || baseVertices == nullptr) ? 0 : baseVertices[drawID];
         }
 
         mRenderPassCommandBuffer->drawIndexedMulti(indexInfo, batchCount, 1, 0,
@@ -4946,6 +4953,13 @@ angle::Result ContextVk::multiDrawElementsIndirectHelper(const gl::Context *cont
                                                          GLsizei drawcount,
                                                          GLsizei stride)
 {
+    // KHR_no_error contexts can pass a non-positive drawcount, which must not reach the unsigned
+    // conversions and draw commands below.
+    if (drawcount <= 0)
+    {
+        return angle::Result::Continue;
+    }
+
     VertexArrayVk *vertexArrayVk = getVertexArray();
 
     // Converting uint8 indices for an indirect draw only rewrites a single command.  For multi-draw,
