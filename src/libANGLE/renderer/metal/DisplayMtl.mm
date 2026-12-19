@@ -1086,15 +1086,18 @@ void DisplayMtl::initializeExtensions() const
     mNativeExtensions.textureBorderClampOES       = true;
     mNativeExtensions.multiDrawIndirectEXT        = true;
     mNativeExtensions.multiDrawArraysEXT          = true;
-    mNativeExtensions.drawInstancedEXT                 = true;
-    mNativeExtensions.copyImageEXT                     = true;
-    mNativeExtensions.copyImageOES                     = true;
-    mNativeExtensions.textureFilterMinmaxEXT           = true;
-    mNativeExtensions.blendEquationAdvancedKHR         = true;
+    mNativeExtensions.drawInstancedEXT            = true;
+    mNativeExtensions.shaderNonConstantGlobalInitializersEXT = true;
+    mNativeExtensions.copyImageEXT                = true;
+    mNativeExtensions.copyImageOES                = true;
+    mNativeExtensions.textureFilterMinmaxEXT      = true;
+    mNativeExtensions.blendEquationAdvancedKHR    = true;
     mNativeExtensions.blendEquationAdvancedCoherentKHR = true;
-    mNativeExtensions.sampleShadingOES                 = true;
-    mNativeExtensions.gpuShader5EXT                    = true;
-    mNativeExtensions.gpuShader5OES                    = true;
+    mNativeExtensions.sampleShadingOES            = true;
+    mNativeExtensions.gpuShader5EXT               = true;
+    mNativeExtensions.gpuShader5OES               = true;
+    mNativeExtensions.shaderIoBlocksOES           = true;
+    mNativeExtensions.shaderIoBlocksEXT           = true;
     // GL_OES_shader_image_atomic: the MSL translator does not implement imageAtomic* builtins,
     // so do not advertise it (advertising would make shaders hit UNIMPLEMENTED during translation).
     mNativeExtensions.shaderImageAtomicOES        = false;

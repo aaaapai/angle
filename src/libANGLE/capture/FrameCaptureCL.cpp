@@ -24,6 +24,7 @@
 #include "libANGLE/capture/serialize.h"
 #include "libANGLE/cl_utils.h"
 #include "libGLESv2/cl_stubs_autogen.h"
+#include "common/hash_containers.h"
 
 #if !ANGLE_CAPTURE_ENABLED
 #    error Frame capture must be enabled to include this file.
@@ -607,7 +608,7 @@ void FrameCaptureShared::trackCLMemUpdate(const cl_mem *mem, bool referenced)
     }
     else
     {
-        std::unordered_map<cl_mem, cl_mem> &mCLSubBufferToParent =
+        angle::HashMap<cl_mem, cl_mem> &mCLSubBufferToParent =
             mResourceTrackerCL.mCLSubBufferToParent;
         if ((*mem)->cast<cl::Memory>().getRefCount() == 1)
         {
@@ -636,9 +637,9 @@ void FrameCaptureShared::trackCLProgramUpdate(const cl_program *program,
                                               cl_uint numLinkedPrograms,
                                               const cl_program *linkedPrograms)
 {
-    std::unordered_map<cl_program, cl_uint> &mCLProgramLinkCounter =
+    angle::HashMap<cl_program, cl_uint> &mCLProgramLinkCounter =
         mResourceTrackerCL.mCLProgramLinkCounter;
-    std::unordered_map<cl_program, std::vector<cl_program>> &mCLLinkedPrograms =
+    angle::HashMap<cl_program, std::vector<cl_program>> &mCLLinkedPrograms =
         mResourceTrackerCL.mCLLinkedPrograms;
     // retained or created cl program object
     if (referenced)
@@ -1820,7 +1821,7 @@ void FrameCaptureShared::maybeCapturePostCallUpdatesCL()
     // OpenCL calls that come before the starting frame
     if (mFrameIndex < mCaptureStartFrame)
     {
-        std::unordered_map<cl_program, std::vector<cl_kernel>> &mCLProgramToKernels =
+        angle::HashMap<cl_program, std::vector<cl_kernel>> &mCLProgramToKernels =
             mResourceTrackerCL.mCLProgramToKernels;
         switch (lastCall.entryPoint)
         {
@@ -2118,53 +2119,53 @@ std::vector<size_t> FrameCaptureShared::getCLObjVector(const angle::ParamCapture
 }
 
 template <typename T>
-std::unordered_map<T, size_t> &FrameCaptureShared::getMap()
+angle::HashMap<T, size_t> &FrameCaptureShared::getMap()
 {
     ASSERT(false);
-    return std::unordered_map<T, size_t>();
+    return angle::HashMap<T, size_t>();
 }
 template <>
-std::unordered_map<cl_platform_id, size_t> &FrameCaptureShared::getMap<cl_platform_id>()
+angle::HashMap<cl_platform_id, size_t> &FrameCaptureShared::getMap<cl_platform_id>()
 {
     return mResourceTrackerCL.mCLPlatformIDIndices;
 }
 template <>
-std::unordered_map<cl_device_id, size_t> &FrameCaptureShared::getMap<cl_device_id>()
+angle::HashMap<cl_device_id, size_t> &FrameCaptureShared::getMap<cl_device_id>()
 {
     return mResourceTrackerCL.mCLDeviceIDIndices;
 }
 template <>
-std::unordered_map<cl_context, size_t> &FrameCaptureShared::getMap<cl_context>()
+angle::HashMap<cl_context, size_t> &FrameCaptureShared::getMap<cl_context>()
 {
     return mResourceTrackerCL.mCLContextIndices;
 }
 template <>
-std::unordered_map<cl_event, size_t> &FrameCaptureShared::getMap<cl_event>()
+angle::HashMap<cl_event, size_t> &FrameCaptureShared::getMap<cl_event>()
 {
     return mResourceTrackerCL.mCLEventsIndices;
 }
 template <>
-std::unordered_map<cl_command_queue, size_t> &FrameCaptureShared::getMap<cl_command_queue>()
+angle::HashMap<cl_command_queue, size_t> &FrameCaptureShared::getMap<cl_command_queue>()
 {
     return mResourceTrackerCL.mCLCommandQueueIndices;
 }
 template <>
-std::unordered_map<cl_mem, size_t> &FrameCaptureShared::getMap<cl_mem>()
+angle::HashMap<cl_mem, size_t> &FrameCaptureShared::getMap<cl_mem>()
 {
     return mResourceTrackerCL.mCLMemIndices;
 }
 template <>
-std::unordered_map<cl_sampler, size_t> &FrameCaptureShared::getMap<cl_sampler>()
+angle::HashMap<cl_sampler, size_t> &FrameCaptureShared::getMap<cl_sampler>()
 {
     return mResourceTrackerCL.mCLSamplerIndices;
 }
 template <>
-std::unordered_map<cl_program, size_t> &FrameCaptureShared::getMap<cl_program>()
+angle::HashMap<cl_program, size_t> &FrameCaptureShared::getMap<cl_program>()
 {
     return mResourceTrackerCL.mCLProgramIndices;
 }
 template <>
-std::unordered_map<cl_kernel, size_t> &FrameCaptureShared::getMap<cl_kernel>()
+angle::HashMap<cl_kernel, size_t> &FrameCaptureShared::getMap<cl_kernel>()
 {
     return mResourceTrackerCL.mCLKernelIndices;
 }

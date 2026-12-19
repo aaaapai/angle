@@ -15,6 +15,7 @@
 #include <algorithm>
 
 #include "common/utilities.h"
+#include "common/debug.h"
 
 #include "libANGLE/Buffer.h"
 #include "libANGLE/Config.h"
@@ -317,6 +318,9 @@ void QueryTexParameterBase(const Context *context,
         case GL_TEXTURE_SRGB_DECODE_EXT:
             *params = CastFromGLintStateValue<ParamType>(pname, texture->getSRGBDecode());
             break;
+        case GL_TEXTURE_REDUCTION_MODE_EXT:
+            *params = CastFromGLintStateValue<ParamType>(pname, texture->getReductionMode());
+            break;
         case GL_TEXTURE_FORMAT_SRGB_OVERRIDE_EXT:
             *params = CastFromGLintStateValue<ParamType>(pname, texture->getSRGBOverride());
             break;
@@ -482,6 +486,9 @@ void SetTexParameterBase(Context *context, Texture *texture, GLenum pname, const
         case GL_TEXTURE_SRGB_DECODE_EXT:
             texture->setSRGBDecode(context, ConvertToGLenum(pname, params[0]));
             break;
+        case GL_TEXTURE_REDUCTION_MODE_EXT:
+            texture->setReductionMode(context, ConvertToGLenum(pname, params[0]));
+            break;
         case GL_TEXTURE_FORMAT_SRGB_OVERRIDE_EXT:
             texture->setSRGBOverride(context, ConvertToGLenum(pname, params[0]));
             break;
@@ -520,7 +527,7 @@ void SetTexParameterBase(Context *context, Texture *texture, GLenum pname, const
             texture->setASTCDecodePrecision(context, ConvertToGLenum(pname, params[0]));
             break;
         default:
-            //UNREACHABLE();
+            ALWAYS_WARN_ONCE("QueryTextureBase: unhandled pname=0x" << std::hex << pname << std::dec);
             break;
     }
 }
@@ -571,11 +578,15 @@ void QuerySamplerParameterBase(const Sampler *sampler,
         case SamplerParameter::SrgbDecode:
             *params = static_cast<ParamType>(sampler->getSRGBDecode());
             break;
+        case SamplerParameter::ReductionMode:
+            *params = static_cast<ParamType>(sampler->getReductionMode());
+            break;
         case SamplerParameter::LodBiasQCOM:
             *params = CastFromStateValue<ParamType>(0, sampler->getLodBias());
             break;
         default:
-            //UNREACHABLE();
+            ALWAYS_WARN_ONCE("QuerySamplerParameterBase: unhandled pname=0x"
+                             << std::hex << static_cast<uint32_t>(pnamePacked) << std::dec);
             break;
     }
 }
@@ -624,11 +635,15 @@ void SetSamplerParameterBase(Context *context,
         case SamplerParameter::SrgbDecode:
             sampler->setSRGBDecode(context, ConvertToGLenum(params[0]));
             break;
+        case SamplerParameter::ReductionMode:
+            sampler->setReductionMode(context, ConvertToGLenum(params[0]));
+            break;
         case SamplerParameter::LodBiasQCOM:
             sampler->setLodBias(context, static_cast<GLfloat>(params[0]));
             break;
         default:
-            //UNREACHABLE();
+            ALWAYS_WARN_ONCE("SetSamplerParameterBase: unhandled pname=0x"
+                             << std::hex << static_cast<uint32_t>(pnamePacked) << std::dec);
             break;
     }
 
@@ -685,7 +700,7 @@ void QueryVertexAttribBase(const VertexAttribute &attrib,
             *params = CastFromGLintStateValue<ParamType>(pname, attrib.relativeOffset);
             break;
         default:
-            //UNREACHABLE();
+            ALWAYS_WARN_ONCE("QueryVertexAttrib: unhandled pname=0x" << std::hex << pname << std::dec);
             break;
     }
 }
@@ -732,7 +747,8 @@ void QueryBufferParameterBase(const Buffer *buffer, BufferParam pnamePacked, Par
             *params = static_cast<ParamType>(buffer->initState() == InitState::Initialized);
             break;
         default:
-            //UNREACHABLE();
+            ALWAYS_WARN_ONCE("QueryBufferParameterBase: unhandled pname=0x"
+                             << std::hex << static_cast<uint32_t>(pnamePacked) << std::dec);
             break;
     }
 }
@@ -755,7 +771,8 @@ GLint GetCommonVariableProperty(const T &var, GLenum prop)
             return clampCast<GLint>(var.name.size() + 1u);
 
         default:
-            //UNREACHABLE();
+            ALWAYS_WARN_ONCE("GetCommonVariableProperty: unhandled prop=0x" << std::hex << prop
+                                                                           << std::dec);
             return GL_INVALID_VALUE;
     }
 }
@@ -798,7 +815,8 @@ GLint GetInputResourceProperty(const Program *program, GLuint index, GLenum prop
             return variable.isPatch();
 
         default:
-            //UNREACHABLE();
+            ALWAYS_WARN_ONCE("GetInputResourceProperty: unhandled prop=0x" << std::hex << prop
+                                                                          << std::dec);
             return GL_INVALID_VALUE;
     }
 }
@@ -849,7 +867,8 @@ GLint GetOutputResourceProperty(const Program *program, GLuint index, const GLen
             return outputVariable.pod.isPatch;
 
         default:
-            //UNREACHABLE();
+            ALWAYS_WARN_ONCE("GetOutputResourceProperty: unhandled prop=0x" << std::hex << prop
+                                                                           << std::dec);
             return GL_INVALID_VALUE;
     }
 }
@@ -873,7 +892,8 @@ GLint GetTransformFeedbackVaryingResourceProperty(const Program *program,
             return clampCast<GLint>(tfVariable.nameWithArrayIndex().size() + 1);
 
         default:
-            //UNREACHABLE();
+            ALWAYS_WARN_ONCE("GetTransformFeedbackVaryingProperty: unhandled prop=0x"
+                             << std::hex << prop << std::dec);
             return GL_INVALID_VALUE;
     }
 }

@@ -15,7 +15,6 @@
 #include "GLSLANG/ShaderLang.h"
 #include "common/debug.h"
 #include "common/log_utils.h"
-#include "common/system_utils.h"
 #include "common/unsafe_buffers.h"
 #include "image_util/loadimage.h"
 #include "libANGLE/Display.h"
@@ -118,6 +117,72 @@ class SemaphoreMtlStub final : public SemaphoreImpl
 
 namespace
 {
+// Metal has no external memory / semaphore import API.  These objects act as compatibility
+// stubs: creation and imports succeed as no-ops while barrier waits/signals are trivially
+// satisfied (Metal command buffers are submitted in order on the same queue).
+class MemoryObjectMtl final : public MemoryObjectImpl
+{
+  public:
+    void onDestroy(const gl::Context *context) override {}
+
+    angle::Result setDedicatedMemory(const gl::Context *context, bool dedicatedMemory) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result setProtectedMemory(const gl::Context *context, bool protectedMemory) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result importFd(gl::Context *context,
+                           GLuint64 size,
+                           gl::HandleType handleType,
+                           GLint fd) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result importZirconHandle(gl::Context *context,
+                                     GLuint64 size,
+                                     gl::HandleType handleType,
+                                     GLuint handle) override
+    {
+        return angle::Result::Continue;
+    }
+};
+
+class SemaphoreMtl final : public SemaphoreImpl
+{
+  public:
+    void onDestroy(const gl::Context *context) override {}
+
+    angle::Result importFd(gl::Context *context, gl::HandleType handleType, GLint fd) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result importZirconHandle(gl::Context *context,
+                                     gl::HandleType handleType,
+                                     GLuint handle) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result wait(gl::Context *context,
+                       const gl::BufferBarrierVector &bufferBarriers,
+                       const gl::TextureBarrierVector &textureBarriers) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result signal(gl::Context *context,
+                         const gl::BufferBarrierVector &bufferBarriers,
+                         const gl::TextureBarrierVector &textureBarriers) override
+    {
+        return angle::Result::Continue;
+    }
+};
 #if TARGET_OS_OSX
 // Unlimited triangle fan buffers
 constexpr uint32_t kMaxTriFanLineLoopBuffersPerFrame = 0;
@@ -1764,13 +1829,13 @@ ProgramPipelineImpl *ContextMtl::createProgramPipeline(const gl::ProgramPipeline
 // Memory object creation.
 MemoryObjectImpl *ContextMtl::createMemoryObject()
 {
-    return new MemoryObjectMtlStub();
+    return new MemoryObjectMtl();
 }
 
 // Semaphore creation.
 SemaphoreImpl *ContextMtl::createSemaphore()
 {
-    return new SemaphoreMtlStub();
+    return new SemaphoreMtl();
 }
 
 angle::Result ContextMtl::dispatchCompute(const gl::Context *context,

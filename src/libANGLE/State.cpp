@@ -1438,6 +1438,11 @@ void PrivateState::setEnableFeature(GLenum feature, bool enabled)
 {
     switch (feature)
     {
+        // ES2 always has these enabled; emulate point size/seamless in the backends and ignore
+        // toggles so getCap and behavior stay consistent.
+        case GL_PROGRAM_POINT_SIZE:
+        case GL_TEXTURE_CUBE_MAP_SEAMLESS:
+            return;
         case GL_MULTISAMPLE_EXT:
             setMultisampling(enabled);
             return;
@@ -1542,6 +1547,7 @@ void PrivateState::setEnableFeature(GLenum feature, bool enabled)
 
     // GLES1 emulation. Need to separate from main switch due to conflict enum between
     // GL_CLIP_DISTANCE0_EXT & GL_CLIP_PLANE0
+    bool gles1Feature = true;
     switch (feature)
     {
         case GL_ALPHA_TEST:
@@ -1599,8 +1605,13 @@ void PrivateState::setEnableFeature(GLenum feature, bool enabled)
             mGLES1State.setLogicOpEnabled(enabled);
             break;
         default:
-            //UNREACHABLE();
+            gles1Feature = false;
+            WARN() << "Unhandled feature in setEnableFeature: 0x" << std::hex << feature << std::dec;
             break;
+    }
+    if (gles1Feature)
+    {
+        mGLES1State.markUsed();
     }
 }
 
@@ -1621,6 +1632,9 @@ bool PrivateState::getEnableFeature(GLenum feature) const
 {
     switch (feature)
     {
+        case GL_PROGRAM_POINT_SIZE:
+        case GL_TEXTURE_CUBE_MAP_SEAMLESS:
+            return true;
         case GL_MULTISAMPLE_EXT:
             return isMultisamplingEnabled();
         case GL_SAMPLE_ALPHA_TO_ONE_EXT:
@@ -1926,7 +1940,7 @@ void PrivateState::getBooleanv(GLenum pname, GLboolean *params) const
     }
 }
 
-void PrivateState::getFloatv(GLenum pname, GLfloat *params) const
+void PrivateState::getFloatv(GLenum pname, GLfloat *params, unsigned int numParams) const
 {
     switch (pname)
     {
@@ -2047,13 +2061,15 @@ void PrivateState::getFloatv(GLenum pname, GLfloat *params) const
             break;
         default:
         {
-            // Fallback to integer query for pnames not handled as float.
+            // Fallback to integer query for pnames not handled as float. Only write the actual
+            // number of components to avoid overflowing scalar caller buffers.
             GLint intValues[4] = {};
             getIntegerv(pname, intValues);
-            params[0] = static_cast<GLfloat>(intValues[0]);
-            params[1] = static_cast<GLfloat>(intValues[1]);
-            params[2] = static_cast<GLfloat>(intValues[2]);
-            params[3] = static_cast<GLfloat>(intValues[3]);
+            const unsigned int count = std::min<unsigned int>(numParams, 4);
+            for (unsigned int i = 0; i < count; ++i)
+            {
+                params[i] = static_cast<GLfloat>(intValues[i]);
+            }
             break;
         }
     }
@@ -3376,6 +3392,17 @@ angle::Result State::detachBuffer(Context *context, const Buffer *buffer)
 const void *State::getVertexAttribPointer(unsigned int attribNum) const
 {
     return getVertexArray()->getVertexAttribute(attribNum).pointer;
+}
+
+void State::getFloatv(GLenum pname, GLfloat *params) const
+{
+    unsigned int numParams = 1;
+    GLenum nativeType    = GL_NONE;
+    if (!GetQueryParameterInfo(*this, pname, &nativeType, &numParams))
+    {
+        numParams = 1;
+    }
+    mPrivateState.getFloatv(pname, params, numParams);
 }
 
 void State::getBooleanv(GLenum pname, GLboolean *params) const

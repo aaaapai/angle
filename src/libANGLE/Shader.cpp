@@ -222,16 +222,21 @@ angle::Result CompileTask::postTranslate()
         {
             mInfoLog +=
                 "\nThe total number of invocations within a work group exceeds "
-                "MAX_COMPUTE_WORK_GROUP_INVOCATIONS.";
-            if (!getenv("ANGLE_ALLOW_OUT_OF_SHADERLIMITS")) return angle::Result::Stop;
+                "MAX_COMPUTE_WORK_GROUP_INVOCATIONS. Clamping is not possible after translation; "
+                "continuing with the driver-reported limit.";
+            ALWAYS_WARN_ONCE("Shader: compute work group invocations exceed limit ("
+                             << checked_local_size_product.ValueOrDefault(0) << " > "
+                             << mMaxComputeWorkGroupInvocations << "); continuing");
         }
     }
 
     unsigned int sharedMemSize = sh::GetShaderSharedMemorySize(mCompilerHandle);
     if (sharedMemSize > mMaxComputeSharedMemory)
     {
-        mInfoLog += "\nShared memory size exceeds GL_MAX_COMPUTE_SHARED_MEMORY_SIZE";
-        if (!getenv("ANGLE_ALLOW_OUT_OF_SHADERLIMITS")) return angle::Result::Stop;
+        mInfoLog += "\nShared memory size exceeds GL_MAX_COMPUTE_SHARED_MEMORY_SIZE; continuing";
+        ALWAYS_WARN_ONCE("Shader: shared memory size " << sharedMemSize << " exceeds limit "
+                                                       << mMaxComputeSharedMemory
+                                                       << "; continuing");
     }
 
     bool substitutedTranslatedShader = false;

@@ -11,12 +11,13 @@
 #define LIBANGLE_RENDERER_VULKAN_DISPLAYVK_H_
 
 #include <thread>
-#include <unordered_map>
 
 #include "common/MemoryBuffer.h"
 #include "libANGLE/renderer/DisplayImpl.h"
 #include "libANGLE/renderer/vulkan/vk_cache_utils.h"
 #include "libANGLE/renderer/vulkan/vk_utils.h"
+#include <unordered_map>
+#include "common/hash_containers.h"
 
 namespace rx
 {
@@ -66,7 +67,7 @@ class ThreadSafeDisplayVk : public ThreadSafeDisplayImpl, public vk::ErrorContex
     // Map of supported colorspace and associated surface format set. This is thread-safe because
     // it's populated once during initialization under the display lock and is only ever queried
     // afterwards.
-    angle::HashMap<VkColorSpaceKHR, std::unordered_set<VkFormat>> mSupportedColorspaceFormatsMap;
+    angle::HashMap<VkColorSpaceKHR, angle::HashSet<VkFormat>> mSupportedColorspaceFormatsMap;
 };
 
 class DisplayVk : public DisplayImpl, public vk::GlobalOps, public ThreadSafeDisplayVk

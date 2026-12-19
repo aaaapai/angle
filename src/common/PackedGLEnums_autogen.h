@@ -534,9 +534,10 @@ enum class SamplerParameter : uint8_t
     MaxAnisotropy = 10,
     SrgbDecode    = 11,
     LodBiasQCOM   = 12,
+    ReductionMode = 13,
 
-    InvalidEnum = 13,
-    EnumCount   = 13,
+    InvalidEnum = 14,
+    EnumCount   = 14,
 };
 
 template <>

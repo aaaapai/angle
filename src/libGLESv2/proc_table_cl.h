@@ -11,12 +11,12 @@
 #define LIBGLESV2_PROC_TABLE_CL_H_
 
 #include <string>
-#include <unordered_map>
+#include "common/hash_containers.h"
 
 namespace cl
 {
 
-using ProcTable = std::unordered_map<std::string, void *>;
+using ProcTable = angle::HashMap<std::string, void *>;
 
 const ProcTable &GetProcTable();
 

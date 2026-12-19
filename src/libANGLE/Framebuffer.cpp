@@ -1583,9 +1583,6 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
     if ((state.getClientVersion() < ES_3_0 || state.getExtensions().webglCompatibilityANGLE) &&
         !mState.attachmentsHaveSameDimensions())
     {
-        /*if (std::getenv("ANGLE_FRAMEBUFFER_LIMIT")) return FramebufferStatus::Incomplete(
-            GL_FRAMEBUFFER_INCOMPLETE_DIMENSIONS,
-            err::kFramebufferIncompleteInconsistantAttachmentSizes);*/
         WARN() << "Framebuffer is incomplete: Attachments are not all the same size.";
     }
 

@@ -8,10 +8,10 @@
 #define COMPILER_TRANSLATOR_HASHNAMES_H_
 
 #include <map>
-#include <unordered_set>
 
 #include "GLSLANG/ShaderLang.h"
 #include "compiler/translator/Common.h"
+#include "common/hash_containers.h"
 
 namespace sh
 {
@@ -46,7 +46,7 @@ class NameMap
 
   private:
     std::map<TPersistString, TPersistString> mNames;
-    std::unordered_set<TPersistString> mHashedNames;
+    angle::HashSet<TPersistString> mHashedNames;
 };
 
 class ImmutableString;

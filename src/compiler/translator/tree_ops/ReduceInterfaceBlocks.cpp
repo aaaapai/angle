@@ -26,7 +26,6 @@ namespace
 class Reducer : public TIntermRebuild
 {
     angle::HashMap<const TInterfaceBlock *, const TVariable *> mLiftedMap;
-    angle::HashMap<const TInterfaceBlock *, const TVariable *> mStorageBlockMap;
     angle::HashMap<const TVariable *, const TVariable *> mInstanceMap;
     InterfaceBlockInstanceVarNameGen &mInstanceVarNameGen;
     const bool mReduceShaderStorageBlocks;

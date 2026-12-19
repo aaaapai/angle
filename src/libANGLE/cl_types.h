@@ -1,3 +1,4 @@
+#include "common/hash_containers.h"
 //
 // Copyright 2021 The ANGLE Project Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style license that can be
@@ -212,7 +213,7 @@ class MemoryAccessTracker
     }
 
   private:
-    using MemoryRegionMap = std::unordered_map<T, std::vector<MemoryRegion>>;
+    using MemoryRegionMap = angle::HashMap<T, std::vector<MemoryRegion>>;
 
     static bool MapHasOverlap(const MemoryRegionMap &map, const MemoryRegion &region)
     {

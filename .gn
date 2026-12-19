@@ -61,7 +61,7 @@ default_args = {
   tests_have_location_tags = false
 
   # Use base level API level 29 support for AHardwareBuffer ANGLE tests.
-  android_ndk_api_level = 26
+  android_ndk_api_level = 21
 
   vma_vulkan_headers_dir = "//third_party/vulkan-headers/src"
 

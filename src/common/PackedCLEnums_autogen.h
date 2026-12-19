@@ -21,19 +21,19 @@ typedef cl_uint CLenum;
 namespace cl
 {
 
-template <typename Enum>
+template<typename Enum>
 Enum FromCLenum(CLenum from);
 
 enum class AddressingMode : uint8_t
 {
-    None           = 0,
-    ClampToEdge    = 1,
-    Clamp          = 2,
-    Repeat         = 3,
+    None = 0,
+    ClampToEdge = 1,
+    Clamp = 2,
+    Repeat = 3,
     MirroredRepeat = 4,
 
     InvalidEnum = 5,
-    EnumCount   = 5,
+    EnumCount = 5,
 };
 
 template <>
@@ -43,16 +43,16 @@ std::ostream &operator<<(std::ostream &os, AddressingMode value);
 
 enum class CommandQueueInfo : uint8_t
 {
-    Context         = 0,
-    Device          = 1,
-    ReferenceCount  = 2,
-    Properties      = 3,
-    Size            = 4,
-    DeviceDefault   = 5,
+    Context = 0,
+    Device = 1,
+    ReferenceCount = 2,
+    Properties = 3,
+    Size = 4,
+    DeviceDefault = 5,
     PropertiesArray = 6,
 
     InvalidEnum = 7,
-    EnumCount   = 7,
+    EnumCount = 7,
 };
 
 template <>
@@ -63,12 +63,12 @@ std::ostream &operator<<(std::ostream &os, CommandQueueInfo value);
 enum class ContextInfo : uint8_t
 {
     ReferenceCount = 0,
-    Devices        = 1,
-    Properties     = 2,
-    NumDevices     = 3,
+    Devices = 1,
+    Properties = 2,
+    NumDevices = 3,
 
     InvalidEnum = 4,
-    EnumCount   = 4,
+    EnumCount = 4,
 };
 
 template <>
@@ -78,123 +78,123 @@ std::ostream &operator<<(std::ostream &os, ContextInfo value);
 
 enum class DeviceInfo : uint8_t
 {
-    Type                                                = 0,
-    VendorID                                            = 1,
-    MaxComputeUnits                                     = 2,
-    MaxWorkItemDimensions                               = 3,
-    MaxWorkGroupSize                                    = 4,
-    MaxWorkItemSizes                                    = 5,
-    PreferredVectorWidthChar                            = 6,
-    PreferredVectorWidthShort                           = 7,
-    PreferredVectorWidthInt                             = 8,
-    PreferredVectorWidthLong                            = 9,
-    PreferredVectorWidthFloat                           = 10,
-    PreferredVectorWidthDouble                          = 11,
-    MaxClockFrequency                                   = 12,
-    AddressBits                                         = 13,
-    MaxReadImageArgs                                    = 14,
-    MaxWriteImageArgs                                   = 15,
-    MaxMemAllocSize                                     = 16,
-    Image2D_MaxWidth                                    = 17,
-    Image2D_MaxHeight                                   = 18,
-    Image3D_MaxWidth                                    = 19,
-    Image3D_MaxHeight                                   = 20,
-    Image3D_MaxDepth                                    = 21,
-    ImageSupport                                        = 22,
-    MaxParameterSize                                    = 23,
-    MaxSamplers                                         = 24,
-    MemBaseAddrAlign                                    = 25,
-    MinDataTypeAlignSize                                = 26,
-    SingleFpConfig                                      = 27,
-    GlobalMemCacheType                                  = 28,
-    GlobalMemCachelineSize                              = 29,
-    GlobalMemCacheSize                                  = 30,
-    GlobalMemSize                                       = 31,
-    MaxConstantBufferSize                               = 32,
-    MaxConstantArgs                                     = 33,
-    LocalMemType                                        = 34,
-    LocalMemSize                                        = 35,
-    ErrorCorrectionSupport                              = 36,
-    ProfilingTimerResolution                            = 37,
-    EndianLittle                                        = 38,
-    Available                                           = 39,
-    CompilerAvailable                                   = 40,
-    ExecutionCapabilities                               = 41,
-    QueueOnHostProperties                               = 42,
-    Name                                                = 43,
-    Vendor                                              = 44,
-    DriverVersion                                       = 45,
-    Profile                                             = 46,
-    Version                                             = 47,
-    Extensions                                          = 48,
-    Platform                                            = 49,
-    DoubleFpConfig                                      = 50,
-    HalfFpConfig                                        = 51,
-    PreferredVectorWidthHalf                            = 52,
-    HostUnifiedMemory                                   = 53,
-    NativeVectorWidthChar                               = 54,
-    NativeVectorWidthShort                              = 55,
-    NativeVectorWidthInt                                = 56,
-    NativeVectorWidthLong                               = 57,
-    NativeVectorWidthFloat                              = 58,
-    NativeVectorWidthDouble                             = 59,
-    NativeVectorWidthHalf                               = 60,
-    OpenCL_C_Version                                    = 61,
-    LinkerAvailable                                     = 62,
-    BuiltInKernels                                      = 63,
-    ImageMaxBufferSize                                  = 64,
-    ImageMaxArraySize                                   = 65,
-    ParentDevice                                        = 66,
-    PartitionMaxSubDevices                              = 67,
-    PartitionProperties                                 = 68,
-    PartitionAffinityDomain                             = 69,
-    PartitionType                                       = 70,
-    ReferenceCount                                      = 71,
-    PreferredInteropUserSync                            = 72,
-    PrintfBufferSize                                    = 73,
-    ImagePitchAlignment                                 = 74,
-    ImageBaseAddressAlignment                           = 75,
-    MaxReadWriteImageArgs                               = 76,
-    MaxGlobalVariableSize                               = 77,
-    QueueOnDeviceProperties                             = 78,
-    QueueOnDevicePreferredSize                          = 79,
-    QueueOnDeviceMaxSize                                = 80,
-    MaxOnDeviceQueues                                   = 81,
-    MaxOnDeviceEvents                                   = 82,
-    SVM_Capabilities                                    = 83,
-    GlobalVariablePreferredTotalSize                    = 84,
-    MaxPipeArgs                                         = 85,
-    PipeMaxActiveReservations                           = 86,
-    PipeMaxPacketSize                                   = 87,
-    PreferredPlatformAtomicAlignment                    = 88,
-    PreferredGlobalAtomicAlignment                      = 89,
-    PreferredLocalAtomicAlignment                       = 90,
-    IL_Version                                          = 91,
-    MaxNumSubGroups                                     = 92,
-    SubGroupIndependentForwardProgress                  = 93,
-    NumericVersion                                      = 94,
-    ExtensionsWithVersion                               = 95,
-    ILsWithVersion                                      = 96,
-    BuiltInKernelsWithVersion                           = 97,
-    AtomicMemoryCapabilities                            = 98,
-    AtomicFenceCapabilities                             = 99,
-    NonUniformWorkGroupSupport                          = 100,
-    OpenCL_C_AllVersions                                = 101,
-    PreferredWorkGroupSizeMultiple                      = 102,
-    WorkGroupCollectiveFunctionsSupport                 = 103,
-    GenericAddressSpaceSupport                          = 104,
-    OpenCL_C_Features                                   = 105,
-    DeviceEnqueueCapabilities                           = 106,
-    PipeSupport                                         = 107,
-    LatestConformanceVersionPassed                      = 108,
-    IntegerDotProductCapabilities                       = 109,
-    IntegerDotProductAccelerationProperties8bit         = 110,
+    Type = 0,
+    VendorID = 1,
+    MaxComputeUnits = 2,
+    MaxWorkItemDimensions = 3,
+    MaxWorkGroupSize = 4,
+    MaxWorkItemSizes = 5,
+    PreferredVectorWidthChar = 6,
+    PreferredVectorWidthShort = 7,
+    PreferredVectorWidthInt = 8,
+    PreferredVectorWidthLong = 9,
+    PreferredVectorWidthFloat = 10,
+    PreferredVectorWidthDouble = 11,
+    MaxClockFrequency = 12,
+    AddressBits = 13,
+    MaxReadImageArgs = 14,
+    MaxWriteImageArgs = 15,
+    MaxMemAllocSize = 16,
+    Image2D_MaxWidth = 17,
+    Image2D_MaxHeight = 18,
+    Image3D_MaxWidth = 19,
+    Image3D_MaxHeight = 20,
+    Image3D_MaxDepth = 21,
+    ImageSupport = 22,
+    MaxParameterSize = 23,
+    MaxSamplers = 24,
+    MemBaseAddrAlign = 25,
+    MinDataTypeAlignSize = 26,
+    SingleFpConfig = 27,
+    GlobalMemCacheType = 28,
+    GlobalMemCachelineSize = 29,
+    GlobalMemCacheSize = 30,
+    GlobalMemSize = 31,
+    MaxConstantBufferSize = 32,
+    MaxConstantArgs = 33,
+    LocalMemType = 34,
+    LocalMemSize = 35,
+    ErrorCorrectionSupport = 36,
+    ProfilingTimerResolution = 37,
+    EndianLittle = 38,
+    Available = 39,
+    CompilerAvailable = 40,
+    ExecutionCapabilities = 41,
+    QueueOnHostProperties = 42,
+    Name = 43,
+    Vendor = 44,
+    DriverVersion = 45,
+    Profile = 46,
+    Version = 47,
+    Extensions = 48,
+    Platform = 49,
+    DoubleFpConfig = 50,
+    HalfFpConfig = 51,
+    PreferredVectorWidthHalf = 52,
+    HostUnifiedMemory = 53,
+    NativeVectorWidthChar = 54,
+    NativeVectorWidthShort = 55,
+    NativeVectorWidthInt = 56,
+    NativeVectorWidthLong = 57,
+    NativeVectorWidthFloat = 58,
+    NativeVectorWidthDouble = 59,
+    NativeVectorWidthHalf = 60,
+    OpenCL_C_Version = 61,
+    LinkerAvailable = 62,
+    BuiltInKernels = 63,
+    ImageMaxBufferSize = 64,
+    ImageMaxArraySize = 65,
+    ParentDevice = 66,
+    PartitionMaxSubDevices = 67,
+    PartitionProperties = 68,
+    PartitionAffinityDomain = 69,
+    PartitionType = 70,
+    ReferenceCount = 71,
+    PreferredInteropUserSync = 72,
+    PrintfBufferSize = 73,
+    ImagePitchAlignment = 74,
+    ImageBaseAddressAlignment = 75,
+    MaxReadWriteImageArgs = 76,
+    MaxGlobalVariableSize = 77,
+    QueueOnDeviceProperties = 78,
+    QueueOnDevicePreferredSize = 79,
+    QueueOnDeviceMaxSize = 80,
+    MaxOnDeviceQueues = 81,
+    MaxOnDeviceEvents = 82,
+    SVM_Capabilities = 83,
+    GlobalVariablePreferredTotalSize = 84,
+    MaxPipeArgs = 85,
+    PipeMaxActiveReservations = 86,
+    PipeMaxPacketSize = 87,
+    PreferredPlatformAtomicAlignment = 88,
+    PreferredGlobalAtomicAlignment = 89,
+    PreferredLocalAtomicAlignment = 90,
+    IL_Version = 91,
+    MaxNumSubGroups = 92,
+    SubGroupIndependentForwardProgress = 93,
+    NumericVersion = 94,
+    ExtensionsWithVersion = 95,
+    ILsWithVersion = 96,
+    BuiltInKernelsWithVersion = 97,
+    AtomicMemoryCapabilities = 98,
+    AtomicFenceCapabilities = 99,
+    NonUniformWorkGroupSupport = 100,
+    OpenCL_C_AllVersions = 101,
+    PreferredWorkGroupSizeMultiple = 102,
+    WorkGroupCollectiveFunctionsSupport = 103,
+    GenericAddressSpaceSupport = 104,
+    OpenCL_C_Features = 105,
+    DeviceEnqueueCapabilities = 106,
+    PipeSupport = 107,
+    LatestConformanceVersionPassed = 108,
+    IntegerDotProductCapabilities = 109,
+    IntegerDotProductAccelerationProperties8bit = 110,
     IntegerDotProductAccelerationProperties4x8bitPacked = 111,
-    ExternalMemoryImportHandleTypes                     = 112,
-    ExternalMemoryLinearImagesHandleTypes               = 113,
+    ExternalMemoryImportHandleTypes = 112,
+    ExternalMemoryLinearImagesHandleTypes = 113,
 
     InvalidEnum = 114,
-    EnumCount   = 114,
+    EnumCount = 114,
 };
 
 template <>
@@ -204,14 +204,14 @@ std::ostream &operator<<(std::ostream &os, DeviceInfo value);
 
 enum class EventInfo : uint8_t
 {
-    CommandQueue           = 0,
-    CommandType            = 1,
-    ReferenceCount         = 2,
+    CommandQueue = 0,
+    CommandType = 1,
+    ReferenceCount = 2,
     CommandExecutionStatus = 3,
-    Context                = 4,
+    Context = 4,
 
     InvalidEnum = 5,
-    EnumCount   = 5,
+    EnumCount = 5,
 };
 
 template <>
@@ -221,13 +221,13 @@ std::ostream &operator<<(std::ostream &os, EventInfo value);
 
 enum class ExecutionStatus : uint8_t
 {
-    Complete  = 0,
-    Running   = 1,
+    Complete = 0,
+    Running = 1,
     Submitted = 2,
-    Queued    = 3,
+    Queued = 3,
 
     InvalidEnum = 4,
-    EnumCount   = 4,
+    EnumCount = 4,
 };
 
 template <>
@@ -237,13 +237,13 @@ std::ostream &operator<<(std::ostream &os, ExecutionStatus value);
 
 enum class ExternalMemoryHandle : uint8_t
 {
-    OpaqueFd       = 0,
-    OpaqueWin32    = 1,
+    OpaqueFd = 0,
+    OpaqueWin32 = 1,
     OpaqueWin32Kmt = 2,
-    DmaBuf         = 3,
+    DmaBuf = 3,
 
     InvalidEnum = 4,
-    EnumCount   = 4,
+    EnumCount = 4,
 };
 
 template <>
@@ -254,10 +254,10 @@ std::ostream &operator<<(std::ostream &os, ExternalMemoryHandle value);
 enum class FilterMode : uint8_t
 {
     Nearest = 0,
-    Linear  = 1,
+    Linear = 1,
 
     InvalidEnum = 2,
-    EnumCount   = 2,
+    EnumCount = 2,
 };
 
 template <>
@@ -267,28 +267,28 @@ std::ostream &operator<<(std::ostream &os, FilterMode value);
 
 enum class ImageChannelOrder : uint8_t
 {
-    R         = 0,
-    A         = 1,
-    RG        = 2,
-    RA        = 3,
-    RGB       = 4,
-    RGBA      = 5,
-    BGRA      = 6,
-    ARGB      = 7,
+    R = 0,
+    A = 1,
+    RG = 2,
+    RA = 3,
+    RGB = 4,
+    RGBA = 5,
+    BGRA = 6,
+    ARGB = 7,
     Intensity = 8,
     Luminance = 9,
-    Rx        = 10,
-    RGx       = 11,
-    RGBx      = 12,
-    Depth     = 13,
-    sRGB      = 14,
-    sRGBx     = 15,
-    sRGBA     = 16,
-    sBGRA     = 17,
-    ABGR      = 18,
+    Rx = 10,
+    RGx = 11,
+    RGBx = 12,
+    Depth = 13,
+    sRGB = 14,
+    sRGBx = 15,
+    sRGBA = 16,
+    sBGRA = 17,
+    ABGR = 18,
 
     InvalidEnum = 19,
-    EnumCount   = 19,
+    EnumCount = 19,
 };
 
 template <>
@@ -298,25 +298,25 @@ std::ostream &operator<<(std::ostream &os, ImageChannelOrder value);
 
 enum class ImageChannelType : uint8_t
 {
-    SnormInt8        = 0,
-    SnormInt16       = 1,
-    UnormInt8        = 2,
-    UnormInt16       = 3,
-    UnormShort565    = 4,
-    UnormShort555    = 5,
-    UnormInt101010   = 6,
-    SignedInt8       = 7,
-    SignedInt16      = 8,
-    SignedInt32      = 9,
-    UnsignedInt8     = 10,
-    UnsignedInt16    = 11,
-    UnsignedInt32    = 12,
-    HalfFloat        = 13,
-    Float            = 14,
+    SnormInt8 = 0,
+    SnormInt16 = 1,
+    UnormInt8 = 2,
+    UnormInt16 = 3,
+    UnormShort565 = 4,
+    UnormShort555 = 5,
+    UnormInt101010 = 6,
+    SignedInt8 = 7,
+    SignedInt16 = 8,
+    SignedInt32 = 9,
+    UnsignedInt8 = 10,
+    UnsignedInt16 = 11,
+    UnsignedInt32 = 12,
+    HalfFloat = 13,
+    Float = 14,
     UnormInt101010_2 = 15,
 
     InvalidEnum = 16,
-    EnumCount   = 16,
+    EnumCount = 16,
 };
 
 template <>
@@ -326,20 +326,20 @@ std::ostream &operator<<(std::ostream &os, ImageChannelType value);
 
 enum class ImageInfo : uint8_t
 {
-    Format       = 0,
-    ElementSize  = 1,
-    RowPitch     = 2,
-    SlicePitch   = 3,
-    Width        = 4,
-    Height       = 5,
-    Depth        = 6,
-    ArraySize    = 7,
-    Buffer       = 8,
+    Format = 0,
+    ElementSize = 1,
+    RowPitch = 2,
+    SlicePitch = 3,
+    Width = 4,
+    Height = 5,
+    Depth = 6,
+    ArraySize = 7,
+    Buffer = 8,
     NumMipLevels = 9,
-    NumSamples   = 10,
+    NumSamples = 10,
 
     InvalidEnum = 11,
-    EnumCount   = 11,
+    EnumCount = 11,
 };
 
 template <>
@@ -350,13 +350,13 @@ std::ostream &operator<<(std::ostream &os, ImageInfo value);
 enum class KernelArgInfo : uint8_t
 {
     AddressQualifier = 0,
-    AccessQualifier  = 1,
-    TypeName         = 2,
-    TypeQualifier    = 3,
-    Name             = 4,
+    AccessQualifier = 1,
+    TypeName = 2,
+    TypeQualifier = 3,
+    Name = 4,
 
     InvalidEnum = 5,
-    EnumCount   = 5,
+    EnumCount = 5,
 };
 
 template <>
@@ -366,11 +366,11 @@ std::ostream &operator<<(std::ostream &os, KernelArgInfo value);
 
 enum class KernelExecInfo : uint8_t
 {
-    SVM_Ptrs            = 0,
+    SVM_Ptrs = 0,
     SVM_FineGrainSystem = 1,
 
     InvalidEnum = 2,
-    EnumCount   = 2,
+    EnumCount = 2,
 };
 
 template <>
@@ -380,15 +380,15 @@ std::ostream &operator<<(std::ostream &os, KernelExecInfo value);
 
 enum class KernelInfo : uint8_t
 {
-    FunctionName   = 0,
-    NumArgs        = 1,
+    FunctionName = 0,
+    NumArgs = 1,
     ReferenceCount = 2,
-    Context        = 3,
-    Program        = 4,
-    Attributes     = 5,
+    Context = 3,
+    Program = 4,
+    Attributes = 5,
 
     InvalidEnum = 6,
-    EnumCount   = 6,
+    EnumCount = 6,
 };
 
 template <>
@@ -399,13 +399,13 @@ std::ostream &operator<<(std::ostream &os, KernelInfo value);
 enum class KernelSubGroupInfo : uint8_t
 {
     MaxSubGroupSizeForNdrange = 0,
-    SubGroupCountForNdrange   = 1,
+    SubGroupCountForNdrange = 1,
     LocalSizeForSubGroupCount = 2,
-    MaxNumSubGroups           = 3,
-    CompileNumSubGroups       = 4,
+    MaxNumSubGroups = 3,
+    CompileNumSubGroups = 4,
 
     InvalidEnum = 5,
-    EnumCount   = 5,
+    EnumCount = 5,
 };
 
 template <>
@@ -415,15 +415,15 @@ std::ostream &operator<<(std::ostream &os, KernelSubGroupInfo value);
 
 enum class KernelWorkGroupInfo : uint8_t
 {
-    WorkGroupSize                  = 0,
-    CompileWorkGroupSize           = 1,
-    LocalMemSize                   = 2,
+    WorkGroupSize = 0,
+    CompileWorkGroupSize = 1,
+    LocalMemSize = 2,
     PreferredWorkGroupSizeMultiple = 3,
-    PrivateMemSize                 = 4,
-    GlobalWorkSize                 = 5,
+    PrivateMemSize = 4,
+    GlobalWorkSize = 5,
 
     InvalidEnum = 6,
-    EnumCount   = 6,
+    EnumCount = 6,
 };
 
 template <>
@@ -433,20 +433,20 @@ std::ostream &operator<<(std::ostream &os, KernelWorkGroupInfo value);
 
 enum class MemInfo : uint8_t
 {
-    Type                = 0,
-    Flags               = 1,
-    Size                = 2,
-    HostPtr             = 3,
-    MapCount            = 4,
-    ReferenceCount      = 5,
-    Context             = 6,
+    Type = 0,
+    Flags = 1,
+    Size = 2,
+    HostPtr = 3,
+    MapCount = 4,
+    ReferenceCount = 5,
+    Context = 6,
     AssociatedMemObject = 7,
-    Offset              = 8,
-    UsesSVM_Pointer     = 9,
-    Properties          = 10,
+    Offset = 8,
+    UsesSVM_Pointer = 9,
+    Properties = 10,
 
     InvalidEnum = 11,
-    EnumCount   = 11,
+    EnumCount = 11,
 };
 
 template <>
@@ -456,17 +456,17 @@ std::ostream &operator<<(std::ostream &os, MemInfo value);
 
 enum class MemObjectType : uint8_t
 {
-    Buffer         = 0,
-    Image2D        = 1,
-    Image3D        = 2,
-    Image2D_Array  = 3,
-    Image1D        = 4,
-    Image1D_Array  = 5,
+    Buffer = 0,
+    Image2D = 1,
+    Image3D = 2,
+    Image2D_Array = 3,
+    Image1D = 4,
+    Image1D_Array = 5,
     Image1D_Buffer = 6,
-    Pipe           = 7,
+    Pipe = 7,
 
     InvalidEnum = 8,
-    EnumCount   = 8,
+    EnumCount = 8,
 };
 
 template <>
@@ -477,10 +477,10 @@ std::ostream &operator<<(std::ostream &os, MemObjectType value);
 enum class MemProperties : uint8_t
 {
     ExternalMemoryHandleListStart = 0,
-    ExternalMemoryHandleListEnd   = 1,
+    ExternalMemoryHandleListEnd = 1,
 
     InvalidEnum = 2,
-    EnumCount   = 2,
+    EnumCount = 2,
 };
 
 template <>
@@ -495,7 +495,7 @@ enum class PipeInfo : uint8_t
     Properties = 2,
 
     InvalidEnum = 3,
-    EnumCount   = 3,
+    EnumCount = 3,
 };
 
 template <>
@@ -505,19 +505,19 @@ std::ostream &operator<<(std::ostream &os, PipeInfo value);
 
 enum class PlatformInfo : uint8_t
 {
-    Profile               = 0,
-    Version               = 1,
-    Name                  = 2,
-    Vendor                = 3,
-    Extensions            = 4,
-    HostTimerResolution   = 5,
-    NumericVersion        = 6,
+    Profile = 0,
+    Version = 1,
+    Name = 2,
+    Vendor = 3,
+    Extensions = 4,
+    HostTimerResolution = 5,
+    NumericVersion = 6,
     ExtensionsWithVersion = 7,
-    IcdSuffix             = 8,
-    ExternalMemory        = 9,
+    IcdSuffix = 8,
+    ExternalMemory = 9,
 
     InvalidEnum = 10,
-    EnumCount   = 10,
+    EnumCount = 10,
 };
 
 template <>
@@ -527,14 +527,14 @@ std::ostream &operator<<(std::ostream &os, PlatformInfo value);
 
 enum class ProfilingInfo : uint8_t
 {
-    CommandQueued   = 0,
-    CommandSubmit   = 1,
-    CommandStart    = 2,
-    CommandEnd      = 3,
+    CommandQueued = 0,
+    CommandSubmit = 1,
+    CommandStart = 2,
+    CommandEnd = 3,
     CommandComplete = 4,
 
     InvalidEnum = 5,
-    EnumCount   = 5,
+    EnumCount = 5,
 };
 
 template <>
@@ -544,14 +544,14 @@ std::ostream &operator<<(std::ostream &os, ProfilingInfo value);
 
 enum class ProgramBuildInfo : uint8_t
 {
-    Status                  = 0,
-    Options                 = 1,
-    Log                     = 2,
-    BinaryType              = 3,
+    Status = 0,
+    Options = 1,
+    Log = 2,
+    BinaryType = 3,
     GlobalVariableTotalSize = 4,
 
     InvalidEnum = 5,
-    EnumCount   = 5,
+    EnumCount = 5,
 };
 
 template <>
@@ -561,21 +561,21 @@ std::ostream &operator<<(std::ostream &os, ProgramBuildInfo value);
 
 enum class ProgramInfo : uint8_t
 {
-    ReferenceCount          = 0,
-    Context                 = 1,
-    NumDevices              = 2,
-    Devices                 = 3,
-    Source                  = 4,
-    BinarySizes             = 5,
-    Binaries                = 6,
-    NumKernels              = 7,
-    KernelNames             = 8,
-    IL                      = 9,
+    ReferenceCount = 0,
+    Context = 1,
+    NumDevices = 2,
+    Devices = 3,
+    Source = 4,
+    BinarySizes = 5,
+    Binaries = 6,
+    NumKernels = 7,
+    KernelNames = 8,
+    IL = 9,
     ScopeGlobalCtorsPresent = 10,
     ScopeGlobalDtorsPresent = 11,
 
     InvalidEnum = 12,
-    EnumCount   = 12,
+    EnumCount = 12,
 };
 
 template <>
@@ -585,15 +585,15 @@ std::ostream &operator<<(std::ostream &os, ProgramInfo value);
 
 enum class SamplerInfo : uint8_t
 {
-    ReferenceCount   = 0,
-    Context          = 1,
+    ReferenceCount = 0,
+    Context = 1,
     NormalizedCoords = 2,
-    AddressingMode   = 3,
-    FilterMode       = 4,
-    Properties       = 5,
+    AddressingMode = 3,
+    FilterMode = 4,
+    Properties = 5,
 
     InvalidEnum = 6,
-    EnumCount   = 6,
+    EnumCount = 6,
 };
 
 template <>
@@ -603,4 +603,4 @@ std::ostream &operator<<(std::ostream &os, SamplerInfo value);
 
 }  // namespace cl
 
-#endif  // COMMON_PACKEDCLENUMS_AUTOGEN_H_
+#endif // COMMON_PACKEDCLENUMS_AUTOGEN_H_

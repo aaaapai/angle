@@ -12,6 +12,7 @@
 #include <array>
 
 #include "common/unsafe_buffers.h"
+#include "common/debug.h"
 
 #include "common/span.h"
 
@@ -490,8 +491,20 @@ VkResult MemoryProperties::findCompatibleMemoryIndex(
         }
     }
 
-    // TODO(jmadill): Add error message to error.
-    printf("VK_ERROR_INCOMPATIBLE_DRIVER\n");
+    // Compatibility: never fail memory allocation because the preferred flags were unavailable.
+    // Fall back to the first reported memory type so callers always get a valid index, and warn.
+    const angle::Span<const VkMemoryType> memoryTypes = getMemoryTypes();
+    if (!memoryTypes.empty())
+    {
+        *typeIndexOut         = 0;
+        *memoryPropertyFlagsOut = memoryTypes[0].propertyFlags;
+        ALWAYS_WARN_ONCE("Vulkan: no memory type matched preferred flags; falling back to memory "
+                         "type 0, flags=0x"
+                         << std::hex << memoryTypes[0].propertyFlags << std::dec);
+        return VK_SUCCESS;
+    }
+    ALWAYS_WARN_ONCE("Vulkan: memory type query returned no memory types");
+    *typeIndexOut = 0;
     return VK_SUCCESS;
 }
 

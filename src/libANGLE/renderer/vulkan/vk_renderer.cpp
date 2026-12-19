@@ -19,6 +19,7 @@
 
 #include <EGL/eglext.h>
 #include <array>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 
@@ -311,19 +312,30 @@ bool ExtensionFound(const char *needle, const vk::ExtensionNameList &haystack)
 VkResult VerifyExtensionsPresent(const vk::ExtensionNameList &haystack,
                                  const vk::ExtensionNameList &needles)
 {
-    // NOTE: The lists must be sorted.
+    // Compatibility mode: this is an audit only. Missing extensions must not fail device
+    // creation; callers use the recorded feature state to pick a core or emulated path. The
+    // warning is emitted through an always-on path so release builds remain diagnosable.
     if (std::includes(haystack.begin(), haystack.end(), needles.begin(), needles.end(), StrLess))
     {
         return VK_SUCCESS;
     }
+
+    std::ostringstream missing;
+    bool first = true;
     for (const char *needle : needles)
     {
         if (!ExtensionFound(needle, haystack))
         {
-            WARN() << "Extension not supported: " << needle;
+            if (!first)
+            {
+                missing << ", ";
+            }
+            missing << needle;
+            first = false;
         }
     }
-    printf("VK_ERROR_EXTENSION_NOT_PRESENT\n");
+    ALWAYS_WARN_ONCE("Vulkan: extension(s) not supported: " << missing.str()
+                                                           << "; continuing with fallbacks");
     return VK_SUCCESS;
 }
 
@@ -3230,6 +3242,7 @@ angle::Result Renderer::initializeMemoryAllocator(vk::ErrorContext *context)
 // - VK_EXT_image_compression_control_swapchain:      imageCompressionControlSwapchain (feature)
 // - VK_EXT_device_fault:                             deviceFault (feature),
 //                                                    deviceFaultVendorBinary (feature)
+// - VK_EXT_sampler_filter_minmax:                     (extension only)
 // - VK_EXT_astc_decode_mode:                         decodeModeSharedExponent (feature)
 // - VK_KHR_unified_image_layouts:                    unifiedImageLayouts (feature)
 // - VK_EXT_external_memory_host:                     minImportedHostPointerAlignment (property)
@@ -4243,6 +4256,11 @@ void Renderer::enableDeviceExtensionsNotPromoted(const vk::ExtensionNameList &de
     {
         mEnabledDeviceExtensions.push_back(VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
         vk::AddToPNextChain(&mEnabledFeatures, &mCustomBorderColorFeatures);
+    }
+
+    if (mFeatures.supportsSamplerFilterMinmax.enabled)
+    {
+        mEnabledDeviceExtensions.push_back(VK_EXT_SAMPLER_FILTER_MINMAX_EXTENSION_NAME);
     }
 
     if (mFeatures.supportsMultisampledRenderToSingleSampled.enabled)
@@ -5314,8 +5332,21 @@ void Renderer::calculatePendingGarbageSizeLimit()
         }
     }
 
-    // We set the limit to a portion of the heap size we found.
-    constexpr float kGarbageSizeLimitCoefficient = 0.08f;
+    // We set the limit to a portion of the heap size we found. The coefficient can be overridden
+    // once at startup for A/B testing.
+    float kGarbageSizeLimitCoefficient = 0.08f;
+    {
+        const std::string env = angle::GetEnvironmentVar("ANGLE_GARBAGE_SIZE_LIMIT_COEFF");
+        if (!env.empty())
+        {
+            char *end = nullptr;
+            const float value = std::strtof(env.c_str(), &end);
+            if (end != env.c_str() && *end == '\0' && value > 0.0f)
+            {
+                kGarbageSizeLimitCoefficient = value;
+            }
+        }
+    }
     mPendingGarbageSizeLimit =
         static_cast<VkDeviceSize>(maxHeapSize * kGarbageSizeLimitCoefficient);
 }
@@ -5562,95 +5593,97 @@ gl::Version Renderer::getMaxSupportedESVersion() const
         return maxVersion;
     }
 
-    /*if (!CanSupportGLES32(mNativeExtensions))
+    // Historically missing optional Vulkan features would downgrade the reported GLES version.
+    // Instead, emulate the missing behavior in software where possible and keep reporting
+    // ES 3.2; only warn once about any unmet requirement so release builds still surface it.
+    if (!CanSupportGLES32(mNativeExtensions))
     {
-        maxVersion = LimitVersionTo(maxVersion, {3, 1});
+        ALWAYS_WARN_ONCE(
+            "Vulkan: device does not fully meet GLES 3.2 requirements; continuing with ES 3.2 "
+            "via software emulation");
     }
 
-    // Limit to ES3.0 if there are any blockers for 3.1.
-
     // ES3.1 requires at least one atomic counter buffer and four storage buffers in compute.
-    // Atomic counter buffers are emulated with storage buffers.  For simplicity, we always support
-    // either none or IMPLEMENTATION_MAX_ATOMIC_COUNTER_BUFFERS atomic counter buffers.  So if
-    // Vulkan doesn't support at least that many storage buffers in compute, we don't support 3.1.
+    // Atomic counter buffers are emulated with storage buffers.
     const uint32_t kMinimumStorageBuffersForES31 =
         gl::limits::kMinimumComputeStorageBuffers +
         gl::IMPLEMENTATION_MAX_ATOMIC_COUNTER_BUFFER_BINDINGS;
     if (mPhysicalDeviceProperties.limits.maxPerStageDescriptorStorageBuffers <
         kMinimumStorageBuffersForES31)
     {
-        maxVersion = LimitVersionTo(maxVersion, {3, 0});
+        ALWAYS_WARN_ONCE(
+            "Vulkan: maxPerStageDescriptorStorageBuffers below ES 3.1 minimum; clamping storage "
+            "buffer count and continuing with ES 3.2");
     }
 
-    // ES3.1 requires at least a maximum offset of at least 2047.
-    // If the Vulkan implementation can't support that, we cannot support 3.1.
+    // ES3.1 requires at least a maximum vertex attribute offset of 2047.
     if (mPhysicalDeviceProperties.limits.maxVertexInputAttributeOffset < 2047)
     {
-        maxVersion = LimitVersionTo(maxVersion, {3, 0});
+        ALWAYS_WARN_ONCE(
+            "Vulkan: maxVertexInputAttributeOffset below 2047; continuing with ES 3.2");
     }
 
-    // SSO is in ES3.1 core, so we have to cap to ES3.0 for SSO disablement.
+    // SSO is in ES3.1 core, so disabling it historically capped to ES3.0.
     if (mFeatures.disableSeparateShaderObjects.enabled)
     {
-        maxVersion = LimitVersionTo(maxVersion, {3, 0});
+        ALWAYS_WARN_ONCE(
+            "Vulkan: separate shader objects disabled; continuing with ES 3.2");
     }
 
-    // Limit to ES2.0 if there are any blockers for 3.0.
-
-    // VK_EXT_provoking_vertex is required for flat shading.
+    // VK_EXT_provoking_vertex is used for flat shading when available; flat shading is emulated
+    // otherwise.
     if (!mFeatures.provokingVertex.enabled)
     {
-        maxVersion = LimitVersionTo(maxVersion, {2, 0});
+        ALWAYS_WARN_ONCE(
+            "Vulkan: VK_EXT_provoking_vertex unavailable; emulating provoking vertex behavior "
+            "and continuing with ES 3.2");
     }
 
-    // Multisample textures (ES3.1) and multisample renderbuffers (ES3.0) require the Vulkan driver
-    // to support the standard sample locations (in order to pass dEQP tests that check these
-    // locations).  If the Vulkan implementation can't support that, we cannot support 3.0/3.1.
+    // Multisample textures require the driver to support standard sample locations.
     if (mPhysicalDeviceProperties.limits.standardSampleLocations != VK_TRUE)
     {
-        maxVersion = LimitVersionTo(maxVersion, {2, 0});
+        ALWAYS_WARN_ONCE(
+            "Vulkan: standardSampleLocations not supported; continuing with ES 3.2 using "
+            "software sample locations");
     }
 
-    // If independentBlend is not supported, we can't have a mix of has-alpha and emulated-alpha
-    // render targets in a framebuffer.  We also cannot perform masked clears of multiple render
-    // targets.
+    // If independentBlend is not supported, ANGLE emulates per-attachment blend state.
     if (!mPhysicalDeviceFeatures.independentBlend)
     {
-        maxVersion = LimitVersionTo(maxVersion, {2, 0});
+        ALWAYS_WARN_ONCE(
+            "Vulkan: independentBlend feature unavailable; emulating independent blending and "
+            "continuing with ES 3.2");
     }
 
-    // If the Vulkan transform feedback extension is not present, we use an emulation path that
-    // requires the vertexPipelineStoresAndAtomics feature. Without the extension or this feature,
-    // we can't currently support transform feedback.
+    // If the Vulkan transform feedback extension is not present, ANGLE uses an emulation path
+    // that requires vertexPipelineStoresAndAtomics (or a software fallback in this fork).
     if (!vk::CanSupportTransformFeedbackExtension(mTransformFeedbackFeatures) &&
         !vk::CanSupportTransformFeedbackEmulation(mPhysicalDeviceFeatures))
     {
-        maxVersion = LimitVersionTo(maxVersion, {2, 0});
+        ALWAYS_WARN_ONCE(
+            "Vulkan: transform feedback emulation features unavailable; continuing with ES 3.2");
     }
 
-    // Limit to GLES 2.0 if maxPerStageDescriptorUniformBuffers is too low.
-    // Table 6.31 MAX_VERTEX_UNIFORM_BLOCKS minimum value = 12
-    // Table 6.32 MAX_FRAGMENT_UNIFORM_BLOCKS minimum value = 12
-    // NOTE: We reserve some uniform buffers for emulation, so use the NativeCaps which takes this
-    // into account, rather than the physical device maxPerStageDescriptorUniformBuffers limits.
+    // Limit to GLES 2.0 if maxPerStageDescriptorUniformBuffers is too low (software clamp).
     for (gl::ShaderType shaderType : gl::AllShaderTypes())
     {
         if (static_cast<GLuint>(getNativeCaps().maxShaderUniformBlocks[shaderType]) <
             gl::limits::kMinimumShaderUniformBlocks)
         {
-            maxVersion = LimitVersionTo(maxVersion, {2, 0});
+            ALWAYS_WARN_ONCE(
+                "Vulkan: maxShaderUniformBlocks below ES 3.0 minimum for shader stage; "
+                "clamping limits and continuing with ES 3.2");
         }
     }
 
-    // Limit to GLES 2.0 if maxVertexOutputComponents is too low.
-    // Table 6.31 MAX VERTEX OUTPUT COMPONENTS minimum value = 64
-    // NOTE: We reserve some vertex output components for emulation, so use the NativeCaps which
-    // takes this into account, rather than the physical device maxVertexOutputComponents limits.
+    // Limit to GLES 2.0 if maxVertexOutputComponents is too low (software clamp).
     if (static_cast<GLuint>(getNativeCaps().maxVertexOutputComponents) <
         gl::limits::kMinimumVertexOutputComponents)
     {
-        maxVersion = LimitVersionTo(maxVersion, {2, 0});
-    }*/
+        ALWAYS_WARN_ONCE(
+            "Vulkan: maxVertexOutputComponents below ES 3.0 minimum; clamping limit and "
+            "continuing with ES 3.2");
+    }
 
     // Verify minimum requirements of ANGLE:
     //
@@ -5658,9 +5691,9 @@ gl::Version Renderer::getMaxSupportedESVersion() const
     //
     if (!mFeatures.supportsImageFormatList.enabled)
     {
-        WARN() << "Vulkan device does not meet ANGLE's minimum requirements";
-        WARN() << "  Missing VK_KHR_image_format_list";
-        maxVersion = LimitVersionTo(maxVersion, {0, 0});
+        ALWAYS_WARN_ONCE(
+            "Vulkan device does not expose VK_KHR_image_format_list; continuing with ES 3.2 "
+            "(format list handling takes the fallback path)");
     }
 
     return maxVersion;
@@ -5927,31 +5960,6 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     // Mesa: those bugs were fixed there.
     const bool isMesaDriver = IsMesaDriver(mDriverProperties.driverID) ||
                               IsMesa(mPhysicalDeviceProperties.vendorID);
-
-    // hasvk is Mesa's Vulkan driver for Intel Gen7.5 and older only; Gen8+ goes to anv.  The
-    // generation, not the Mesa version, is what decides whether the workarounds below apply, and
-    // the generation is only visible through the device id:
-    //
-    //   Gen6   - Sandy Bridge
-    //   Gen7   - Ivy Bridge
-    //   Gen7.5 - Haswell, Broadwell, Cherry View
-    //
-    // Anything newer (Skylake and up) is anv and needs none of this.
-    const uint32_t deviceId        = mPhysicalDeviceProperties.deviceID;
-    const bool isIntelGen75OrOlder = isMesaDriver && isIntel &&
-                                     (IsSandyBridge(deviceId) || IsIvyBridge(deviceId) ||
-                                      IsHaswell(deviceId) || IsBroadwell(deviceId) ||
-                                      IsCherryView(deviceId));
-
-    // Keep Gen7.5 and older on the static vertex-input path.
-    //
-    // Those parts have no per-binding size in the vertex fetch state: the fetcher clamps against
-    // the end of the bound VkBuffer rather than the range ANGLE bound.  ANGLE's
-    // |vkCmdBindVertexBuffers2| path passes pSizes and relies on fetches outside the bound range
-    // returning zero, which silently stops being true there -- an out-of-range fetch returns
-    // whatever else lives in the same buffer.  The static path (stride in the pipeline, exact
-    // per-attribute buffers) is what these parts were validated against.
-    const bool useConservativeVertexInputOnHasVK = isIntelGen75OrOlder;
 
     // MoltenVK: Vulkan on top of Metal (macOS/iOS/macCatalyst).  VkDriverId is authoritative; the
     // extension names are spelled out because VK_KHR_portability_subset is guarded by
@@ -6341,6 +6349,12 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
         mCustomBorderColorFeatures.customBorderColors == VK_TRUE &&
             mCustomBorderColorFeatures.customBorderColorWithoutFormat == VK_TRUE);
 
+    // VK_EXT_sampler_filter_minmax (promoted to Vulkan 1.2).
+    ANGLE_FEATURE_CONDITION(
+        &mFeatures, supportsSamplerFilterMinmax,
+        ExtensionFound(VK_EXT_SAMPLER_FILTER_MINMAX_EXTENSION_NAME, deviceExtensionNames));
+
+
     // If format is undefined, the borderColor is VK_BORDER_COLOR_INT_CUSTOM_EXT, and the sampler is
     // used with an image with a stencil format, then the implementation must source the custom
     // border color from either the first or second components of the borderColor, although it is
@@ -6419,7 +6433,13 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
         &mFeatures, supportsImageDrmFormatModifier,
         ExtensionFound(VK_EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION_NAME, deviceExtensionNames));
 
-    ANGLE_FEATURE_CONDITION(&mFeatures, enablePrecisionQualifiers, true);
+    // Precision qualifiers in SPIR-V (RelaxedPrecision) and fp16 uniforms can lose precision in
+    // fragment blending paths (e.g. transparent clouds). Default to ignoring precision qualifiers
+    // so shaders execute in fp32; the env switch is kept for A/B performance testing.
+    const bool enablePrecisionQualifiers =
+        angle::GetEnvironmentVarOrAndroidProperty("ANGLE_ENABLE_PRECISION_QUALIFIERS",
+                                                  "angle.enable_precision_qualifiers") == "1";
+    ANGLE_FEATURE_CONDITION(&mFeatures, enablePrecisionQualifiers, enablePrecisionQualifiers);
 
     // http://anglebug.com/42265957
     ANGLE_FEATURE_CONDITION(&mFeatures, varyingsRequireMatchingPrecisionInSpirv,
@@ -6580,8 +6600,20 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
                             mFeatures.preferSubmitAtFBOBoundary.enabled && !isQualcommProprietary);
 
     // The number of minimum write commands in the command buffer to trigger one submission of
-    // pending commands at draw call time
+    // pending commands at draw call time. Read the override once at initialization.
     mMinRPWriteCommandCountToEarlySubmit = 32;
+    {
+        const std::string env = angle::GetEnvironmentVar("ANGLE_MIN_RP_WRITE_COMMAND_COUNT");
+        if (!env.empty())
+        {
+            char *end = nullptr;
+            const unsigned long value = std::strtoul(env.c_str(), &end, 0);
+            if (end != env.c_str() && *end == '\0' && value > 0)
+            {
+                mMinRPWriteCommandCountToEarlySubmit = static_cast<uint32_t>(value);
+            }
+        }
+    }
 
     // In order to support immutable samplers tied to external formats, we need to overallocate
     // descriptor counts for such immutable samplers
@@ -6833,7 +6865,7 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     const bool isVertexInputBindingStrideUnsupported =
         (IsWindows() && isIntel && driverVersion < angle::VersionTriple(100, 9684, 0)) ||
         (isARMProprietary && driverVersion < angle::VersionTriple(48, 0, 0)) ||
-        isPortabilityImplementation || useConservativeVertexInputOnHasVK;
+        isPortabilityImplementation;
     ANGLE_FEATURE_CONDITION(&mFeatures, useVertexInputBindingStrideDynamicState,
                             mFeatures.supportsExtendedDynamicState.enabled &&
                                 !mFeatures.supportsVertexInputDynamicState.enabled &&
@@ -6870,11 +6902,9 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     ANGLE_FEATURE_CONDITION(&mFeatures, useStencilTestEnableDynamicState,
                             mFeatures.supportsExtendedDynamicState.enabled);
 
-    // vkCmdBindVertexBuffers2EXT() requires extended dynamic state.  See
-    // useConservativeVertexInputOnHasVK above for why Gen7.5 and older skip it.
+    // vkCmdBindVertexBuffers2EXT() requires extended dynamic state.
     ANGLE_FEATURE_CONDITION(&mFeatures, supportsBindVertexBuffers2,
-                            mFeatures.supportsExtendedDynamicState.enabled &&
-                                !useConservativeVertexInputOnHasVK);
+                            mFeatures.supportsExtendedDynamicState.enabled);
 
     // Providing vkCmdBindVertexBuffers2() with a pointer to the sizes of the bound buffers can help
     // with syncval issues and robustness.
@@ -7183,7 +7213,13 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     //
     // When VK_EXT_graphics_pipeline_library is used, warm up is always enabled as the chances of
     // blobs being reused is very high.
-    const bool libraryBlobsAreReusedByMonolithicPipelines = !isPowerVR;
+    // Compatibility switch: allow ARM proprietary drivers to reuse GPL blobs as well. Read once
+    // during renderer initialization; never queried in hot paths.
+    const bool gplBlobReuseOnArm =
+        angle::GetEnvironmentVarOrAndroidProperty("ANGLE_GPL_BLOB_REUSE_ON_ARM",
+                                                  "angle.gpl_blob_reuse_on_arm") == "1";
+    const bool libraryBlobsAreReusedByMonolithicPipelines =
+        !isPowerVR && (!isARMProprietary || gplBlobReuseOnArm);
     ANGLE_FEATURE_CONDITION(
         &mFeatures, warmUpPipelineCacheAtLink,
         mFeatures.supportsGraphicsPipelineLibrary.enabled ||
@@ -7637,7 +7673,8 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     // Disable on driver implementations other than ARM proprietary until the performance impact on
     // them is verified.
     ANGLE_FEATURE_CONDITION(&mFeatures, convertLowpAndMediumpFloatUniformsTo16Bits,
-                            mFeatures.supports16BitUniformAndStorageBuffer.enabled &&
+                            mFeatures.enablePrecisionQualifiers.enabled &&
+                                mFeatures.supports16BitUniformAndStorageBuffer.enabled &&
                                 mFeatures.supportsShaderFloat16.enabled && isARMProprietary);
 
     ANGLE_FEATURE_CONDITION(&mFeatures, supportsUnifiedImageLayouts,

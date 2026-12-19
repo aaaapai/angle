@@ -443,6 +443,27 @@ bool ValidateDrawElementsInstancedBase(const Context *context,
                                        GLsizei primcount,
                                        GLuint baseinstance);
 
+// Shared-state variants used by multi-draw validation.  The boolean flags let the caller validate
+// batch-invariant draw state at most once across all sub-draws.
+bool ValidateDrawArraysInstancedBaseMulti(const Context *context,
+                                          angle::EntryPoint entryPoint,
+                                          PrimitiveMode mode,
+                                          GLint first,
+                                          GLsizei count,
+                                          GLsizei primcount,
+                                          GLuint baseinstance,
+                                          bool &drawBaseValidated);
+bool ValidateDrawElementsInstancedBaseMulti(const Context *context,
+                                            angle::EntryPoint entryPoint,
+                                            PrimitiveMode mode,
+                                            GLsizei count,
+                                            DrawElementsType type,
+                                            const void *indices,
+                                            GLsizei primcount,
+                                            GLuint baseinstance,
+                                            bool &elementsBaseValidated,
+                                            bool &drawBaseValidated);
+
 bool ValidateDrawInstancedANGLE(const Context *context, angle::EntryPoint entryPoint);
 
 bool ValidateGetUniformBase(const Context *context,
@@ -978,12 +999,13 @@ ANGLE_INLINE bool ValidateDrawInstancedCounts(const Context *context,
     return true;
 }
 
-ANGLE_INLINE bool ValidateDrawArraysCommon(const Context *context,
-                                           angle::EntryPoint entryPoint,
-                                           PrimitiveMode mode,
-                                           GLint first,
-                                           GLsizei count,
-                                           GLsizei primcount)
+ANGLE_INLINE bool ValidateDrawArraysCommonMulti(const Context *context,
+                                                angle::EntryPoint entryPoint,
+                                                PrimitiveMode mode,
+                                                GLint first,
+                                                GLsizei count,
+                                                GLsizei primcount,
+                                                bool &drawBaseValidated)
 {
     if (ANGLE_UNLIKELY(first < 0))
     {
@@ -999,8 +1021,17 @@ ANGLE_INLINE bool ValidateDrawArraysCommon(const Context *context,
             return false;
         }
 
-        // Early exit.
-        return ValidateDrawBase(context, entryPoint, mode);
+        // Early exit.  Draw state is shared by all sub-draws of a multi-draw call; validate it
+        // lazily on the first entry that needs it.
+        if (!drawBaseValidated)
+        {
+            if (ANGLE_UNLIKELY(!ValidateDrawBase(context, entryPoint, mode)))
+            {
+                return false;
+            }
+            drawBaseValidated = true;
+        }
+        return true;
     }
 
     if (primcount <= 0)
@@ -1011,15 +1042,39 @@ ANGLE_INLINE bool ValidateDrawArraysCommon(const Context *context,
             return false;
         }
         // Early exit.
-        return ValidateDrawBase(context, entryPoint, mode);
+        if (!drawBaseValidated)
+        {
+            if (ANGLE_UNLIKELY(!ValidateDrawBase(context, entryPoint, mode)))
+            {
+                return false;
+            }
+            drawBaseValidated = true;
+        }
+        return true;
     }
 
-    if (ANGLE_UNLIKELY(!ValidateDrawBase(context, entryPoint, mode)))
+    if (!drawBaseValidated)
     {
-        return false;
+        if (ANGLE_UNLIKELY(!ValidateDrawBase(context, entryPoint, mode)))
+        {
+            return false;
+        }
+        drawBaseValidated = true;
     }
 
     return ValidateDrawArraysAttribs(context, entryPoint, first, count);
+}
+
+ANGLE_INLINE bool ValidateDrawArraysCommon(const Context *context,
+                                           angle::EntryPoint entryPoint,
+                                           PrimitiveMode mode,
+                                           GLint first,
+                                           GLsizei count,
+                                           GLsizei primcount)
+{
+    bool drawBaseValidated = false;
+    return ValidateDrawArraysCommonMulti(context, entryPoint, mode, first, count, primcount,
+                                         drawBaseValidated);
 }
 
 // Validates <type> for indexed draw commands.  Kept separate from ValidateDrawElementsBase() for
@@ -1045,11 +1100,17 @@ ANGLE_INLINE bool ValidateDrawElementsType(const Context *context,
     return false;
 }
 
-ANGLE_INLINE bool ValidateDrawElementsBase(const Context *context,
-                                           angle::EntryPoint entryPoint,
-                                           PrimitiveMode mode,
-                                           DrawElementsType type)
+ANGLE_INLINE bool ValidateDrawElementsBaseMulti(const Context *context,
+                                                angle::EntryPoint entryPoint,
+                                                PrimitiveMode mode,
+                                                DrawElementsType type,
+                                                bool &elementsBaseValidated)
 {
+    if (elementsBaseValidated)
+    {
+        return true;
+    }
+
     if (ANGLE_UNLIKELY(!ValidateDrawElementsType(context, entryPoint, type)))
     {
         return false;
@@ -1072,18 +1133,31 @@ ANGLE_INLINE bool ValidateDrawElementsBase(const Context *context,
     }
 
     // Note that we are missing overflow checks for active transform feedback buffers.
+    elementsBaseValidated = true;
     return true;
 }
 
-ANGLE_INLINE bool ValidateDrawElementsCommon(const Context *context,
-                                             angle::EntryPoint entryPoint,
-                                             PrimitiveMode mode,
-                                             GLsizei count,
-                                             DrawElementsType type,
-                                             const void *indices,
-                                             GLsizei primcount)
+ANGLE_INLINE bool ValidateDrawElementsBase(const Context *context,
+                                           angle::EntryPoint entryPoint,
+                                           PrimitiveMode mode,
+                                           DrawElementsType type)
 {
-    if (ANGLE_UNLIKELY(!ValidateDrawElementsBase(context, entryPoint, mode, type)))
+    bool elementsBaseValidated = false;
+    return ValidateDrawElementsBaseMulti(context, entryPoint, mode, type, elementsBaseValidated);
+}
+
+ANGLE_INLINE bool ValidateDrawElementsCommonMulti(const Context *context,
+                                                  angle::EntryPoint entryPoint,
+                                                  PrimitiveMode mode,
+                                                  GLsizei count,
+                                                  DrawElementsType type,
+                                                  const void *indices,
+                                                  GLsizei primcount,
+                                                  bool &elementsBaseValidated,
+                                                  bool &drawBaseValidated)
+{
+    if (ANGLE_UNLIKELY(
+            !ValidateDrawElementsBaseMulti(context, entryPoint, mode, type, elementsBaseValidated)))
     {
         return false;
     }
@@ -1129,13 +1203,26 @@ ANGLE_INLINE bool ValidateDrawElementsCommon(const Context *context,
             return false;
         }
 
-        // Early exit.
-        return ValidateDrawBase(context, entryPoint, mode);
+        // Early exit.  Draw state is shared by all sub-draws of a multi-draw call; validate it
+        // lazily on the first entry that needs it.
+        if (!drawBaseValidated)
+        {
+            if (ANGLE_UNLIKELY(!ValidateDrawBase(context, entryPoint, mode)))
+            {
+                return false;
+            }
+            drawBaseValidated = true;
+        }
+        return true;
     }
 
-    if (ANGLE_UNLIKELY(!ValidateDrawBase(context, entryPoint, mode)))
+    if (!drawBaseValidated)
     {
-        return false;
+        if (ANGLE_UNLIKELY(!ValidateDrawBase(context, entryPoint, mode)))
+        {
+            return false;
+        }
+        drawBaseValidated = true;
     }
 
     if (!elementArrayBuffer)
@@ -1213,6 +1300,20 @@ ANGLE_INLINE bool ValidateDrawElementsCommon(const Context *context,
     }
 
     return true;
+}
+
+ANGLE_INLINE bool ValidateDrawElementsCommon(const Context *context,
+                                             angle::EntryPoint entryPoint,
+                                             PrimitiveMode mode,
+                                             GLsizei count,
+                                             DrawElementsType type,
+                                             const void *indices,
+                                             GLsizei primcount)
+{
+    bool elementsBaseValidated = false;
+    bool drawBaseValidated     = false;
+    return ValidateDrawElementsCommonMulti(context, entryPoint, mode, count, type, indices,
+                                           primcount, elementsBaseValidated, drawBaseValidated);
 }
 
 ANGLE_INLINE bool ValidateBindVertexArrayBase(const Context *context,

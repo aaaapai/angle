@@ -183,6 +183,8 @@ void GLES1State::initialize(const Context *context, const PrivateState *state)
     mPointParameters.pointSizeMax = caps.maxAliasedPointSize;
 
     mDirtyBits.set();
+    // Initial state is not a compat-profile use; only real API mutations set this.
+    mEverUsed = false;
 }
 
 void GLES1State::setAlphaTestParameters(AlphaTestFunc func, GLfloat ref)

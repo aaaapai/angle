@@ -11,8 +11,8 @@
 #include "libANGLE/renderer/cl_types.h"
 
 #include "anglebase/no_destructor.h"
+#include "common/hash_containers.h"
 
-#include <unordered_set>
 
 namespace rx
 {
@@ -20,7 +20,7 @@ namespace rx
 // Extract numeric version from OpenCL version string
 cl_version ExtractCLVersion(const std::string &version);
 
-using CLExtensionSet = std::unordered_set<std::string>;
+using CLExtensionSet = angle::HashSet<std::string>;
 
 // Get a set of OpenCL extensions which are supported to be passed through
 inline const CLExtensionSet &GetSupportedCLExtensions()

@@ -21,16 +21,16 @@
 namespace egl
 {
 
-template <typename Enum>
+template<typename Enum>
 Enum FromEGLenum(EGLenum from);
 
 enum class ColorSpace : uint8_t
 {
-    sRGB   = 0,
+    sRGB = 0,
     Linear = 1,
 
     InvalidEnum = 2,
-    EnumCount   = 2,
+    EnumCount = 2,
 };
 
 template <>
@@ -40,12 +40,12 @@ std::ostream &operator<<(std::ostream &os, ColorSpace value);
 
 enum class CompositorTiming : uint8_t
 {
-    CompositeDeadline        = 0,
-    CompositInterval         = 1,
+    CompositeDeadline = 0,
+    CompositInterval = 1,
     CompositToPresentLatency = 2,
 
     InvalidEnum = 3,
-    EnumCount   = 3,
+    EnumCount = 3,
 };
 
 template <>
@@ -55,13 +55,13 @@ std::ostream &operator<<(std::ostream &os, CompositorTiming value);
 
 enum class ContextPriority : uint8_t
 {
-    Low      = 0,
-    Medium   = 1,
-    High     = 2,
+    Low = 0,
+    Medium = 1,
+    High = 2,
     Realtime = 3,
 
     InvalidEnum = 4,
-    EnumCount   = 4,
+    EnumCount = 4,
 };
 
 template <>
@@ -72,12 +72,12 @@ std::ostream &operator<<(std::ostream &os, ContextPriority value);
 enum class MessageType : uint8_t
 {
     Critical = 0,
-    Error    = 1,
-    Warn     = 2,
-    Info     = 3,
+    Error = 1,
+    Warn = 2,
+    Info = 3,
 
     InvalidEnum = 4,
-    EnumCount   = 4,
+    EnumCount = 4,
 };
 
 template <>
@@ -87,16 +87,16 @@ std::ostream &operator<<(std::ostream &os, MessageType value);
 
 enum class ObjectType : uint8_t
 {
-    Thread  = 0,
+    Thread = 0,
     Display = 1,
     Context = 2,
     Surface = 3,
-    Image   = 4,
-    Sync    = 5,
-    Stream  = 6,
+    Image = 4,
+    Sync = 5,
+    Stream = 6,
 
     InvalidEnum = 7,
-    EnumCount   = 7,
+    EnumCount = 7,
 };
 
 template <>
@@ -107,11 +107,11 @@ std::ostream &operator<<(std::ostream &os, ObjectType value);
 enum class TextureFormat : uint8_t
 {
     NoTexture = 0,
-    RGB       = 1,
-    RGBA      = 2,
+    RGB = 1,
+    RGBA = 2,
 
     InvalidEnum = 3,
-    EnumCount   = 3,
+    EnumCount = 3,
 };
 
 template <>
@@ -121,18 +121,18 @@ std::ostream &operator<<(std::ostream &os, TextureFormat value);
 
 enum class Timestamp : uint8_t
 {
-    RequestedPresentTime            = 0,
-    RenderingCompleteTime           = 1,
-    CompositionLatchTime            = 2,
-    FirstCompositionStartTime       = 3,
-    LastCompositionStartTime        = 4,
+    RequestedPresentTime = 0,
+    RenderingCompleteTime = 1,
+    CompositionLatchTime = 2,
+    FirstCompositionStartTime = 3,
+    LastCompositionStartTime = 4,
     FirstCompositionGPUFinishedTime = 5,
-    DisplayPresentTime              = 6,
-    DequeueReadyTime                = 7,
-    ReadsDoneTime                   = 8,
+    DisplayPresentTime = 6,
+    DequeueReadyTime = 7,
+    ReadsDoneTime = 8,
 
     InvalidEnum = 9,
-    EnumCount   = 9,
+    EnumCount = 9,
 };
 
 template <>
@@ -142,4 +142,4 @@ std::ostream &operator<<(std::ostream &os, Timestamp value);
 
 }  // namespace egl
 
-#endif  // COMMON_PACKEDEGLENUMS_AUTOGEN_H_
+#endif // COMMON_PACKEDEGLENUMS_AUTOGEN_H_

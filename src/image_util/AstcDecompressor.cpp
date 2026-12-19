@@ -8,7 +8,6 @@
 
 #include <array>
 #include <future>
-#include <unordered_map>
 
 #include "astcenc.h"
 #include "common/SimpleMutex.h"
@@ -17,6 +16,7 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "common/hash_containers.h"
 
 namespace angle
 {
@@ -138,7 +138,7 @@ class AstcDecompressorContextCache
         }
     };
 
-    std::unordered_map<Key, Value, KeyHash> mContexts;
+    angle::HashMap<Key, Value, KeyHash> mContexts;
 };
 
 struct DecompressTask : public Closure

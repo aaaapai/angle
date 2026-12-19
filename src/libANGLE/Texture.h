@@ -436,6 +436,9 @@ class Texture final : public RefCountObject<TextureID>,
     void setSRGBDecode(const Context *context, GLenum sRGBDecode);
     GLenum getSRGBDecode() const;
 
+    void setReductionMode(const Context *context, GLenum reductionMode);
+    GLenum getReductionMode() const;
+
     void setSRGBOverride(const Context *context, GLenum sRGBOverride);
     GLenum getSRGBOverride() const;
 
@@ -780,6 +783,7 @@ class Texture final : public RefCountObject<TextureID>,
         DIRTY_BIT_COMPARE_MODE,
         DIRTY_BIT_COMPARE_FUNC,
         DIRTY_BIT_SRGB_DECODE,
+        DIRTY_BIT_REDUCTION_MODE,
         DIRTY_BIT_SRGB_OVERRIDE,
         DIRTY_BIT_BORDER_COLOR,
 

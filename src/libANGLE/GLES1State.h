@@ -273,6 +273,15 @@ class GLES1State final : angle::NonCopyable
 
     void setAllDirty() { mDirtyBits.set(); }
 
+    // Compatibility profile: sticky flag set once any GLES1 state is touched. Allows ES2+ contexts
+    // to lazily activate the fixed-function path without checking state on every draw.
+    void markUsed()
+    {
+        mEverUsed = true;
+        mDirtyBits.set();
+    }
+    bool wasUsed() const { return mEverUsed; }
+
   private:
     friend class PrivateState;
     friend class GLES1Renderer;
@@ -282,8 +291,13 @@ class GLES1State final : angle::NonCopyable
 
     using DirtyBits = angle::BitSet<DIRTY_GLES1_MAX>;
     DirtyBits mDirtyBits;
+    bool mEverUsed = false;
 
-    void setDirty(DirtyGles1Type type) { mDirtyBits.set(type); }
+    void setDirty(DirtyGles1Type type)
+    {
+        mEverUsed = true;
+        mDirtyBits.set(type);
+    }
     void clearDirty() { mDirtyBits.reset(); }
     void clearDirtyBits(const DirtyGles1Type &bitset) { mDirtyBits &= ~bitset; }
     bool isDirty(DirtyGles1Type type) const { return mDirtyBits.test(type); }

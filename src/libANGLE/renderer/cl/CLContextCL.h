@@ -13,8 +13,8 @@
 #include "libANGLE/renderer/CLContextImpl.h"
 
 #include "common/SynchronizedValue.h"
+#include "common/hash_containers.h"
 
-#include <unordered_set>
 
 namespace rx
 {
@@ -84,9 +84,9 @@ class CLContextCL : public CLContextImpl
   private:
     struct Mutable
     {
-        std::unordered_set<const _cl_mem *> mMemories;
-        std::unordered_set<const _cl_sampler *> mSamplers;
-        std::unordered_set<const _cl_command_queue *> mDeviceQueues;
+        angle::HashSet<const _cl_mem *> mMemories;
+        angle::HashSet<const _cl_sampler *> mSamplers;
+        angle::HashSet<const _cl_command_queue *> mDeviceQueues;
     };
     using MutableData = angle::SynchronizedValue<Mutable>;
 

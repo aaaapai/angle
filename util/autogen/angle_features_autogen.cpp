@@ -508,6 +508,7 @@ constexpr PackedEnumMap<Feature, const char *> kFeatureNames = {{
     {Feature::SupportsRoundingModeRtzFp64, "supportsRoundingModeRtzFp64"},
     {Feature::SupportsSampleMaskDynamicState, "supportsSampleMaskDynamicState"},
     {Feature::SupportsSampler2dViewOf3d, "supportsSampler2dViewOf3d"},
+    {Feature::SupportsSamplerFilterMinmax, "supportsSamplerFilterMinmax"},
     {Feature::SupportsSamplerMirrorClampToEdge, "supportsSamplerMirrorClampToEdge"},
     {Feature::SupportsShaderAtomicInt64, "supportsShaderAtomicInt64"},
     {Feature::SupportsShaderDemoteToHelperInvocation, "supportsShaderDemoteToHelperInvocation"},

@@ -157,8 +157,7 @@ class TranslatorMetalReflection
         return interfaceBlockBindings;
     }
 
-    void setMetalTextureArgumentCount(size_t count) { metalTextureArgumentCount = count; }
-    size_t getMetalTextureArgumentCount() const { return metalTextureArgumentCount; }
+    angle::HashMap<std::string, uint32_t> interfaceBlockBindings;
 
     angle::HashMap<std::string, uint32_t> interfaceBlockBindings;
 
