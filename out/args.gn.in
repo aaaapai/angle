@@ -288,6 +288,8 @@ target_os = "android"
 android_ndk_api_level = 26
 angle_use_android_tls_slot = true
 enable_unused_resource_stripping = true
+# WebGPU 后端在 Android 上默认关闭（base 中 angle_enable_wgpu = false）。
+# 需要时显式设置 angle_enable_wgpu = true，并先检出 third_party/dawn。
 
 
 # ==SECTION:platform-ios==

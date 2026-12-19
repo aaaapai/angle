@@ -604,7 +604,7 @@ bool IsConfigAllowlisted(const SystemInfo &systemInfo, const PlatformParameters 
             }
         }
 
-        // Currently we support the GLES and Vulkan back-ends on Android.
+        // Currently we support the GLES, Vulkan and WebGPU back-ends on Android.
         switch (param.getRenderer())
         {
             case EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE:
@@ -620,6 +620,8 @@ bool IsConfigAllowlisted(const SystemInfo &systemInfo, const PlatformParameters 
                 {
                     return false;
                 }
+                return true;
+            case EGL_PLATFORM_ANGLE_TYPE_WEBGPU_ANGLE:
                 return true;
             default:
                 return false;

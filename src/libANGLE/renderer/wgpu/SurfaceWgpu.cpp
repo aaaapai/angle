@@ -249,9 +249,10 @@ egl::Error WindowSurfaceWgpu::releaseTexImage(const gl::Context *context, EGLint
     return egl::NoError();
 }
 
-void WindowSurfaceWgpu::setSwapInterval(const egl::ThreadSafeDisplay *display, EGLint interval)
+void WindowSurfaceWgpu::setSwapInterval(const egl::ThreadSafeDisplay *, EGLint)
 {
-    UNIMPLEMENTED();
+    // The front-end tracks EGL_SWAP_INTERVAL. The present mode is selected from the surface
+    // capabilities in initializeImpl() and is not remapped when the swap interval changes.
 }
 
 gl::Extents WindowSurfaceWgpu::getSize() const
@@ -261,8 +262,7 @@ gl::Extents WindowSurfaceWgpu::getSize() const
 
 EGLint WindowSurfaceWgpu::getSwapBehavior() const
 {
-    UNIMPLEMENTED();
-    return 0;
+    return EGL_BUFFER_DESTROYED;
 }
 
 angle::Result WindowSurfaceWgpu::initializeContents(const gl::Context *context,

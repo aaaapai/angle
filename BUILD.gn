@@ -626,7 +626,7 @@ template("angle_common_lib") {
       libs = [ "dl" ]
     }
 
-    if (is_android && (angle_enable_gl || angle_enable_vulkan)) {
+    if (is_android && (angle_enable_gl || angle_enable_vulkan || angle_enable_wgpu)) {
       # In API level 26 ANativeWindow APIs were moved from libandroid.so
       # into a separate library, libnativewindow.so
       if (ndk_api_level_at_least_26) {
@@ -1101,7 +1101,7 @@ config("libANGLE_config") {
                              # are not enabled.
   }
 
-  if (is_android && (angle_enable_gl || angle_enable_vulkan)) {
+  if (is_android && (angle_enable_gl || angle_enable_vulkan || angle_enable_wgpu)) {
     # In API level 26 ANativeWindow APIs were moved from libandroid.so
     # into a separate library, libnativewindow.so
     if (ndk_api_level_at_least_26) {

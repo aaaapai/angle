@@ -81,6 +81,13 @@ if (is_mac || is_ios) {
   ]
 }
 
+if (is_android) {
+  wgpu_backend_sources += [
+    "android/WindowSurfaceWgpuAndroid.cpp",
+    "android/WindowSurfaceWgpuAndroid.h",
+  ]
+}
+
 if (angle_use_x11) {
   wgpu_backend_sources += [
     "linux/x11/WindowSurfaceWgpuX11.cpp",

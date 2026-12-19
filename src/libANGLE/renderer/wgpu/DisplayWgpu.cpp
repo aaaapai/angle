@@ -25,6 +25,10 @@
 
 #include "EGL/eglext.h"
 
+#if defined(ANGLE_PLATFORM_ANDROID)
+#    include <android/native_window.h>
+#endif
+
 // The wgpu backend only provides a window surface when a window system is available. On Linux
 // that requires X11 or Wayland; every other supported platform always has one. When it is
 // unavailable (e.g. the ChromeOS wgpu build) CreateWgpuWindowSurface is stubbed out below and no
@@ -257,7 +261,11 @@ egl::Error DisplayWgpu::validateExternalWebGPUTexture(EGLClientBuffer buffer,
 
 bool DisplayWgpu::isValidNativeWindow(EGLNativeWindowType window) const
 {
+#if defined(ANGLE_PLATFORM_ANDROID)
+    return window != nullptr && ANativeWindow_getFormat(window) >= 0;
+#else
     return true;
+#endif
 }
 
 std::string DisplayWgpu::getRendererDescription()
