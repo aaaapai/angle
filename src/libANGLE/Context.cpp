@@ -7247,7 +7247,7 @@ void Context::multiDrawElementsBaseVertex(PrimitiveMode mode,
                                           GLsizei drawcount,
                                           const GLint *basevertex)
 {
-    if (noopMultiDraw(drawcount))
+    if (noopMultiDraw(mode, count, drawcount))
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopMultiDrawEvent());
         return;
