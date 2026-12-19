@@ -112,8 +112,8 @@ angle_extra_cflags = [
   "-mllvm",
   "-inline-threshold=350",
   "-mllvm",
-  "-inlinehint-threshold=500",
-  "-flto",
+  "-inlinehint-threshold=600",
+  "-flto=thin",
   "-D_FILE_OFFSET_BITS=64",
   "-D__USE_BSD",
   "-D_ALLBSD_SOURCE",
@@ -136,8 +136,8 @@ angle_extra_cflags_cc = [
   "-mllvm",
   "-inline-threshold=350",
   "-mllvm",
-  "-inlinehint-threshold=500",
-  "-flto",
+  "-inlinehint-threshold=600",
+  "-flto=thin",
   "-D_FILE_OFFSET_BITS=64",
   "-D__USE_BSD",
   "-D_ALLBSD_SOURCE",
@@ -148,8 +148,8 @@ angle_extra_cflags_cc = [
 angle_extra_ldflags = [
   "-fuse-ld=lld",
   "-Wl,--gc-sections",
-  "-flto",
-  "-Wl,--lto-O3",
+  "-flto=thin",
+  "-Wl,--lto-O2",
   "-Wl,-O3",
   "-Wl,--as-needed",
 ]
@@ -356,7 +356,7 @@ strip_debug_info = false
 # iOS ldflags
 angle_extra_ldflags = [
   "-fuse-ld=lld",
-  "-flto",
+  "-flto=thin",
   "-Wl,-O3",
 ]
 

@@ -43,13 +43,15 @@ runs:
       uses: actions/cache@main
       with:
         path: |
+          .gclient
+          .gclient_entries
           depot_tools
           third_party/llvm-build
           tools/flex-bison
           build/linux
           third_party/rust-toolchain
           tools/glslang
-        key: depot-tools-${{ runner.os }}-${{ inputs.platform }}-v1
+        key: depot-tools-${{ runner.os }}-${{ inputs.platform }}-v2
         restore-keys: |
           depot-tools-${{ runner.os }}-${{ inputs.platform }}-
 
@@ -68,10 +70,7 @@ runs:
       shell: bash
       run: |
         export PATH=`pwd`/depot_tools:$PATH
-        # DEPS 只在 ANGLE 升级依赖时变化，而这个 workflow 由手动的 workflow_dispatch 触发。
-        # depot_tools / llvm-build 由上面的 cache 步骤提供，所以只要它们还在，就可以直接跳过
-        # sync —— 这是整个 job 里最耗时的一步（2~5 分钟纯网络 IO）。
-        if [ -f .gclient ] && [ -d third_party/llvm-build ] && [ -x depot_tools/gclient ]; then
+        if [ -f .gclient ] && [ -f .gclient_entries ] && [ -d third_party/llvm-build ] && [ -d build/config ] && [ -x depot_tools/gclient ]; then
           echo "[gclient] deps already present, skipping sync"
         else
           if [ ! -f .gclient ]; then
@@ -90,7 +89,7 @@ runs:
       uses: hendrikmuhs/ccache-action@main
       with:
         key: angle-ccache-${{ runner.os }}-${{ inputs.platform }}-${{ inputs.arch }}
-        max-size: '2G'
+        max-size: '3G'
         update-package-index: false
         restore: true
         variant: 'ccache'
@@ -113,15 +112,21 @@ runs:
       env:
         CCACHE_COMPRESS: 'true'
         CCACHE_COMPRESSLEVEL: '6'
-        CCACHE_MAXSIZE: '2G'
+        CCACHE_MAXSIZE: '3G'
         CCACHE_NOHASHDIR: 'true'
         CCACHE_SLOPPINESS: 'time_macros,include_file_ctime,include_file_mtime,file_stat_matches'
         CCACHE_BASEDIR: ${{ github.workspace }}
+        CCACHE_DEBUG: 'false'
       run: |
         export PATH=`pwd`/depot_tools:$PATH
-        gn gen "out/${{ inputs.out-dir }}" --threads=8
+        NCPU=$(getconf _NPROCESSORS_ONLN)
+        t0=$SECONDS
+        gn gen "out/${{ inputs.out-dir }}" --threads=$NCPU
+        echo "[timing] gn gen: $((SECONDS-t0))s"
+        t1=$SECONDS
         ccache -z
-        autoninja -C "out/${{ inputs.out-dir }}" -j 8
+        autoninja -C "out/${{ inputs.out-dir }}" -j $(( NCPU * 2 ))
+        echo "[timing] ninja: $((SECONDS-t1))s"
         echo "=== ccache statistics ==="
         ccache -s
 
