@@ -6,6 +6,7 @@
 // BuildSPIRV: Helper for OutputSPIRV to build SPIR-V.
 //
 
+#include "common/hash_containers.h"
 #include "compiler/translator/spirv/BuildSPIRV.h"
 #include "common/unsafe_buffers.h"
 
@@ -692,10 +693,14 @@ SPIRVBuilder::SPIRVBuilder(TCompiler *compiler,
         addCapability(spv::CapabilityTessellation);
     }
 
-    // Always enable StorageImageWriteWithoutFormat to support writeonly image3D without explicit format.
-    if (!(std::getenv("ANGLE_DISABLED_STORAGEIMAGE_EXTENDEDCAP"))) {
-      addCapability(spv::CapabilityStorageImageWriteWithoutFormat);
-      addCapability(spv::CapabilityStorageImageExtendedFormats);
+    // Always enable the storage image capabilities needed by ES 3.1 shaders to work without
+    // explicit image formats and with extended formats, even if the Vulkan device lacks the
+    // corresponding optional shaderStorageImage* features.
+    if (!(std::getenv("ANGLE_DISABLED_STORAGEIMAGE_EXTENDEDCAP")))
+    {
+        addCapability(spv::CapabilityStorageImageWriteWithoutFormat);
+        addCapability(spv::CapabilityStorageImageReadWithoutFormat);
+        addCapability(spv::CapabilityStorageImageExtendedFormats);
     }
 
     predefineCommonTypes();

@@ -8,6 +8,7 @@
 #define COMPILER_TRANSLATOR_MSL_H_
 
 #include "compiler/translator/Compiler.h"
+#include "common/hash_containers.h"
 
 namespace sh
 {
@@ -20,18 +21,18 @@ class DriverUniform;
 class DriverUniformMetal;
 class TOutputMSL;
 class TranslatorMetalReflection;
-typedef std::unordered_map<size_t, std::string> originalNamesMap;
-typedef std::unordered_map<std::string, size_t> samplerBindingMap;
-typedef std::unordered_map<std::string, size_t> textureBindingMap;
-typedef std::unordered_map<int, int> rwTextureBindingMap;  // GLSL image -> mtl read_write texture.
-typedef std::unordered_map<std::string, size_t> userUniformBufferBindingMap;
+typedef angle::HashMap<size_t, std::string> originalNamesMap;
+typedef angle::HashMap<std::string, size_t> samplerBindingMap;
+typedef angle::HashMap<std::string, size_t> textureBindingMap;
+typedef angle::HashMap<int, int> rwTextureBindingMap;  // GLSL image -> mtl read_write texture.
+typedef angle::HashMap<std::string, size_t> userUniformBufferBindingMap;
 typedef std::pair<size_t, size_t> uboBindingInfo;
 struct UBOBindingInfo
 {
     size_t bindIndex = 0;
     size_t arraySize = 0;
 };
-typedef std::unordered_map<std::string, UBOBindingInfo> uniformBufferBindingMap;
+typedef angle::HashMap<std::string, UBOBindingInfo> uniformBufferBindingMap;
 
 namespace mtl
 {
@@ -150,12 +151,12 @@ class TranslatorMetalReflection
     {
         interfaceBlockBindings.insert({name, binding});
     }
-    std::unordered_map<std::string, uint32_t> getInterfaceBlockBindings() const
+    angle::HashMap<std::string, uint32_t> getInterfaceBlockBindings() const
     {
         return interfaceBlockBindings;
     }
 
-    std::unordered_map<std::string, uint32_t> interfaceBlockBindings;
+    angle::HashMap<std::string, uint32_t> interfaceBlockBindings;
 
         void reset()
     {

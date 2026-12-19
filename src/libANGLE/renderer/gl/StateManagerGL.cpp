@@ -4090,7 +4090,18 @@ angle::Result StateManagerGL::syncState(const gl::Context *context,
                 break;
             }
             case gl::state::DIRTY_BIT_SAMPLE_SHADING:
-                // Nothing to do until OES_sample_shading is implemented.
+                if (mFunctions->minSampleShading != nullptr)
+                {
+                    if (state.isSampleShadingEnabled())
+                    {
+                        mFunctions->enable(GL_SAMPLE_SHADING);
+                    }
+                    else
+                    {
+                        mFunctions->disable(GL_SAMPLE_SHADING);
+                    }
+                    mFunctions->minSampleShading(state.getMinSampleShading());
+                }
                 break;
             case gl::state::DIRTY_BIT_PATCH_VERTICES:
                 // Nothing to do until EXT_tessellation_shader is implemented.

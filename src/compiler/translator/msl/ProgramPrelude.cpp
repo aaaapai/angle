@@ -17,6 +17,7 @@
 #include "compiler/translator/msl/ProgramPrelude.h"
 #include "compiler/translator/tree_util/IntermTraverse.h"
 #include "compiler/translator/util.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 
@@ -303,8 +304,8 @@ class ProgramPrelude : public TIntermTraverser
     TInfoSinkBase &mOut;
     const bool mEmulateSamplerCompareGradient;
     const bool mObscureIndirectIndicesWithExtractBits;
-    std::unordered_set<LineTag> mEmitted;
-    std::unordered_set<const TSymbol *> mHandled;
+    angle::HashSet<LineTag> mEmitted;
+    angle::HashSet<const TSymbol *> mHandled;
     const FuncToEmitter mFuncToEmitter = BuildFuncToEmitter();
 };
 

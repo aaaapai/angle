@@ -11,6 +11,7 @@
 #include "compiler/translator/tree_util/BuiltIn.h"
 #include "compiler/translator/tree_util/IntermNode_util.h"
 #include "compiler/translator/tree_util/ReplaceVariable.h"
+#include "common/hash_containers.h"
 
 namespace sh
 {
@@ -119,7 +120,7 @@ class FindInterpolantsTraverser : public TIntermTraverser
 
     bool usesSampleInterpolation() const { return mUsesSampleInterpolation; }
 
-    const std::unordered_set<const TVariable *> &getInterpolants() const { return mInterpolants; }
+    const angle::HashSet<const TVariable *> &getInterpolants() const { return mInterpolants; }
 
     TIntermFunctionDefinition *getFlipFunctionDefinition() { return mFlipFunction; }
 
@@ -127,7 +128,7 @@ class FindInterpolantsTraverser : public TIntermTraverser
     const DriverUniformMetal *mDriverUniforms;
 
     bool mUsesSampleInterpolation;
-    std::unordered_set<const TVariable *> mInterpolants;
+    angle::HashSet<const TVariable *> mInterpolants;
     TIntermFunctionDefinition *mFlipFunction = nullptr;
 };
 

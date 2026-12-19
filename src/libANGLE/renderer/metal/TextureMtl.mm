@@ -2078,6 +2078,7 @@ angle::Result TextureMtl::syncState(const gl::Context *context,
             case gl::Texture::DIRTY_BIT_MIN_LOD:
             case gl::Texture::DIRTY_BIT_MAX_LOD:
             case gl::Texture::DIRTY_BIT_SRGB_DECODE:
+            case gl::Texture::DIRTY_BIT_REDUCTION_MODE:
             case gl::Texture::DIRTY_BIT_BORDER_COLOR:
                 // Buffer texture 也用这个标记，但下面 bindToShader 的 buffer 分支不读它。
                 mMetalSamplerState = nil;

@@ -180,7 +180,8 @@
         "BorderColor": "GL_TEXTURE_BORDER_COLOR",
         "MaxAnisotropy": "GL_TEXTURE_MAX_ANISOTROPY_EXT",
         "SrgbDecode": "GL_TEXTURE_SRGB_DECODE_EXT",
-        "LodBiasQCOM": "GL_TEXTURE_LOD_BIAS_QCOM"
+        "LodBiasQCOM": "GL_TEXTURE_LOD_BIAS_QCOM",
+        "ReductionMode": "GL_TEXTURE_REDUCTION_MODE_EXT"
     },
     "ShaderParameter":
     {

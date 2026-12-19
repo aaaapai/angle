@@ -1147,6 +1147,7 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     std::set<std::string> mStaticStrings;
 
     // GLES1 renderer state
+    void ensureGLES1Renderer();
     std::unique_ptr<GLES1Renderer> mGLES1Renderer;
 
     // Current/lost context flags

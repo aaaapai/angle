@@ -596,7 +596,8 @@ inline constexpr const char *kPointSizeArrayExtensionNotEnabled = "GL_OES_point_
 inline constexpr const char *kProgramDoesNotExist = "Program doesn't exist.";
 inline constexpr const char *kProgramInterfaceMustBeProgramOutput = "programInterface must be set to GL_PROGRAM_OUTPUT.";
 inline constexpr const char *kProgramNotBound = "A program must be bound.";
-inline constexpr const char *kProgramNotLinked = "Program not linked.";
+inline constexpr const char *kProgramNotLinked =
+    "Program is not linked; link the program successfully before using it.";
 inline constexpr const char *kQueryActive = "Query is active.";
 inline constexpr const char *kQueryInactive = "Query is not active.";
 inline constexpr const char *kQueryTargetMismatch = "Query type does not match target.";

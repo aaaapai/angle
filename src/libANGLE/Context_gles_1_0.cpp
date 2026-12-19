@@ -109,17 +109,23 @@ void Context::vertexPointer(GLint size, VertexAttribType type, GLsizei stride, c
 // GL_OES_draw_texture
 void Context::drawTexf(float x, float y, float z, float width, float height)
 {
+    getMutableGLES1State()->markUsed();
+    ensureGLES1Renderer();
     mGLES1Renderer->drawTexture(this, &mState, getMutableGLES1State(), x, y, z, width, height);
 }
 
 void Context::drawTexfv(const GLfloat *coords)
 {
+    getMutableGLES1State()->markUsed();
+    ensureGLES1Renderer();
     ANGLE_UNSAFE_TODO(mGLES1Renderer->drawTexture(this, &mState, getMutableGLES1State(), coords[0],
                                                   coords[1], coords[2], coords[3], coords[4]));
 }
 
 void Context::drawTexi(GLint x, GLint y, GLint z, GLint width, GLint height)
 {
+    getMutableGLES1State()->markUsed();
+    ensureGLES1Renderer();
     mGLES1Renderer->drawTexture(this, &mState, getMutableGLES1State(), static_cast<GLfloat>(x),
                                 static_cast<GLfloat>(y), static_cast<GLfloat>(z),
                                 static_cast<GLfloat>(width), static_cast<GLfloat>(height));
@@ -127,6 +133,8 @@ void Context::drawTexi(GLint x, GLint y, GLint z, GLint width, GLint height)
 
 void Context::drawTexiv(const GLint *coords)
 {
+    getMutableGLES1State()->markUsed();
+    ensureGLES1Renderer();
     ANGLE_UNSAFE_TODO(mGLES1Renderer->drawTexture(
         this, &mState, getMutableGLES1State(), static_cast<GLfloat>(coords[0]),
         static_cast<GLfloat>(coords[1]), static_cast<GLfloat>(coords[2]),
@@ -135,6 +143,8 @@ void Context::drawTexiv(const GLint *coords)
 
 void Context::drawTexs(GLshort x, GLshort y, GLshort z, GLshort width, GLshort height)
 {
+    getMutableGLES1State()->markUsed();
+    ensureGLES1Renderer();
     mGLES1Renderer->drawTexture(this, &mState, getMutableGLES1State(), static_cast<GLfloat>(x),
                                 static_cast<GLfloat>(y), static_cast<GLfloat>(z),
                                 static_cast<GLfloat>(width), static_cast<GLfloat>(height));
@@ -142,6 +152,8 @@ void Context::drawTexs(GLshort x, GLshort y, GLshort z, GLshort width, GLshort h
 
 void Context::drawTexsv(const GLshort *coords)
 {
+    getMutableGLES1State()->markUsed();
+    ensureGLES1Renderer();
     ANGLE_UNSAFE_TODO(mGLES1Renderer->drawTexture(
         this, &mState, getMutableGLES1State(), static_cast<GLfloat>(coords[0]),
         static_cast<GLfloat>(coords[1]), static_cast<GLfloat>(coords[2]),
@@ -150,6 +162,8 @@ void Context::drawTexsv(const GLshort *coords)
 
 void Context::drawTexx(GLfixed x, GLfixed y, GLfixed z, GLfixed width, GLfixed height)
 {
+    getMutableGLES1State()->markUsed();
+    ensureGLES1Renderer();
     mGLES1Renderer->drawTexture(this, &mState, getMutableGLES1State(), ConvertFixedToFloat(x),
                                 ConvertFixedToFloat(y), ConvertFixedToFloat(z),
                                 ConvertFixedToFloat(width), ConvertFixedToFloat(height));
@@ -157,6 +171,8 @@ void Context::drawTexx(GLfixed x, GLfixed y, GLfixed z, GLfixed width, GLfixed h
 
 void Context::drawTexxv(const GLfixed *coords)
 {
+    getMutableGLES1State()->markUsed();
+    ensureGLES1Renderer();
     ANGLE_UNSAFE_TODO(mGLES1Renderer->drawTexture(
         this, &mState, getMutableGLES1State(), ConvertFixedToFloat(coords[0]),
         ConvertFixedToFloat(coords[1]), ConvertFixedToFloat(coords[2]),

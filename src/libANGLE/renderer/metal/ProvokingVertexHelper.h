@@ -19,6 +19,7 @@
 #include "libANGLE/renderer/metal/mtl_command_buffer.h"
 #include "libANGLE/renderer/metal/mtl_context_device.h"
 #include "libANGLE/renderer/metal/mtl_state_cache.h"
+#include "common/hash_containers.h"
 namespace rx
 {
 class ContextMtl;
@@ -63,8 +64,8 @@ class ProvokingVertexHelper : angle::NonCopyable
                                                    bool isForGenerateIndices);
 
     mtl::BufferPool mIndexBuffers;
-    std::unordered_map<uint32_t, angle::ObjCPtr<id<MTLFunction>>> mFixIndexBufferFunctions;
-    std::unordered_map<uint32_t, angle::ObjCPtr<id<MTLFunction>>> mGenIndexBufferFunctions;
+    angle::HashMap<uint32_t, angle::ObjCPtr<id<MTLFunction>>> mFixIndexBufferFunctions;
+    angle::HashMap<uint32_t, angle::ObjCPtr<id<MTLFunction>>> mGenIndexBufferFunctions;
 };
 }  // namespace rx
 #endif /* LIBANGLE_RENDERER_METAL_PROVOKINGVERTEXHELPER_H */

@@ -4115,6 +4115,10 @@ angle::Result TextureVk::syncState(const gl::Context *context,
         mImageView.updateSrgbDecode(imageFormat, srgbDecode);
         mImageView.updateSrgbOverride(imageFormat, mState.getSRGBOverride());
 
+        // Without VK_KHR_image_format_list, a VkImageView's format list cannot describe both the
+        // sRGB and linear formats of the image. sRGB state changes therefore require new read
+        // image views; keep the full refresh as the correctness fallback for devices lacking the
+        // extension.
         if (!renderer->getFeatures().supportsImageFormatList.enabled)
         {
             refreshAllReadImageViews = true;

@@ -29,6 +29,7 @@
 #include "compiler/translator/tree_ops/ClampPointSize.h"
 #include "compiler/translator/tree_ops/DeclareAndInitBuiltinsForInstancedMultiview.h"
 #include "compiler/translator/tree_ops/DeferGlobalInitializers.h"
+#include "compiler/translator/tree_ops/DynamicOpaqueIndexing.h"
 #include "compiler/translator/tree_ops/EmulateGLFragColorBroadcast.h"
 #include "compiler/translator/tree_ops/EmulateMultiDrawShaderBuiltins.h"
 #include "compiler/translator/tree_ops/EnsureLoopForwardProgress.h"
@@ -1107,6 +1108,14 @@ bool TCompiler::checkAndSimplifyAST(TIntermBlock *root,
     // declaration inside the final case in an invalid state. Relies on that PruneNoOps and
     // RemoveUnreferencedVariables have already been run.
     if (!PruneEmptyCases(this, root))
+    {
+        return false;
+    }
+
+    // Backends cannot in general index opaque arrays or special fragment output arrays with a
+    // non-constant index.  Expand those accesses over their constant indices before the backends
+    // see the tree, or fail compilation if that cannot be done safely.
+    if (!LowerDynamicOpaqueIndexing(this, root, &mSymbolTable, &mDiagnostics))
     {
         return false;
     }

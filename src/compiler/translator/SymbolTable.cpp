@@ -14,6 +14,9 @@
 #include "compiler/translator/SymbolTable.h"
 #include "common/unsafe_buffers.h"
 
+#include <algorithm>
+#include <cstdlib>
+
 #include "angle_gl.h"
 #include "compiler/translator/ImmutableString.h"
 #include "compiler/translator/IntermNode.h"
@@ -52,11 +55,6 @@ bool CheckShaderType(Shader expected, GLenum actual)
     }
 }
 
-bool CheckExtension(uint32_t extensionIndex, const ShBuiltInResources &resources)
-{
-    const int *resourcePtr = reinterpret_cast<const int *>(&resources);
-    return ANGLE_UNSAFE_TODO(resourcePtr[extensionIndex]) > 0;
-}
 }  // namespace
 
 class TSymbolTable::TSymbolTableLevel
@@ -467,33 +465,21 @@ void TSymbolTable::initializeBuiltIns(sh::GLenum type,
     // We need just one precision stack level for predefined precisions.
     mPrecisionStack.emplace_back(new PrecisionStackLevel);
 
-    if (std::getenv("ANGLE_DEFAULT_UNDEFINED")) {
-    setDefaultPrecision(EbtInt, EbpUndefined);
-    setDefaultPrecision(EbtFloat, EbpUndefined);
-    } else {
-
     switch (type)
     {
         case GL_FRAGMENT_SHADER:
-            if (!std::getenv("ANGLE_DEFAULT_EbpHIGH")) {
-            setDefaultPrecision(EbtInt, EbpMedium);
-            } else {
-            setDefaultPrecision(EbtInt, EbpHigh);
-            setDefaultPrecision(EbtFloat, EbpHigh);
-            }
-            break;
         case GL_VERTEX_SHADER:
         case GL_COMPUTE_SHADER:
         case GL_GEOMETRY_SHADER_EXT:
         case GL_TESS_CONTROL_SHADER_EXT:
         case GL_TESS_EVALUATION_SHADER_EXT:
+            // Lenient/precise default: highp avoids precision loss in shaders that rely on the
+            // default precision and avoids requiring explicit float precision declarations.
             setDefaultPrecision(EbtInt, EbpHigh);
             setDefaultPrecision(EbtFloat, EbpHigh);
             break;
         default:
             UNREACHABLE();
-    }
-
     }
 
     // Set defaults for sampler types that have default precision, even those that are
@@ -535,41 +521,120 @@ const TSymbol *SymbolRule::get(ShShaderSpec shaderSpec,
                                const ShBuiltInResources &resources,
                                const TSymbolTableBase &symbolTable) const
 {
-    if (!std::getenv("ANGLE_SYMBOLTABAL_RELIEF")) {
-    if (mVersion == kESSL1Only && shaderVersion != static_cast<int>(kESSL1Only))
+    // Internal backend built-ins stay hidden from application shaders.
+    if (mVersion == kESSLInternalBackendBuiltIns && shaderVersion != kESSLInternalBackendBuiltIns)
         return nullptr;
-
-    if (mVersion > shaderVersion)
-        return nullptr;
-    }
 
     if (!CheckShaderType(static_cast<Shader>(mShaders), shaderType))
         return nullptr;
 
-    if (mExtensionIndex != 0 && !CheckExtension(mExtensionIndex, resources))
-        return nullptr;
-
+    // Compatibility profile: all built-ins are visible in every shader language version.  Version
+    // and extension metadata are used by FindMangledBuiltIn for preference/diagnostics only, not
+    // for hiding the symbol.
     return mIsVar > 0 ? symbolTable.*(mSymbolOrVar.var) : mSymbolOrVar.symbol;
 }
+
+namespace
+{
+int GetPrecisionRank(TPrecision precision)
+{
+    switch (precision)
+    {
+        case EbpLow:
+            return 0;
+        case EbpMedium:
+            return 1;
+        case EbpHigh:
+            return 2;
+        default:
+            return 1;
+    }
+}
+}  // namespace
 
 const TSymbol *FindMangledBuiltIn(ShShaderSpec shaderSpec,
                                   int shaderVersion,
                                   sh::GLenum shaderType,
                                   const ShBuiltInResources &resources,
                                   const TSymbolTableBase &symbolTable,
-                                  angle::Span<const SymbolRule> rules)
+                                  angle::Span<const SymbolRule> rules,
+                                  TPrecision defaultFloatPrecision)
 {
+    // Prefer highp whenever the shader uses highp or has no explicit mediump preference and the
+    // device supports it.  Shaders that explicitly default to mediump keep the mediump variants.
+    const bool highpSupported =
+        shaderType != GL_FRAGMENT_SHADER || resources.FragmentPrecisionHigh != 0;
+    TPrecision preferredPrecision = defaultFloatPrecision;
+    if (preferredPrecision == EbpMedium)
+    {
+        preferredPrecision = EbpMedium;
+    }
+    else
+    {
+        preferredPrecision = highpSupported ? EbpHigh : EbpMedium;
+    }
+
+    const TSymbol *bestSymbol = nullptr;
+    int bestScore             = -1;
+
     for (const SymbolRule &rule : rules)
     {
         const TSymbol *symbol =
             rule.get(shaderSpec, shaderVersion, shaderType, resources, symbolTable);
-        if (symbol)
+        if (symbol == nullptr)
         {
-            return symbol;
+            continue;
+        }
+
+        int score = 0;
+
+        // Prefer the exact version, then the closest lower version, then a newer fallback.
+        // The three ranges are disjoint so that a newer compatibility fallback can never beat a
+        // symbol that was already available in the requested version (for example, ES1 should
+        // prefer its own gl_ClipDistance over the ES3 one).
+        const int ruleVersion = rule.version();
+        if (ruleVersion == shaderVersion)
+        {
+            score += 300;
+        }
+        else if (ruleVersion <= shaderVersion)
+        {
+            score += 200 - std::min(100, shaderVersion - ruleVersion);
+        }
+        else
+        {
+            score += 50 - std::min(30, ruleVersion - shaderVersion);
+        }
+
+        // Core rules take precedence over extension variants of the same symbol.
+        if (rule.isCore())
+        {
+            score += 30;
+        }
+
+        if (rule.isVariable() && symbol->isVariable())
+        {
+            const TPrecision symbolPrecision =
+                static_cast<const TVariable *>(symbol)->getType().getPrecision();
+            if (symbolPrecision == preferredPrecision)
+            {
+                score += 1000;
+            }
+            else
+            {
+                score += 50 * (4 - std::abs(GetPrecisionRank(symbolPrecision) -
+                                            GetPrecisionRank(preferredPrecision)));
+            }
+        }
+
+        if (score > bestScore)
+        {
+            bestScore  = score;
+            bestSymbol = symbol;
         }
     }
 
-    return nullptr;
+    return bestSymbol;
 }
 
 bool UnmangledEntry::matches(const ImmutableString &name,
@@ -581,32 +646,8 @@ bool UnmangledEntry::matches(const ImmutableString &name,
     if (name != mName)
         return false;
 
-    if (!CheckShaderType(static_cast<Shader>(mShaderType), shaderType))
-        return false;
-
-    if (!std::getenv("ANGLE_SYMBOLTABAL_RELIEF")) {
-    if (mESSLVersion == kESSL1Only && shaderVersion != static_cast<int>(kESSL1Only))
-        return false;
-
-    if (mESSLVersion > shaderVersion)
-        return false;
-    }
-
-    bool anyExtension        = false;
-    bool anyExtensionEnabled = false;
-    for (TExtension ext : mESSLExtensions)
-    {
-        if (ext != TExtension::UNDEFINED)
-        {
-            anyExtension        = true;
-            anyExtensionEnabled = anyExtensionEnabled || IsExtensionEnabled(extensions, ext);
-        }
-    }
-
-    if (!anyExtension)
-        return true;
-
-    return anyExtensionEnabled;
-
+    // Compatibility profile: only the shader stage restricts visibility.  Version and extension
+    // conditions are diagnosed in ParseContext instead of hiding the name.
+    return CheckShaderType(static_cast<Shader>(mShaderType), shaderType);
 }
 }  // namespace sh

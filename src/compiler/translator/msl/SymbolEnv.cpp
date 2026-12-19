@@ -13,6 +13,7 @@
 #include "compiler/translator/msl/AstHelpers.h"
 #include "compiler/translator/msl/SymbolEnv.h"
 #include "compiler/translator/util.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 
@@ -422,7 +423,7 @@ const TStructure &SymbolEnv::getSamplerStruct()
 
 void SymbolEnv::markSpace(VarField x,
                           AddressSpace space,
-                          std::unordered_map<VarField, AddressSpace> &map)
+                          angle::HashMap<VarField, AddressSpace> &map)
 {
     // It is in principle permissible to have references to pointers or multiple pointers, but this
     // is not required for now and would require code changes to get right.
@@ -432,7 +433,7 @@ void SymbolEnv::markSpace(VarField x,
     map[x] = space;
 }
 
-void SymbolEnv::removeSpace(VarField x, std::unordered_map<VarField, AddressSpace> &map)
+void SymbolEnv::removeSpace(VarField x, angle::HashMap<VarField, AddressSpace> &map)
 {
     // It is in principle permissible to have references to pointers or multiple pointers, but this
     // is not required for now and would require code changes to get right.
@@ -440,7 +441,7 @@ void SymbolEnv::removeSpace(VarField x, std::unordered_map<VarField, AddressSpac
 }
 
 const AddressSpace *SymbolEnv::isSpace(VarField x,
-                                       const std::unordered_map<VarField, AddressSpace> &map) const
+                                       const angle::HashMap<VarField, AddressSpace> &map) const
 {
     const auto iter = map.find(x);
     if (iter == map.end())

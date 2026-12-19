@@ -5,8 +5,6 @@
 //
 
 #include <cstring>
-#include <unordered_map>
-#include <unordered_set>
 
 #include "compiler/translator/IntermRebuild.h"
 #include "compiler/translator/msl/AstHelpers.h"
@@ -23,6 +21,7 @@
 #include "compiler/translator/tree_util/IntermNode_util.h"
 #include "compiler/translator/tree_util/IntermTraverse.h"
 #include "compiler/translator/util.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 
@@ -45,7 +44,7 @@ bool IsVariableInvariant(const std::vector<sh::ShaderVariable> &mVars, const Imm
     return false;
 }
 
-using VariableSet  = std::unordered_set<const TVariable *>;
+using VariableSet  = angle::HashSet<const TVariable *>;
 using VariableList = std::vector<const TVariable *>;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -381,19 +380,19 @@ class PipelineFunctionEnv
     TSymbolTable &mSymbolTable;
     IdGen &mIdGen;
     const Pipeline &mPipeline;
-    const std::unordered_set<const TFunction *> &mPipelineFunctions;
+    const angle::HashSet<const TFunction *> &mPipelineFunctions;
     const PipelineScoped<TStructure> mPipelineStruct;
     PipelineScoped<TVariable> &mPipelineMainLocalVar;
     size_t mFirstParamIdxInMainFn = 0;
 
-    std::unordered_map<const TFunction *, const TFunction *> mFuncMap;
+    angle::HashMap<const TFunction *, const TFunction *> mFuncMap;
 
   public:
     PipelineFunctionEnv(TCompiler &compiler,
                         SymbolEnv &symbolEnv,
                         IdGen &idGen,
                         const Pipeline &pipeline,
-                        const std::unordered_set<const TFunction *> &pipelineFunctions,
+                        const angle::HashSet<const TFunction *> &pipelineFunctions,
                         PipelineScoped<TStructure> pipelineStruct,
                         PipelineScoped<TVariable> &pipelineMainLocalVar)
         : mCompiler(compiler),
@@ -610,7 +609,7 @@ class UpdatePipelineFunctions : private TIntermRebuild
     static bool ThreadPipeline(TCompiler &compiler,
                                TIntermBlock &root,
                                const Pipeline &pipeline,
-                               const std::unordered_set<const TFunction *> &pipelineFunctions,
+                               const angle::HashSet<const TFunction *> &pipelineFunctions,
                                PipelineScoped<TStructure> pipelineStruct,
                                PipelineScoped<TVariable> &pipelineMainLocalVar,
                                IdGen &idGen,
@@ -631,7 +630,7 @@ class UpdatePipelineFunctions : private TIntermRebuild
   private:
     UpdatePipelineFunctions(TCompiler &compiler,
                             const Pipeline &pipeline,
-                            const std::unordered_set<const TFunction *> &pipelineFunctions,
+                            const angle::HashSet<const TFunction *> &pipelineFunctions,
                             PipelineScoped<TStructure> pipelineStruct,
                             PipelineScoped<TVariable> &pipelineMainLocalVar,
                             IdGen &idGen,

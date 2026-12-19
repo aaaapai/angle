@@ -93,6 +93,10 @@ class SymbolRule
                        const ShBuiltInResources &resources,
                        const TSymbolTableBase &symbolTable) const;
 
+    uint16_t version() const { return mVersion; }
+    bool isVariable() const { return mIsVar != 0; }
+    bool isCore() const { return mExtensionIndex == 0; }
+
     template <int version, Shader shaders, size_t extensionIndex, typename T>
     constexpr static SymbolRule Get(T value);
 
@@ -157,7 +161,8 @@ const TSymbol *FindMangledBuiltIn(ShShaderSpec shaderSpec,
                                   sh::GLenum shaderType,
                                   const ShBuiltInResources &resources,
                                   const TSymbolTableBase &symbolTable,
-                                  angle::Span<const SymbolRule> rules);
+                                  angle::Span<const SymbolRule> rules,
+                                  TPrecision defaultFloatPrecision);
 
 class UnmangledEntry
 {

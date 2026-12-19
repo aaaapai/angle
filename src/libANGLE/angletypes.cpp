@@ -196,6 +196,7 @@ SamplerState::SamplerState()
     setCompareMode(GL_NONE);
     setCompareFunc(GL_LEQUAL);
     setSRGBDecode(GL_DECODE_EXT);
+    setReductionMode(GL_WEIGHTED_AVERAGE_EXT);
 }
 
 SamplerState::SamplerState(const SamplerState &other) = default;
@@ -339,6 +340,16 @@ bool SamplerState::setSRGBDecode(GLenum sRGBDecode)
     if (mSRGBDecode != sRGBDecode)
     {
         mSRGBDecode = sRGBDecode;
+        return true;
+    }
+    return false;
+}
+
+bool SamplerState::setReductionMode(GLenum reductionMode)
+{
+    if (mReductionMode != reductionMode)
+    {
+        mReductionMode = reductionMode;
         return true;
     }
     return false;

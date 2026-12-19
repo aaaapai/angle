@@ -17,6 +17,7 @@
 #include "libANGLE/renderer/metal/mtl_msl_utils.h"
 #include "libANGLE/renderer/metal/mtl_resources.h"
 #include "libANGLE/renderer/metal/mtl_state_cache.h"
+#include "common/hash_containers.h"
 
 namespace rx
 {
@@ -268,7 +269,7 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     bool mProgramHasFlatAttributes;
 
     gl::ShaderMap<DefaultUniformBlockMtl> mDefaultUniformBlocks;
-    std::unordered_map<std::string, UBOConversionInfo> mUniformBlockConversions;
+    angle::HashMap<std::string, UBOConversionInfo> mUniformBlockConversions;
 
     // Translated metal shaders:
     gl::ShaderMap<mtl::TranslatedShaderInfo> mMslShaderTranslateInfo;

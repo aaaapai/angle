@@ -14,6 +14,7 @@
 
 #include "GLSLANG/ShaderLang.h"
 #include "common/debug.h"
+#include "common/log_utils.h"
 #include "common/unsafe_buffers.h"
 #include "image_util/loadimage.h"
 #include "libANGLE/Display.h"
@@ -34,6 +35,8 @@
 #include "libANGLE/renderer/metal/TextureMtl.h"
 #include "libANGLE/renderer/metal/TransformFeedbackMtl.h"
 #include "libANGLE/renderer/metal/VertexArrayMtl.h"
+#include "libANGLE/renderer/MemoryObjectImpl.h"
+#include "libANGLE/renderer/SemaphoreImpl.h"
 #include "libANGLE/renderer/metal/mtl_command_buffer.h"
 #include "libANGLE/renderer/metal/mtl_common.h"
 #include "libANGLE/renderer/metal/mtl_context_device.h"
@@ -46,6 +49,72 @@ namespace rx
 
 namespace
 {
+// Metal has no external memory / semaphore import API.  These objects act as compatibility
+// stubs: creation and imports succeed as no-ops while barrier waits/signals are trivially
+// satisfied (Metal command buffers are submitted in order on the same queue).
+class MemoryObjectMtl final : public MemoryObjectImpl
+{
+  public:
+    void onDestroy(const gl::Context *context) override {}
+
+    angle::Result setDedicatedMemory(const gl::Context *context, bool dedicatedMemory) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result setProtectedMemory(const gl::Context *context, bool protectedMemory) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result importFd(gl::Context *context,
+                           GLuint64 size,
+                           gl::HandleType handleType,
+                           GLint fd) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result importZirconHandle(gl::Context *context,
+                                     GLuint64 size,
+                                     gl::HandleType handleType,
+                                     GLuint handle) override
+    {
+        return angle::Result::Continue;
+    }
+};
+
+class SemaphoreMtl final : public SemaphoreImpl
+{
+  public:
+    void onDestroy(const gl::Context *context) override {}
+
+    angle::Result importFd(gl::Context *context, gl::HandleType handleType, GLint fd) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result importZirconHandle(gl::Context *context,
+                                     gl::HandleType handleType,
+                                     GLuint handle) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result wait(gl::Context *context,
+                       const gl::BufferBarrierVector &bufferBarriers,
+                       const gl::TextureBarrierVector &textureBarriers) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result signal(gl::Context *context,
+                         const gl::BufferBarrierVector &bufferBarriers,
+                         const gl::TextureBarrierVector &textureBarriers) override
+    {
+        return angle::Result::Continue;
+    }
+};
 #if TARGET_OS_OSX
 // Unlimited triangle fan buffers
 constexpr uint32_t kMaxTriFanLineLoopBuffersPerFrame = 0;
@@ -1487,7 +1556,19 @@ angle::Result ContextMtl::syncState(const gl::Context *context,
                 updateExtendedState(glState, extendedDirtyBits);
                 break;
             case gl::state::DIRTY_BIT_SAMPLE_SHADING:
-                // Nothing to do until OES_sample_shading is implemented.
+                // Metal has no API to control the fragment shading rate (min sample shading
+                // fraction).  The fragment shader is executed per fragment (or per sample when
+                // it reads gl_SampleID/gl_SamplePosition), so only warn when the application
+                // requests partial sample shading.
+                if (glState.isSampleShadingEnabled() && glState.getMinSampleShading() < 1.0f)
+                {
+                    ALWAYS_WARN_ONCE(
+                        "Metal backend cannot control min sample shading fraction; ignoring "
+                        "glMinSampleShading("
+                        << glState.getMinSampleShading()
+                        << "). Fragment shaders still run once per covered fragment unless they "
+                           "read gl_SampleID or gl_SamplePosition.");
+                }
                 break;
             case gl::state::DIRTY_BIT_PATCH_VERTICES:
                 // Nothing to do until EXT_tessellation_shader is implemented.
@@ -1680,15 +1761,13 @@ ProgramPipelineImpl *ContextMtl::createProgramPipeline(const gl::ProgramPipeline
 // Memory object creation.
 MemoryObjectImpl *ContextMtl::createMemoryObject()
 {
-    UNIMPLEMENTED();
-    return nullptr;
+    return new MemoryObjectMtl();
 }
 
 // Semaphore creation.
 SemaphoreImpl *ContextMtl::createSemaphore()
 {
-    UNIMPLEMENTED();
-    return nullptr;
+    return new SemaphoreMtl();
 }
 
 angle::Result ContextMtl::dispatchCompute(const gl::Context *context,

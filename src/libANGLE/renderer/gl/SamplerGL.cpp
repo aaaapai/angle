@@ -102,6 +102,11 @@ angle::Result SamplerGL::syncState(const gl::Context *context, const bool dirty)
     SyncSamplerStateMember(functions, mSamplerID, mState, mAppliedSamplerState, GL_TEXTURE_COMPARE_MODE, &gl::SamplerState::getCompareMode, &gl::SamplerState::setCompareMode);
     SyncSamplerStateMember(functions, mSamplerID, mState, mAppliedSamplerState, GL_TEXTURE_COMPARE_FUNC, &gl::SamplerState::getCompareFunc, &gl::SamplerState::setCompareFunc);
     SyncSamplerStateMember(functions, mSamplerID, mState, mAppliedSamplerState, GL_TEXTURE_SRGB_DECODE_EXT, &gl::SamplerState::getSRGBDecode, &gl::SamplerState::setSRGBDecode);
+    if (functions->hasGLExtension("GL_EXT_texture_filter_minmax") ||
+        functions->hasGLESExtension("GL_EXT_texture_filter_minmax"))
+    {
+        SyncSamplerStateMember(functions, mSamplerID, mState, mAppliedSamplerState, GL_TEXTURE_REDUCTION_MODE_EXT, &gl::SamplerState::getReductionMode, &gl::SamplerState::setReductionMode);
+    }
     SyncSamplerStateMember(functions, mSamplerID, mState, mAppliedSamplerState, GL_TEXTURE_BORDER_COLOR, &gl::SamplerState::getBorderColor, &gl::SamplerState::setBorderColor);
     // clang-format on
     return angle::Result::Continue;

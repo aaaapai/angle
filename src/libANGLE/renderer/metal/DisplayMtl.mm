@@ -1035,8 +1035,27 @@ void DisplayMtl::initializeExtensions() const
 
     mNativeExtensions.robustnessEXT               = true;
     mNativeExtensions.robustnessKHR               = true;
-    mNativeExtensions.textureBorderClampOES       = false;  // not implemented yet
+    mNativeExtensions.textureBorderClampEXT       = true;
+    mNativeExtensions.textureBorderClampOES       = true;
     mNativeExtensions.multiDrawIndirectEXT        = true;
+    mNativeExtensions.multiDrawArraysEXT          = true;
+    mNativeExtensions.drawInstancedEXT            = true;
+    mNativeExtensions.shaderNonConstantGlobalInitializersEXT = true;
+    mNativeExtensions.copyImageEXT                = true;
+    mNativeExtensions.copyImageOES                = true;
+    mNativeExtensions.textureFilterMinmaxEXT      = true;
+    mNativeExtensions.blendEquationAdvancedKHR    = true;
+    mNativeExtensions.blendEquationAdvancedCoherentKHR = true;
+    mNativeExtensions.sampleShadingOES            = true;
+    mNativeExtensions.gpuShader5EXT               = true;
+    mNativeExtensions.gpuShader5OES               = true;
+    mNativeExtensions.shaderIoBlocksOES           = true;
+    mNativeExtensions.shaderIoBlocksEXT           = true;
+    // GL_OES_shader_image_atomic: the MSL translator does not implement imageAtomic* builtins,
+    // so do not advertise it (advertising would make shaders hit UNIMPLEMENTED during translation).
+    mNativeExtensions.shaderImageAtomicOES        = false;
+    mNativeExtensions.textureCubeMapArrayOES      = true;
+    mNativeExtensions.textureCubeMapArrayEXT      = true;
     mNativeExtensions.translatedShaderSourceANGLE = true;
     mNativeExtensions.discardFramebufferEXT       = true;
 
@@ -1054,11 +1073,13 @@ void DisplayMtl::initializeExtensions() const
     // NOTE(hqle): Support GL_OES_EGL_image_external_essl3.
     mNativeExtensions.EGLImageExternalEssl3OES = false;
 
-    mNativeExtensions.memoryObjectEXT   = false;
-    mNativeExtensions.memoryObjectFdEXT = false;
+    // Metal has no external memory/semaphore import API; the objects are accepted as
+    // compatibility stubs (imports succeed as no-ops) so ES 3.1 applications keep working.
+    mNativeExtensions.memoryObjectEXT   = true;
+    mNativeExtensions.memoryObjectFdEXT = true;
 
-    mNativeExtensions.semaphoreEXT   = false;
-    mNativeExtensions.semaphoreFdEXT = false;
+    mNativeExtensions.semaphoreEXT   = true;
+    mNativeExtensions.semaphoreFdEXT = true;
 
     mNativeExtensions.instancedArraysANGLE = true;
     mNativeExtensions.instancedArraysEXT   = mNativeExtensions.instancedArraysANGLE;

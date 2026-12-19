@@ -7,15 +7,15 @@
 #ifndef COMPILER_TRANSLATOR_MSL_MAPFUNCTIONSTODEFINITIONS_H_
 #define COMPILER_TRANSLATOR_MSL_MAPFUNCTIONSTODEFINITIONS_H_
 
-#include <unordered_map>
 
 #include "compiler/translator/tree_util/IntermTraverse.h"
+#include "common/hash_containers.h"
 
 namespace sh
 {
 
 // A map from functions to their corresponding definitions.
-using FunctionToDefinition = std::unordered_map<const TFunction *, TIntermFunctionDefinition *>;
+using FunctionToDefinition = angle::HashMap<const TFunction *, TIntermFunctionDefinition *>;
 
 // Maps functions to their corresponding definitions.
 [[nodiscard]] FunctionToDefinition MapFunctionsToDefinitions(TIntermBlock &root);

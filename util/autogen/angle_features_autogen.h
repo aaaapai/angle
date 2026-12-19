@@ -508,6 +508,7 @@ enum class Feature
     SupportsRoundingModeRtzFp64,
     SupportsSampleMaskDynamicState,
     SupportsSampler2dViewOf3d,
+    SupportsSamplerFilterMinmax,
     SupportsSamplerMirrorClampToEdge,
     SupportsShaderAtomicInt64,
     SupportsShaderDemoteToHelperInvocation,

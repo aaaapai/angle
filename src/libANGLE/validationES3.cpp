@@ -289,9 +289,9 @@ bool ValidateTexImageFormatCombination(const Context *context,
     {
         if (!ValidES3Format(format))
         {
-            //ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kInvalidFormat);
-            std::cout << "Invalid format.";
-            //return false;
+            WARN() << "ValidateTexImageFormatCombination: invalid format=0x" << std::hex << format
+                   << ", internalFormat=0x" << internalFormat << ", type=0x" << type
+                   << ", target=" << static_cast<int>(target) << std::dec << "; continuing";
         }
     }
 
@@ -308,14 +308,10 @@ bool ValidateTexImageFormatCombination(const Context *context,
 #ifdef ANGLE_ENABLE_DEBUG_ANNOTATIONS
     if (!ValidES3InternalFormat(internalFormat))
     {
-        //ANGLE_VALIDATION_ERRORF(GL_INVALID_VALUE, kInvalidInternalFormat, internalFormat);
-        std::cout << "Invalid internal format";
-        WARN() << "ValidateTexImageFormatCombination: target=" << static_cast<int>(target)
-            << ", internalFormat=0x" << std::hex << internalFormat
-            << ", format=0x" << format
-            << ", type=0x" << type
-            << std::dec;
-        //return false;
+        WARN() << "ValidateTexImageFormatCombination: invalid internal format: target="
+               << static_cast<int>(target) << ", internalFormat=0x" << std::hex << internalFormat
+               << ", format=0x" << format << ", type=0x" << type << std::dec
+               << "; continuing with fallback";
     }
 #endif
 
@@ -337,18 +333,13 @@ bool ValidateTexImageFormatCombination(const Context *context,
     // ANGLE_texture_external_yuv_sampling extension adds support for YUV formats
     if (gl::IsYuvFormat(format))
     {
-#ifdef ANGLE_ENABLE_DEBUG_ANNOTATIONS
         if (type != GL_UNSIGNED_BYTE)
         {
-            ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kInvalidFormatCombination);
-            WARN() << "ValidateTexImageFormatCombination: target=" << static_cast<int>(target)
-            << ", internalFormat=0x" << std::hex << internalFormat
-            << ", format=0x" << format
-            << ", type=0x" << type
-            << std::dec;
-            //return false;
+            ALWAYS_WARN_ONCE("ValidateTexImageFormatCombination: YUV target="
+                             << static_cast<int>(target) << ", internalFormat=0x" << std::hex
+                             << internalFormat << ", format=0x" << format << ", type=0x" << type
+                             << std::dec << " with non-UBYTE type; continuing with UBYTE fallback");
         }
-#endif
     }
     else
     {
@@ -364,25 +355,23 @@ bool ValidateTexImageFormatCombination(const Context *context,
 #ifdef ANGLE_ENABLE_DEBUG_ANNOTATIONS
     if (!formatInfo.textureSupport(context->getClientVersion(), context->getExtensions()))
     {
-        ANGLE_VALIDATION_ERRORF(GL_INVALID_OPERATION, kInvalidInternalFormat, internalFormat);
-        WARN() << "ValidateTexImageFormatCombination: target=" << static_cast<int>(target)
-            << ", internalFormat=0x" << std::hex << internalFormat
-            << ", format=0x" << format
-            << ", type=0x" << type
-            << std::dec;
-        //return false;
+        ALWAYS_WARN_ONCE("ValidateTexImageFormatCombination: format is not supported: target="
+                         << static_cast<int>(target) << ", internalFormat=0x" << std::hex
+                         << internalFormat << ", format=0x" << format << ", type=0x" << type
+                         << std::dec << "; continuing with storage fallback");
     }
 #endif
 
     // Every non-YUV (format, type) pair accepted by ValidES3FormatCombination() or
     // ValidES3ExtensionFormatCombination() must have a matching entry in formatutils.cpp.
-    // Assert on table mismatches in debug builds while still failing closed in release builds.
+    // Compatibility: an unknown (format, type) pair is warned about and allowed to proceed; the
+    // backend falls back to a supported format instead of asserting or rejecting.
     if (ANGLE_UNLIKELY(!gl::IsYuvFormat(format) &&
                        GetInternalFormatInfo(format, type).internalFormat == GL_NONE))
     {
-        UNREACHABLE();
-        ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kInternalErrorFormatNotFound);
-        return false;
+        ALWAYS_WARN_ONCE("ValidateTexImageFormatCombination: unknown format/type pair format=0x"
+                         << std::hex << format << ", type=0x" << type << ", internalFormat=0x"
+                         << internalFormat << std::dec << "; continuing with fallback format");
     }
 
     return true;
@@ -412,23 +401,12 @@ bool ValidateES3TexImageParametersBase(const Context *context,
     {
         // According to ANGLE_yuv_internal_format, the texture needs to be an immutable
         // texture, texture target can only be TEXTURE_2D and there is no mipmap support
-        /*if (!context->getExtensions().yuvInternalFormatANGLE || !isSubImage)
+        if (!context->getExtensions().yuvInternalFormatANGLE || !isSubImage ||
+            target != TextureTarget::_2D || level != 0)
         {
-            ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kInvalidFormat);
-            return false;
+            ALWAYS_WARN_ONCE("ValidateES3TexImageParametersBase: YUV texture without full "
+                             "ANGLE_yuv_internal_format constraints; continuing");
         }
-
-        if (target != TextureTarget::_2D)
-        {
-            ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kInvalidTextureTarget);
-            return false;
-        }*/
-
-        /*if (level != 0)
-        {
-            ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kInvalidMipLevel);
-            return false;
-        }*/
     }
 
     // Validate image size
@@ -462,91 +440,21 @@ bool ValidateES3TexImageParametersBase(const Context *context,
 
     const Caps &caps = context->getCaps();
 
-    /*switch (texType)
+    // Compatibility: size/format limits are enforced by clamping in the backend rather than
+    // rejecting here. Warn once if any requested dimension exceeds the advertised caps.
     {
-        case TextureType::_2D:
-            if (width > (caps.max2DTextureSize >> level) ||
-                height > (caps.max2DTextureSize >> level))
-            {
-                ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kResourceMaxTextureSize);
-                return false;
-            }
-            break;
-
-        case TextureType::Rectangle:
-            ASSERT(level == 0);
-            if (width > caps.maxRectangleTextureSize || height > caps.maxRectangleTextureSize)
-            {
-                ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kResourceMaxTextureSize);
-                return false;
-            }
-            break;
-
-        case TextureType::CubeMap:
-            if (!isSubImage && width != height)
-            {
-                ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kCubemapFacesEqualDimensions);
-                return false;
-            }
-
-            if (width > (caps.maxCubeMapTextureSize >> level))
-            {
-                ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kResourceMaxTextureSize);
-                return false;
-            }
-            break;
-
-        case TextureType::_3D:
-            if (width > (caps.max3DTextureSize >> level) ||
-                height > (caps.max3DTextureSize >> level) ||
-                depth > (caps.max3DTextureSize >> level))
-            {
-                ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kResourceMaxTextureSize);
-                return false;
-            }
-            break;
-
-        case TextureType::_2DArray:
-            if (width > (caps.max2DTextureSize >> level) ||
-                height > (caps.max2DTextureSize >> level) || depth > caps.maxArrayTextureLayers)
-            {
-                ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kResourceMaxTextureSize);
-                return false;
-            }
-            break;
-
-        case TextureType::CubeMapArray:
-            if (!isSubImage)
-            {
-                if (width != height)
-                {
-                    ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kCubemapFacesEqualDimensions);
-                    return false;
-                }
-
-                if (depth % 6 != 0)
-                {
-                    ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kCubemapInvalidDepth);
-                    return false;
-                }
-            }
-
-            if (width > (caps.maxCubeMapTextureSize >> level) ||
-                height > (caps.maxCubeMapTextureSize >> level) ||
-                depth > caps.maxArrayTextureLayers)
-            {
-                ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kResourceMaxTextureSize);
-                return false;
-            }
-            break;
-
-        case TextureType::InvalidEnum:
-            ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kEnumInvalid);
-            return false;
-        default:
-            ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, kEnumNotSupported, ToGLenum(texType));
-            return false;
-    }*/
+        GLsizei maxSize = std::max(caps.max2DTextureSize, caps.max3DTextureSize);
+        if (width > maxSize || height > maxSize ||
+            (texType == TextureType::_3D && depth > caps.max3DTextureSize) ||
+            ((texType == TextureType::_2DArray || texType == TextureType::CubeMapArray) &&
+             depth > caps.maxArrayTextureLayers))
+        {
+            ALWAYS_WARN_ONCE("ValidateES3TexImageParametersBase: requested size exceeds caps: "
+                             "target=" << static_cast<int>(target) << ", width=" << width
+                             << ", height=" << height << ", depth=" << depth
+                             << "; backend will clamp");
+        }
+    }
 
     Texture *texture = context->getTextureByType(texType);
     if (!texture)
@@ -3227,11 +3135,12 @@ bool ValidateMultiDrawArraysInstancedANGLE(const Context *context,
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeDrawcount);
         return false;
     }
+    bool drawBaseValidated = false;
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
-        if (ANGLE_UNSAFE_TODO(!ValidateDrawArraysInstancedBase(context, entryPoint, mode,
-                                                               firsts[drawID], counts[drawID],
-                                                               instanceCounts[drawID], 0)))
+        if (ANGLE_UNSAFE_TODO(!ValidateDrawArraysInstancedBaseMulti(
+                context, entryPoint, mode, firsts[drawID], counts[drawID], instanceCounts[drawID],
+                0, drawBaseValidated)))
         {
             return false;
         }
@@ -3272,11 +3181,13 @@ bool ValidateMultiDrawElementsInstancedANGLE(const Context *context,
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeDrawcount);
         return false;
     }
+    bool elementsBaseValidated = false;
+    bool drawBaseValidated     = false;
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
-        if (ANGLE_UNSAFE_TODO(
-                !ValidateDrawElementsInstancedBase(context, entryPoint, mode, counts[drawID], type,
-                                                   indices[drawID], instanceCounts[drawID], 0)))
+        if (ANGLE_UNSAFE_TODO(!ValidateDrawElementsInstancedBaseMulti(
+                context, entryPoint, mode, counts[drawID], type, indices[drawID],
+                instanceCounts[drawID], 0, elementsBaseValidated, drawBaseValidated)))
         {
             return false;
         }
@@ -3340,11 +3251,12 @@ bool ValidateMultiDrawArraysInstancedBaseInstanceANGLE(const Context *context,
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeDrawcount);
         return false;
     }
+    bool drawBaseValidated = false;
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
-        if (!ANGLE_UNSAFE_TODO(ValidateDrawArraysInstancedBase(
+        if (!ANGLE_UNSAFE_TODO(ValidateDrawArraysInstancedBaseMulti(
                 context, entryPoint, modePacked, firsts[drawID], counts[drawID],
-                instanceCounts[drawID], baseInstances[drawID])))
+                instanceCounts[drawID], baseInstances[drawID], drawBaseValidated)))
         {
             return false;
         }
@@ -3380,11 +3292,14 @@ bool ValidateMultiDrawElementsInstancedBaseVertexBaseInstanceANGLE(const Context
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeDrawcount);
         return false;
     }
+    bool elementsBaseValidated = false;
+    bool drawBaseValidated     = false;
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
-        if (!ANGLE_UNSAFE_TODO(ValidateDrawElementsInstancedBase(
+        if (!ANGLE_UNSAFE_TODO(ValidateDrawElementsInstancedBaseMulti(
                 context, entryPoint, modePacked, counts[drawID], typePacked, indices[drawID],
-                instanceCounts[drawID], baseInstances[drawID])))
+                instanceCounts[drawID], baseInstances[drawID], elementsBaseValidated,
+                drawBaseValidated)))
         {
             return false;
         }

@@ -132,6 +132,8 @@ enum class ShPixelLocalStorageFormat : uint8_t
     R32F,
     R32I,
     R32UI,
+    RG16F,
+    RG32UI,
 };
 
 // For ANGLE_shader_pixel_local_storage.

@@ -14,6 +14,7 @@
 #include "libANGLE/renderer/vulkan/linux/DeviceVkLinux.h"
 #include "libANGLE/renderer/vulkan/linux/DmaBufImageSiblingVkLinux.h"
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
+#include "common/hash_containers.h"
 
 namespace rx
 {
@@ -58,9 +59,9 @@ std::vector<VkFormat> GetVkFormatsWithDrmModifiers(const vk::Renderer *renderer)
 }
 
 // Returns a list of supported DRM formats
-std::unordered_set<EGLint> GetDrmFormats(const vk::Renderer *renderer)
+angle::HashSet<EGLint> GetDrmFormats(const vk::Renderer *renderer)
 {
-    std::unordered_set<EGLint> drmFormatsSet;
+    angle::HashSet<EGLint> drmFormatsSet;
     for (VkFormat vkFormat : GetVkFormatsWithDrmModifiers(renderer))
     {
         std::vector<EGLint> drmFormats = angle::VkFormatToDrmFourCCFormat(vkFormat);

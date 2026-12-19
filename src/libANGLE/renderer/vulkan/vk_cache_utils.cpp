@@ -15,6 +15,7 @@
 #include "libANGLE/renderer/vulkan/vk_cache_utils.h"
 
 #include "common/aligned_memory.h"
+#include "common/log_utils.h"
 #include "common/span.h"
 #include "common/system_utils.h"
 #include "libANGLE/BlobCache.h"
@@ -28,8 +29,10 @@
 #include "libANGLE/renderer/vulkan/vk_helpers.h"
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
 
+#include <unordered_map>
 #include <array>
 #include <type_traits>
+#include "common/hash_containers.h"
 
 namespace rx
 {
@@ -5305,6 +5308,7 @@ void SamplerDesc::reset()
     mBorderColor.alpha = 0.0f;
     mReserved          = 0;
     mUsesSecondComponentForStencil = 0;
+    mReductionMode = 0;
 }
 
 void SamplerDesc::update(Renderer *renderer,
@@ -5408,6 +5412,28 @@ void SamplerDesc::update(Renderer *renderer,
     SetBitField(mCompareEnabled, compareEnable);
     SetBitField(mCompareOp, compareOp);
 
+    // Reduction mode is only forwarded to Vulkan when the device supports
+    // VK_EXT_sampler_filter_minmax; otherwise weighted average is used as a fallback.
+    uint16_t reductionMode = 0;
+    if (featuresVk.supportsSamplerFilterMinmax.enabled)
+    {
+        switch (samplerState.getReductionMode())
+        {
+            case GL_MIN_EXT:
+                reductionMode = static_cast<uint16_t>(VK_SAMPLER_REDUCTION_MODE_MIN_EXT);
+                break;
+            case GL_MAX_EXT:
+                reductionMode = static_cast<uint16_t>(VK_SAMPLER_REDUCTION_MODE_MAX_EXT);
+                break;
+            case GL_WEIGHTED_AVERAGE_EXT:
+            default:
+                reductionMode =
+                    static_cast<uint16_t>(VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE_EXT);
+                break;
+        }
+    }
+    SetBitField(mReductionMode, reductionMode);
+
     if (!gl::IsMipmapFiltered(minFilter))
     {
         // Per the Vulkan spec, GL_NEAREST and GL_LINEAR do not map directly to Vulkan, so
@@ -5465,10 +5491,28 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
     createInfo.borderColor             = VK_BORDER_COLOR_INT_TRANSPARENT_BLACK;
     createInfo.unnormalizedCoordinates = VK_FALSE;
 
-    VkSamplerYcbcrConversionInfo samplerYcbcrConversionInfo = {};
-    if (mYcbcrConversionDesc.valid())
+    VkSamplerReductionModeCreateInfo samplerReductionModeInfo = {};
+    if (mReductionMode != 0 &&
+        contextVk->getRenderer()->getFeatures().supportsSamplerFilterMinmax.enabled)
     {
-        ASSERT((contextVk->getFeatures().supportsYUVSamplerConversion.enabled));
+        samplerReductionModeInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO;
+        samplerReductionModeInfo.pNext = nullptr;
+        samplerReductionModeInfo.reductionMode =
+            static_cast<VkSamplerReductionMode>(mReductionMode);
+        vk::AddToPNextChain(&createInfo, &samplerReductionModeInfo);
+    }
+
+    VkSamplerYcbcrConversionInfo samplerYcbcrConversionInfo = {};
+    const bool useYuvConversion =
+        mYcbcrConversionDesc.valid() &&
+        contextVk->getFeatures().supportsYUVSamplerConversion.enabled;
+    if (mYcbcrConversionDesc.valid() && !useYuvConversion)
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: YCbCr conversion descriptor present without device support; ignoring");
+    }
+    if (useYuvConversion)
+    {
         samplerYcbcrConversionInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO;
         samplerYcbcrConversionInfo.pNext = nullptr;
         ANGLE_TRY(contextVk->getYuvConversionCache().getSamplerYcbcrConversion(

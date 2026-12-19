@@ -6,10 +6,9 @@
 
 #include <cstring>
 #include <numeric>
-#include <unordered_map>
-#include <unordered_set>
 
 #include "compiler/translator/msl/AstHelpers.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 

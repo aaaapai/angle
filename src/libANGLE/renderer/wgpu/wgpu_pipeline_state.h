@@ -18,6 +18,7 @@
 #include "libANGLE/renderer/wgpu/wgpu_utils.h"
 
 #include "common/PackedEnums.h"
+#include "common/hash_containers.h"
 
 namespace rx
 {
@@ -225,7 +226,7 @@ class PipelineCache final
                                     RenderPipelineHandle *pipelineOut);
 
   private:
-    std::unordered_map<RenderPipelineDesc, RenderPipelineHandle> mRenderPipelines;
+    angle::HashMap<RenderPipelineDesc, RenderPipelineHandle> mRenderPipelines;
 };
 
 }  // namespace webgpu

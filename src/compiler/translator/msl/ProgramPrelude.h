@@ -7,9 +7,9 @@
 #ifndef COMPILER_TRANSLATOR_MSL_PROGRAMPRELUDE_H_
 #define COMPILER_TRANSLATOR_MSL_PROGRAMPRELUDE_H_
 
-#include <unordered_set>
 
 #include "common/angleutils.h"
+#include "common/hash_containers.h"
 
 namespace sh
 {

@@ -1421,6 +1421,11 @@ static InternalFormatInfoMap BuildInternalFormatInfoMap()
 
     // clang-format on
 
+    // GL_R3_G3_B2 (0x2A10) is a desktop-GL compatibility format. Emulate it as an RGB8 texture so
+    // validation, storage, sampling and queries all use a real, supported format instead of a
+    // special case in the entry points.
+    map[0x2A10] = map[GL_RGB8];
+
     return map;
 }
 
@@ -1618,9 +1623,6 @@ const InternalFormat &GetSizedInternalFormatInfo(GLenum internalFormat)
 
 const InternalFormat &GetInternalFormatInfo(GLenum internalFormat, GLenum type)
 {
-
-    if (internalFormat == 0x2A10) internalFormat = GL_RGB8;
-
     static const InternalFormat defaultInternalFormat;
     const InternalFormatInfoMap &formatMap = GetInternalFormatMap();
 

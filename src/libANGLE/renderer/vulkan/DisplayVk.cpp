@@ -26,6 +26,7 @@
 #include "libANGLE/renderer/vulkan/VkImageImageSiblingVk.h"
 #include "libANGLE/renderer/vulkan/vk_helpers.h"
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
+#include "common/hash_containers.h"
 
 namespace rx
 {
@@ -327,7 +328,7 @@ bool ThreadSafeDisplayVk::isConfigFormatSupported(VkFormat format) const
 
     // A format is considered supported if it is supported in atleast 1 colorspace.
     using ColorspaceFormatSetItem =
-        const std::pair<const VkColorSpaceKHR, std::unordered_set<VkFormat>>;
+        const std::pair<const VkColorSpaceKHR, angle::HashSet<VkFormat>>;
     for (ColorspaceFormatSetItem &colorspaceFormatSetItem : mSupportedColorspaceFormatsMap)
     {
         if (colorspaceFormatSetItem.second.count(format) > 0)

@@ -1406,9 +1406,9 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
         // client draws with GL_POINTS.
         {
 
-            const TVariable *pointSize = getShaderVersion() >= 300
-                                             ? BuiltInVariable::gl_PointSize300()
-                                             : BuiltInVariable::gl_PointSize();
+            const TVariable *pointSize = static_cast<const TVariable *>(
+                getSymbolTable().findBuiltIn(ImmutableString("gl_PointSize"),
+                                             getShaderVersion()));
             DeclareRightBeforeMain(*root, *pointSize);
             TIntermBinary *defaultPointSize =
                 new TIntermBinary(TOperator::EOpAssign, new TIntermSymbol(pointSize),

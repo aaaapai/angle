@@ -72,6 +72,51 @@ namespace gl
 {
 namespace
 {
+// Compatibility: pick the closest renderable storage format when the app asks for a format that
+// the backend cannot render to. Warn once but never reject the allocation.
+GLenum GetRenderableFallbackFormat(const Context *context, GLenum internalFormat)
+{
+    if (context->getTextureCaps().get(internalFormat).textureAttachment)
+    {
+        return internalFormat;
+    }
+
+    ALWAYS_WARN_ONCE("Texture storage format 0x" << std::hex << internalFormat << std::dec
+                                                 << " is not renderable; using a renderable fallback");
+    const InternalFormat &info = GetInternalFormatInfo(internalFormat, GL_NONE);
+    GLenum candidates[4]  = {GL_NONE, GL_NONE, GL_NONE, GL_NONE};
+    if (info.depthBits > 0 && info.stencilBits > 0)
+    {
+        candidates[0] = GL_DEPTH24_STENCIL8;
+        candidates[1] = GL_DEPTH32F_STENCIL8;
+    }
+    else if (info.depthBits > 0)
+    {
+        candidates[0] = GL_DEPTH_COMPONENT24;
+        candidates[1] = GL_DEPTH_COMPONENT16;
+        candidates[2] = GL_DEPTH_COMPONENT32F;
+    }
+    else if (info.stencilBits > 0)
+    {
+        candidates[0] = GL_STENCIL_INDEX8;
+    }
+    else
+    {
+        candidates[0] = GL_RGBA8;
+        candidates[1] = GL_RGB8;
+        candidates[2] = GL_RGBA4;
+        candidates[3] = GL_RGB565;
+    }
+    for (GLenum candidate : candidates)
+    {
+        if (candidate != GL_NONE && context->getTextureCaps().get(candidate).textureAttachment)
+        {
+            return candidate;
+        }
+    }
+    return GL_RGBA8;
+}
+
 constexpr state::DirtyObjects kDrawDirtyObjectsBase{
     state::DIRTY_OBJECT_ACTIVE_TEXTURES,
     state::DIRTY_OBJECT_DRAW_FRAMEBUFFER,
@@ -6737,6 +6782,7 @@ void Context::texStorage2DMultisample(TextureType target,
 {
     Extents size(width, height, 1);
     Texture *texture = getTextureByType(target);
+    internalformat    = GetRenderableFallbackFormat(this, internalformat);
     ANGLE_CONTEXT_TRY(texture->setStorageMultisample(this, target, samples, internalformat, size,
                                                      ConvertToBool(fixedsamplelocations)));
 }
@@ -6751,6 +6797,7 @@ void Context::texStorage3DMultisample(TextureType target,
 {
     Extents size(width, height, depth);
     Texture *texture = getTextureByType(target);
+    internalformat    = GetRenderableFallbackFormat(this, internalformat);
     ANGLE_CONTEXT_TRY(texture->setStorageMultisample(this, target, samples, internalformat, size,
                                                      ConvertToBool(fixedsamplelocations)));
 }
@@ -6787,6 +6834,7 @@ void Context::renderbufferStorage(GLenum target,
 {
     // Hack for the special WebGL 1 "DEPTH_STENCIL" internal format.
     GLenum convertedInternalFormat = getConvertedRenderbufferFormat(internalformat);
+    convertedInternalFormat        = GetRenderableFallbackFormat(this, convertedInternalFormat);
 
     Renderbuffer *renderbuffer = mState.getCurrentRenderbuffer();
     ANGLE_CONTEXT_TRY(renderbuffer->setStorage(this, convertedInternalFormat, width, height));
@@ -9513,7 +9561,19 @@ void Context::maxShaderCompilerThreads(GLuint count)
 
 bool Context::isGLES1() const
 {
-    return mState.isGLES1();
+    // Compatibility profile: an ES2+ context that has touched GLES1 state and has no ES2 program
+    // bound behaves as fixed-function GLES1. If an ES2 program is bound, the ES2 path wins so both
+    // styles can be mixed.
+    return mState.isGLES1() ||
+           (mState.gles1().wasUsed() && mState.getProgramExecutable() == nullptr);
+}
+
+void Context::ensureGLES1Renderer()
+{
+    if (!mGLES1Renderer)
+    {
+        mGLES1Renderer.reset(new GLES1Renderer());
+    }
 }
 
 std::shared_ptr<angle::WorkerThreadPool> Context::getShaderCompileThreadPool() const

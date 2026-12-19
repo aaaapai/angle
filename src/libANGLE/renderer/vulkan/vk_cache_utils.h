@@ -27,6 +27,8 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include <unordered_map>
+#include "common/hash_containers.h"
 
 namespace gl
 {
@@ -1363,7 +1365,10 @@ class SamplerDesc final
 
     uint16_t mUsesSecondComponentForStencil : 1;
 
-    uint16_t mPadding : 14;
+    // 2 bits for reduction mode (0: weighted average, 1: min, 2: max)
+    uint16_t mReductionMode : 2;
+
+    uint16_t mPadding : 12;
 
     // 16*8 bits for BorderColor
     angle::ColorF mBorderColor;
@@ -2619,9 +2624,9 @@ class ComputePipelineCache final : HasCacheStats<rx::VulkanCacheType::ComputePip
                                  vk::PipelineHelper **pipelineOut);
 
         std::unordered_map<vk::ComputePipelineDesc,
-                       vk::PipelineHelper,
-                       ComputePipelineDescHash,
-                       ComputePipelineDescKeyEqual>
+                           vk::PipelineHelper,
+                           ComputePipelineDescHash,
+                           ComputePipelineDescKeyEqual>
         mPayload;
 };
 
@@ -2707,7 +2712,7 @@ class DescriptorSetLayoutCache final : angle::NonCopyable
 
   private:
     mutable angle::SimpleMutex mMutex;
-    std::unordered_map<vk::DescriptorSetLayoutDesc, vk::DescriptorSetLayoutPtr> mPayload;
+    angle::HashMap<vk::DescriptorSetLayoutDesc, vk::DescriptorSetLayoutPtr> mPayload;
     CacheStats mCacheStats;
 };
 
@@ -2726,7 +2731,7 @@ class PipelineLayoutCache final : public HasCacheStats<VulkanCacheType::Pipeline
 
   private:
     mutable angle::SimpleMutex mMutex;
-    std::unordered_map<vk::PipelineLayoutDesc, vk::PipelineLayoutPtr> mPayload;
+    angle::HashMap<vk::PipelineLayoutDesc, vk::PipelineLayoutPtr> mPayload;
 };
 
 class SamplerCache final : public HasCacheStats<VulkanCacheType::Sampler>
@@ -2742,7 +2747,7 @@ class SamplerCache final : public HasCacheStats<VulkanCacheType::Sampler>
                              vk::SharedSamplerPtr *samplerOut);
 
   private:
-   std::unordered_map<vk::SamplerDesc, vk::SharedSamplerPtr> mPayload;
+   angle::HashMap<vk::SamplerDesc, vk::SharedSamplerPtr> mPayload;
 };
 
 // YuvConversion Cache
@@ -2761,7 +2766,7 @@ class SamplerYcbcrConversionCache final
 
   private:
     using SamplerYcbcrConversionMap =
-         std::unordered_map<vk::YcbcrConversionDesc, vk::SamplerYcbcrConversion>;
+         angle::HashMap<vk::YcbcrConversionDesc, vk::SamplerYcbcrConversion>;
     SamplerYcbcrConversionMap mExternalFormatPayload;
     SamplerYcbcrConversionMap mVkFormatPayload;
 };

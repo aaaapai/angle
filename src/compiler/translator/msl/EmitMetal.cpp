@@ -22,6 +22,7 @@
 #include "compiler/translator/msl/RewritePipelines.h"
 #include "compiler/translator/msl/TranslatorMSL.h"
 #include "compiler/translator/tree_util/IntermTraverse.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 
@@ -198,7 +199,7 @@ class GenMetalTraverser : public TIntermTraverser
     bool mParentIsSwitch              = false;
     bool isTraversingVertexMain       = false;
     bool mTemporarilyDisableSemicolon = false;
-    std::unordered_map<const TSymbol *, Name> mRenamedSymbols;
+    angle::HashMap<const TSymbol *, Name> mRenamedSymbols;
     const FuncToName mFuncToName           = BuildFuncToName();
     size_t mMainTextureIndex               = 0;
     size_t mMainSamplerIndex               = 0;

@@ -9,8 +9,8 @@
 //   Implements ANGLE-specific enums classes for EGLenums and functions operating
 //   on them.
 
-#include "common/PackedEGLEnums_autogen.h"
 #include "common/debug.h"
+#include "common/PackedEGLEnums_autogen.h"
 
 namespace egl
 {

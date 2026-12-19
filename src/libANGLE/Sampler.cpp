@@ -190,6 +190,17 @@ GLenum Sampler::getSRGBDecode() const
     return mState.getSRGBDecode();
 }
 
+void Sampler::setReductionMode(const Context *context, GLenum reductionMode)
+{
+    mState.setReductionMode(reductionMode);
+    signalDirtyState();
+}
+
+GLenum Sampler::getReductionMode() const
+{
+    return mState.getReductionMode();
+}
+
 void Sampler::setBorderColor(const Context *context, const ColorGeneric &color)
 {
     mState.setBorderColor(color);

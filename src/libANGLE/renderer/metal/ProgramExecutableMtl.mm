@@ -17,6 +17,7 @@
 #include "libANGLE/renderer/metal/TextureMtl.h"
 #include "libANGLE/renderer/metal/blocklayoutMetal.h"
 #include "libANGLE/renderer/metal/renderermtl_utils.h"
+#include "common/hash_containers.h"
 
 namespace rx
 {
@@ -844,7 +845,7 @@ angle::Result ProgramExecutableMtl::resizeDefaultUniformBlocksMemory(
 // TODO(http://anglebug.com/42266442) Upgrade ANGLE Uniform buffer remapper to compute shaders
 void ProgramExecutableMtl::initUniformBlocksRemapper(const gl::SharedCompiledShaderState &shader)
 {
-    std::unordered_map<std::string, UBOConversionInfo> conversionMap;
+    angle::HashMap<std::string, UBOConversionInfo> conversionMap;
     const std::vector<sh::InterfaceBlock> ibs = shader->uniformBlocks;
     for (const sh::InterfaceBlock &ib : ibs)
     {

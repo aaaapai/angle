@@ -21,6 +21,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <array>
+#include <limits>
 
 #include "common/angleutils.h"
 #include "common/mathutil.h"
@@ -30,6 +31,7 @@
 #include "compiler/translator/ImmutableStringBuilder.h"
 #include "compiler/translator/ValidateGlobalInitializer.h"
 #include "compiler/translator/glslang.h"
+#include "compiler/translator/tree_ops/DynamicOpaqueIndexing.h"
 #include "compiler/translator/tree_util/BuiltIn.h"
 #include "compiler/translator/tree_util/FindMain.h"
 #include "compiler/translator/tree_util/IntermNode_util.h"
@@ -56,6 +58,31 @@ const int kWebGLMaxStructNesting = 4;
 constexpr size_t kWebGLMaxVariableSizeInBytes        = static_cast<size_t>(2) * 1024 * 1024 * 1024;
 constexpr size_t kWebGLMaxPrivateVariableSizeInBytes = static_cast<size_t>(64) * 1024;
 constexpr size_t kWebGLMaxTotalPrivateVariableSizeInBytes = static_cast<size_t>(16) * 1024 * 1024;
+
+// Whether a zero-valued constant can represent this type (used by recovery paths in the parser).
+bool CanCreateZeroConstant(const TType &type)
+{
+    if (type.isArray())
+    {
+        TType elementType(type);
+        elementType.toArrayElementType();
+        return CanCreateZeroConstant(elementType);
+    }
+    if (type.getBasicType() == EbtStruct)
+    {
+        for (const TField *field : type.getStruct()->fields())
+        {
+            if (!CanCreateZeroConstant(*field->type()))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+    const TBasicType basicType = type.getBasicType();
+    return basicType == EbtFloat || basicType == EbtInt || basicType == EbtUInt ||
+           basicType == EbtBool || basicType == EbtYuvCscStandardEXT;
+}
 
 // Limit the total number of declared variables and expanded struct/interface-block fields in a
 // shader for limitShaderVariableFieldsAtCompileTime.  PowerVR GLES drivers use 16-bit integers to
@@ -220,6 +247,8 @@ constexpr bool IsValidWithPixelLocalStorage(TLayoutImageInternalFormat internalF
         case EiifR32F:
         case EiifR32I:
         case EiifR32UI:
+        case EiifRG16F:
+        case EiifRG32UI:
             return true;
         default:
             return false;
@@ -244,6 +273,10 @@ constexpr ShPixelLocalStorageFormat ImageFormatToPLSFormat(TLayoutImageInternalF
             return ShPixelLocalStorageFormat::R32I;
         case EiifR32UI:
             return ShPixelLocalStorageFormat::R32UI;
+        case EiifRG16F:
+            return ShPixelLocalStorageFormat::RG16F;
+        case EiifRG32UI:
+            return ShPixelLocalStorageFormat::RG32UI;
     }
 }
 
@@ -1355,31 +1388,218 @@ void TParseContext::checkPrecisionSpecified(const TSourceLoc &line,
                                             TPrecision precision,
                                             TBasicType type)
 {
-    /*if (precision != EbpUndefined && !SupportsPrecision(type))
+    if (precision != EbpUndefined && !SupportsPrecision(type))
     {
-        error(line, "illegal type for precision qualifier", getBasicString(type));
+        warning(line, "precision qualifier is ignored for this type", getBasicString(type));
+        return;
     }
 
-    if (precision == EbpUndefined)
+    if (precision == EbpUndefined && SupportsPrecision(type))
     {
-        switch (type)
+        if (type == EbtInt || type == EbtUInt)
         {
-            case EbtFloat:
-                error(line, "No precision specified for (float)", "");
-                return;
-            case EbtInt:
-            case EbtUInt:
-                UNREACHABLE();  // there's always a predeclared qualifier
-                error(line, "No precision specified (int)", "");
-                return;
-            default:
-                if (IsOpaqueType(type))
-                {
-                    error(line, "No precision specified", getBasicString(type));
-                    return;
-                }
+            warning(line, "No precision specified; defaulting to mediump", getBasicString(type));
         }
-    }*/
+        else
+        {
+            warning(line, "No precision specified; defaulting to highp", getBasicString(type));
+        }
+    }
+}
+
+TPrecision TParseContext::normalizePrecision(const TSourceLoc &,
+                                             TPrecision precision,
+                                             TBasicType type)
+{
+    if (!SupportsPrecision(type))
+    {
+        return EbpUndefined;
+    }
+
+    if (precision != EbpUndefined)
+    {
+        return precision;
+    }
+
+    // Diagnostics are emitted by checkPrecisionSpecified.  Pick a deterministic precision so
+    // undefined precision never reaches AST/IR/codegen.
+    return (type == EbtInt || type == EbtUInt) ? EbpMedium : EbpHigh;
+}
+
+void TParseContext::normalizeTypePrecision(const TSourceLoc &line, TPublicType *type)
+{
+    ASSERT(type != nullptr);
+    checkPrecisionSpecified(line, type->precision, type->getBasicType());
+    type->precision = normalizePrecision(line, type->precision, type->getBasicType());
+}
+
+void TParseContext::normalizeImageInternalFormat(const TSourceLoc &line, TPublicType *type)
+{
+    ASSERT(type != nullptr);
+    const TBasicType basicType = type->getBasicType();
+    if (!IsImage(basicType) && !IsPixelLocal(basicType))
+    {
+        return;
+    }
+    if (type->layoutQualifier.imageInternalFormat != EiifUnspecified)
+    {
+        return;
+    }
+
+    TLayoutImageInternalFormat defaultFormat = EiifR32F;
+    if (IsIntegerImage(basicType) || basicType == EbtIPixelLocalANGLE)
+    {
+        defaultFormat = EiifR32I;
+    }
+    else if (IsUnsignedImage(basicType) || basicType == EbtUPixelLocalANGLE)
+    {
+        defaultFormat = EiifR32UI;
+    }
+
+    type->layoutQualifier.imageInternalFormat = defaultFormat;
+    warning(line, "No image internal format specified; defaulting to",
+            getImageInternalFormatString(defaultFormat));
+}
+
+TIntermTyped *TParseContext::createRecoveryValue(const TType &type, const TSourceLoc &loc)
+{
+    TType recoveryType(type);
+    recoveryType.setQualifier(EvqConst);
+    TIntermTyped *node = CreateZeroNode(recoveryType);
+    node->setLine(loc);
+
+    // Emit the matching value to the IR builder.  Parsing used to stop on the preceding error;
+    // now that compilation continues, the IR stack must stay in sync with the AST.
+    auto emitZeroValue = [&](auto &&self, TIntermTyped *expression) -> void {
+        if (TIntermConstantUnion *constant = expression->getAsConstantUnion())
+        {
+            const TBasicType basicType = expression->getType().getBasicType();
+            // Opaque types cannot be represented as constants.  Callers must only use recovery
+            // values for scalar/vector/matrix/array/struct types composed of constants.
+            ASSERT(basicType == EbtFloat || basicType == EbtInt || basicType == EbtUInt ||
+                   basicType == EbtBool || basicType == EbtYuvCscStandardEXT);
+            pushConstant(constant->getConstantValue(), expression->getType());
+            return;
+        }
+
+        TIntermAggregate *aggregate = expression->getAsAggregate();
+        ASSERT(aggregate != nullptr);
+        for (TIntermNode *argument : *aggregate->getSequence())
+        {
+            TIntermTyped *argumentTyped = argument->getAsTyped();
+            ASSERT(argumentTyped != nullptr);
+            self(self, argumentTyped);
+        }
+        mIRBuilder.construct(getTypeId(expression->getType()),
+                             aggregate->getSequence()->size());
+    };
+
+    emitZeroValue(emitZeroValue, node);
+    return node;
+}
+
+bool TParseContext::coerceExpression(TIntermTyped **node,
+                                     const TType &targetType,
+                                     const TSourceLoc &loc)
+{
+    ASSERT(node != nullptr);
+    ASSERT(*node != nullptr);
+    TIntermTyped *expression = *node;
+    const TType &sourceType  = expression->getType();
+
+    if (sourceType.getBasicType() == targetType.getBasicType())
+    {
+        return true;
+    }
+
+    // Keep the accepted implicit-conversion set narrow: int/uint to float, same shape only.
+    const bool sourceIsInteger =
+        sourceType.getBasicType() == EbtInt || sourceType.getBasicType() == EbtUInt;
+    if (!sourceIsInteger || targetType.getBasicType() != EbtFloat)
+    {
+        return false;
+    }
+    if (sourceType.isArray() || targetType.isArray() ||
+        sourceType.getBasicType() == EbtStruct || targetType.getBasicType() == EbtStruct ||
+        sourceType.getNominalSize() != targetType.getNominalSize() ||
+        sourceType.getSecondarySize() != targetType.getSecondarySize())
+    {
+        return false;
+    }
+
+    markStaticUseIfSymbol(expression);
+
+    TType conversionType(targetType);
+    conversionType.setQualifier(EvqTemporary);
+    conversionType.setLayoutQualifier(TLayoutQualifier::Create());
+    conversionType.setMemoryQualifier(TMemoryQualifier::Create());
+    conversionType.setInvariant(false);
+    conversionType.setPrecise(false);
+
+    TIntermSequence arguments;
+    arguments.push_back(expression);
+    TIntermAggregate *conversion = TIntermAggregate::CreateConstructor(conversionType, &arguments);
+    conversion->setLine(loc);
+    mIRBuilder.construct(getTypeId(conversionType), 1);
+
+    *node = conversion;
+    return true;
+}
+
+bool TParseContext::coerceBinaryOperands(TOperator op,
+                                         TIntermTyped **left,
+                                         TIntermTyped **right,
+                                         const TSourceLoc &loc)
+{
+    ASSERT(left != nullptr && *left != nullptr);
+    ASSERT(right != nullptr && *right != nullptr);
+
+    // Bit shifts explicitly allow mixing signed and unsigned integer types.
+    switch (op)
+    {
+        case EOpBitShiftLeft:
+        case EOpBitShiftRight:
+        case EOpBitShiftLeftAssign:
+        case EOpBitShiftRightAssign:
+        case EOpBitwiseAnd:
+        case EOpBitwiseOr:
+        case EOpBitwiseXor:
+        case EOpBitwiseAndAssign:
+        case EOpBitwiseOrAssign:
+        case EOpBitwiseXorAssign:
+            return true;
+        default:
+            break;
+    }
+
+    const TType &leftType  = (*left)->getType();
+    const TType &rightType = (*right)->getType();
+    if (leftType.getBasicType() == rightType.getBasicType())
+    {
+        return true;
+    }
+
+    // Assignments and initializers convert the right-hand side to the left-hand side type.
+    switch (op)
+    {
+        case EOpAssign:
+        case EOpInitialize:
+            return coerceExpression(right, leftType, loc);
+        default:
+            break;
+    }
+
+    if (leftType.getBasicType() == EbtFloat && IsInteger(rightType.getBasicType()))
+    {
+        TType targetType(rightType);
+        targetType.setBasicType(EbtFloat);
+        return coerceExpression(right, targetType, loc);
+    }
+
+    // The IR builder evaluates expressions with a stack.  The right operand is still on top of
+    // the stack at this point, so it can be converted in place; the left operand cannot.  Reject
+    // the other direction instead of emitting an IR operation that would consume the wrong value.
+    return false;
 }
 
 void TParseContext::markStaticUseIfSymbol(TIntermNode *node)
@@ -2675,8 +2895,6 @@ bool TParseContext::declareVariable(const TSourceLoc &line,
         }
     }
 
-    *variable = new TVariable(&symbolTable, identifier, type, symbolType);
-
     if (type->getQualifier() == EvqFragmentOut)
     {
         if (type->getLayoutQualifier().index != -1 && type->getLayoutQualifier().location == -1)
@@ -2690,7 +2908,15 @@ bool TParseContext::declareVariable(const TSourceLoc &line,
     }
     else
     {
-        checkIndexIsNotSpecified(line, type->getLayoutQualifier().index);
+        TLayoutQualifier layoutQualifier = type->getLayoutQualifier();
+        checkIndexIsNotSpecified(line, layoutQualifier.index);
+        if (layoutQualifier.index != -1)
+        {
+            layoutQualifier.index = -1;
+            TType *cleanedType = new TType(*type);
+            cleanedType->setLayoutQualifier(layoutQualifier);
+            type = cleanedType;
+        }
     }
 
     if (!((identifier.beginsWith("gl_LastFragData") || type->getQualifier() == EvqFragmentInOut) &&
@@ -2887,6 +3113,8 @@ bool TParseContext::declareVariable(const TSourceLoc &line,
         return false;
     }
 
+    *variable = new TVariable(&symbolTable, identifier, type, symbolType);
+
     if (!symbolTable.declare(*variable))
     {
         error(line, "redefinition", identifier);
@@ -3030,7 +3258,6 @@ bool TParseContext::checkCanUseOneOfExtensions(const TSourceLoc &line,
         {
             errorMsgString    = "extension is not supported";
             errorMsgExtension = extension;
-            canUseWithWarning = true;
         }
         else if (extIter->second == EBhUndefined || extIter->second == EBhDisable)
         {
@@ -3055,11 +3282,18 @@ bool TParseContext::checkCanUseOneOfExtensions(const TSourceLoc &line,
     {
         return true;
     }
-    if (canUseWithWarning)
+
+    if (canUseWithWarning && errorMsgExtension != TExtension::UNDEFINED)
     {
-        warning(line, "extension is being used", GetExtensionNameString(errorMsgExtension));
+        // Compatibility profile: extensions known to the compiler but disabled/warned are
+        // accepted with a diagnostic.  The backend still has to support or emulate the feature.
+        const char *warningMessage =
+            errorMsgString[0] != '\0' ? errorMsgString : "extension is being used";
+        warning(line, warningMessage, GetExtensionNameString(errorMsgExtension));
         return true;
     }
+
+    // An extension unknown to the compiler has no implementation path; reject it.
     error(line, errorMsgString, GetExtensionNameString(errorMsgExtension));
     return false;
 }
@@ -3194,9 +3428,18 @@ void TParseContext::emptyDeclarationErrorCheck(const TType &type, const TSourceL
 
 // These checks are done for all declarations that are non-empty. They're done for non-empty
 // declarations starting a declarator list, and declarators that follow an empty declaration.
-void TParseContext::nonEmptyDeclarationErrorCheck(const TPublicType &publicType,
+void TParseContext::nonEmptyDeclarationErrorCheck(TPublicType &publicType,
                                                   const TSourceLoc &identifierLocation)
 {
+    normalizeTypePrecision(identifierLocation, &publicType);
+    normalizeImageInternalFormat(identifierLocation, &publicType);
+
+    if (publicType.qualifier != EvqFragmentOut && publicType.layoutQualifier.index != -1)
+    {
+        checkIndexIsNotSpecified(identifierLocation, publicType.layoutQualifier.index);
+        publicType.layoutQualifier.index = -1;
+    }
+
     switch (publicType.qualifier)
     {
         case EvqVaryingIn:
@@ -3303,6 +3546,7 @@ void TParseContext::nonEmptyDeclarationErrorCheck(const TPublicType &publicType,
             case EiifRGBA16UI:
             case EiifRGBA8UI:
             case EiifR32UI:
+            case EiifRG32UI:
                 if (!IsUnsignedImage(publicType.getBasicType()))
                 {
                     error(identifierLocation,
@@ -3311,9 +3555,14 @@ void TParseContext::nonEmptyDeclarationErrorCheck(const TPublicType &publicType,
                     return;
                 }
                 break;
-            case EiifRG32UI:
-                break;
             case EiifRG16F:
+                if (!IsFloatImage(publicType.getBasicType()))
+                {
+                    error(identifierLocation,
+                          "internal image format requires a floating image type",
+                          getBasicString(publicType.getBasicType()));
+                    return;
+                }
                 break;
             case EiifR11FG11FB10F:
             case EiifR16F:
@@ -3369,7 +3618,6 @@ void TParseContext::nonEmptyDeclarationErrorCheck(const TPublicType &publicType,
             case EiifR16UI:
                 break;
             case EiifRG16F:
-            case EiifRG32UI:
             case EiifR32F:
             case EiifRGBA8:
                 if (publicType.getBasicType() != EbtPixelLocalANGLE)
@@ -3389,6 +3637,7 @@ void TParseContext::nonEmptyDeclarationErrorCheck(const TPublicType &publicType,
                 break;
             case EiifR32UI:
             case EiifRGBA8UI:
+            case EiifRG32UI:
                 if (publicType.getBasicType() != EbtUPixelLocalANGLE)
                 {
                     error(identifierLocation,
@@ -4355,21 +4604,31 @@ bool TParseContext::executeInitializer(const TSourceLoc &line,
                                        const ImmutableString &identifier,
                                        TType *type,
                                        TIntermTyped *initializer,
-                                       TIntermBinary **initNode)
+                                       TIntermTyped **initNode)
 {
     ASSERT(initNode != nullptr);
     ASSERT(*initNode == nullptr);
 
     if (type->getQualifier() == EvqUniform)
     {
+        // The initializer has already emitted a value to the IR stack; the initializer is ignored
+        // for uniforms, so discard that value to keep the stack balanced.
+        mIRBuilder.endStatementWithValue();
+
         type->setTypeId(getTypeId(*type));
         TVariable *variable = nullptr;
         if (!declareVariable(line, identifier, type, GeomTessArray::Sized, &variable))
         {
             return false;
         }
-        mIRBuilder.initialize(mVariableToId.at(variable).id);
-        *initNode = nullptr;
+
+        // Uniform values come from the API.  Keep the declaration in the AST (so reflection sees
+        // it) but drop the initializer with an explicit diagnostic instead of returning no
+        // declarator at all.
+        warning(line, "initializer on uniform variable is ignored", identifier.data());
+        TIntermSymbol *symbol = new TIntermSymbol(variable);
+        symbol->setLine(line);
+        *initNode = symbol;
         return true;
     }
 
@@ -4384,9 +4643,8 @@ bool TParseContext::executeInitializer(const TSourceLoc &line,
 
     type->setTypeId(getTypeId(*type));
 
-    const TQualifier qualifier = type->getQualifier();
+    TQualifier qualifier = type->getQualifier();
 
-    bool constError = false;
     if (qualifier == EvqConst)
     {
         if (EvqConst != initializer->getType().getQualifier())
@@ -4395,19 +4653,15 @@ bool TParseContext::executeInitializer(const TSourceLoc &line,
             reasonStream << "assigning non-constant to '" << *type << "'";
             warning(line, reasonStream.c_str(), "=");
 
-            // We're still going to declare the variable to avoid extra error messages.
+            // Keep the declaration and turn it into a regular variable instead of returning false
+            // after the variable has already been inserted into the symbol table.
             type->setQualifier(EvqTemporary);
-            constError = true;
+            qualifier = EvqTemporary;
         }
     }
 
     TVariable *variable = nullptr;
     if (!declareVariable(line, identifier, type, GeomTessArray::Sized, &variable))
-    {
-        return false;
-    }
-
-    if (constError)
     {
         return false;
     }
@@ -4433,7 +4687,6 @@ bool TParseContext::executeInitializer(const TSourceLoc &line,
                   tooComplex ? "Expression too complex"
                              : "global variable initializers must be constant expressions",
                   "=");
-            //return false;
         }
         if (globalInitWarning)
         {
@@ -4450,17 +4703,35 @@ bool TParseContext::executeInitializer(const TSourceLoc &line,
     {
         warning(line, " cannot initialize this type of qualifier ",
               variable->getType().getQualifierString());
-        //return false;
     }
 
     TIntermSymbol *intermSymbol = new TIntermSymbol(variable);
     intermSymbol->setLine(line);
 
-    if (!binaryOpCommonCheck(EOpInitialize, intermSymbol, initializer, line))
+    TIntermTyped *initializerExpression = initializer;
+    bool initializerIsValid =
+        coerceExpression(&initializerExpression, variable->getType(), line) &&
+        binaryOpCommonCheck(EOpInitialize, intermSymbol, initializerExpression, line);
+    if (!initializerIsValid)
     {
         assignError(line, "=", variable->getType(), initializer->getType());
-        return false;
+        // The invalid initializer has already emitted a value to the IR stack.  Discard it and
+        // continue with a typed recovery value so the AST and IR stay in sync.
+        mIRBuilder.endStatementWithValue();
+        if (CanCreateZeroConstant(variable->getType()))
+        {
+            initializerExpression = createRecoveryValue(variable->getType(), line);
+            initializerExpression->setLine(line);
+        }
+        else
+        {
+            // Opaque values cannot be represented as constants.  Keep the declaration (so the
+            // symbol stays in reflection) without an initializer expression.
+            *initNode = intermSymbol;
+            return true;
+        }
     }
+    initializer = initializerExpression;
 
     const TConstantUnion *initializerConstArray = initializer->getConstantValue();
     if (initializerConstArray)
@@ -4503,23 +4774,22 @@ TIntermNode *TParseContext::addConditionInitializer(const TPublicType &pType,
                                                     const TSourceLoc &loc)
 {
     checkIsScalarBool(loc, pType);
-    TIntermBinary *initNode = nullptr;
+    TIntermTyped *initNode = nullptr;
     TType *type             = new TType(pType);
     if (executeInitializer(loc, identifier, type, initializer, &initNode))
     {
         // The initializer is valid. The init condition needs to have a node - either the
         // initializer node, or a constant node in case the initialized variable is const and won't
         // be recorded in the AST.
-        if (initNode == nullptr)
+        if (initNode == nullptr || initNode->getAsBinaryNode() == nullptr)
         {
+            // A symbol-only declarator (e.g. an ignored initializer) cannot initialize a condition;
+            // use the original expression as the condition value.
             return initializer;
         }
-        else
-        {
-            TIntermDeclaration *declaration = new TIntermDeclaration();
-            declaration->appendDeclarator(initNode);
-            return declaration;
-        }
+        TIntermDeclaration *declaration = new TIntermDeclaration();
+        declaration->appendDeclarator(initNode);
+        return declaration;
     }
     return nullptr;
 }
@@ -5167,8 +5437,7 @@ TIntermNode *TParseContext::addIfElse(TIntermTyped *cond,
 
 void TParseContext::addFullySpecifiedType(TPublicType *typeSpecifier)
 {
-    checkPrecisionSpecified(typeSpecifier->getLine(), typeSpecifier->precision,
-                            typeSpecifier->getBasicType());
+    normalizeTypePrecision(typeSpecifier->getLine(), typeSpecifier);
 
     if (mShaderVersion < 300 && typeSpecifier->isArray())
     {
@@ -5195,8 +5464,7 @@ TPublicType TParseContext::addFullySpecifiedType(const TTypeQualifierBuilder &ty
         returnType.precision = typeQualifier.precision;
     }
 
-    checkPrecisionSpecified(typeSpecifier.getLine(), returnType.precision,
-                            typeSpecifier.getBasicType());
+    normalizeTypePrecision(typeSpecifier.getLine(), &returnType);
 
     checkInvariantVariableQualifier(returnType.invariant, returnType.qualifier,
                                     typeSpecifier.getLine());
@@ -5833,7 +6101,7 @@ TIntermDeclaration *TParseContext::parseSingleArrayDeclaration(
     return declaration;
 }
 
-TIntermDeclaration *TParseContext::parseSingleInitDeclaration(const TPublicType &publicType,
+TIntermDeclaration *TParseContext::parseSingleInitDeclaration(TPublicType &publicType,
                                                               const TSourceLoc &identifierLocation,
                                                               const ImmutableString &identifier,
                                                               const TSourceLoc &initLocation,
@@ -5849,7 +6117,7 @@ TIntermDeclaration *TParseContext::parseSingleInitDeclaration(const TPublicType 
     TIntermDeclaration *declaration = new TIntermDeclaration();
     declaration->setLine(identifierLocation);
 
-    TIntermBinary *initNode = nullptr;
+    TIntermTyped *initNode = nullptr;
     TType *type             = new TType(publicType);
     if (executeInitializer(identifierLocation, identifier, type, initializer, &initNode))
     {
@@ -5895,7 +6163,7 @@ TIntermDeclaration *TParseContext::parseSingleArrayInitDeclaration(
     declaration->setLine(identifierLocation);
 
     // initNode will correspond to the whole of "type b[n] = initializer".
-    TIntermBinary *initNode = nullptr;
+    TIntermTyped *initNode = nullptr;
     if (executeInitializer(identifierLocation, identifier, arrayType, initializer, &initNode))
     {
         if (initNode)
@@ -6086,7 +6354,7 @@ void TParseContext::parseArrayDeclarator(TPublicType &elementType,
     }
 }
 
-void TParseContext::parseInitDeclarator(const TPublicType &publicType,
+void TParseContext::parseInitDeclarator(TPublicType &publicType,
                                         const TSourceLoc &identifierLocation,
                                         const ImmutableString &identifier,
                                         const TSourceLoc &initLocation,
@@ -6103,7 +6371,7 @@ void TParseContext::parseInitDeclarator(const TPublicType &publicType,
 
     checkDeclaratorLocationIsNotSpecified(identifierLocation, publicType);
 
-    TIntermBinary *initNode = nullptr;
+    TIntermTyped *initNode = nullptr;
     TType *type             = new TType(publicType);
     if (executeInitializer(identifierLocation, identifier, type, initializer, &initNode))
     {
@@ -6117,7 +6385,7 @@ void TParseContext::parseInitDeclarator(const TPublicType &publicType,
     }
 }
 
-void TParseContext::parseArrayInitDeclarator(const TPublicType &elementType,
+void TParseContext::parseArrayInitDeclarator(TPublicType &elementType,
                                              const TSourceLoc &identifierLocation,
                                              const ImmutableString &identifier,
                                              const TSourceLoc &indexLocation,
@@ -6142,7 +6410,7 @@ void TParseContext::parseArrayInitDeclarator(const TPublicType &elementType,
     arrayType->makeArrays(arraySizes);
 
     // initNode will correspond to the whole of "b[n] = initializer".
-    TIntermBinary *initNode = nullptr;
+    TIntermTyped *initNode = nullptr;
     if (executeInitializer(identifierLocation, identifier, arrayType, initializer, &initNode))
     {
         if (initNode)
@@ -6458,7 +6726,7 @@ void TParseContext::sizeUnsizedArrayTypes(uint32_t arraySize)
 void TParseContext::parseGlobalLayoutQualifier(const TTypeQualifierBuilder &typeQualifierBuilder)
 {
     TTypeQualifier typeQualifier = typeQualifierBuilder.getVariableTypeQualifier(mDiagnostics);
-    const TLayoutQualifier layoutQualifier = typeQualifier.layoutQualifier;
+    TLayoutQualifier layoutQualifier = typeQualifier.layoutQualifier;
 
     checkInvariantVariableQualifier(typeQualifier.invariant, typeQualifier.qualifier,
                                     typeQualifier.line);
@@ -6476,7 +6744,11 @@ void TParseContext::parseGlobalLayoutQualifier(const TTypeQualifierBuilder &type
         return;
     }
 
-    checkIndexIsNotSpecified(typeQualifier.line, layoutQualifier.index);
+    if (layoutQualifier.index != -1)
+    {
+        checkIndexIsNotSpecified(typeQualifier.line, layoutQualifier.index);
+        layoutQualifier.index = -1;
+    }
 
     checkBindingIsNotSpecified(typeQualifier.line, layoutQualifier.binding);
 
@@ -6909,10 +7181,11 @@ TFunction *TParseContext::parseFunctionDeclarator(const TSourceLoc &location, TF
         if (symbolTable.isUnmangledBuiltInName(function->name(), getShaderVersion(),
                                                extensionBehavior()))
         {
-            // With ESSL 3.00 and above, names of built-in functions cannot be redeclared as
-            // functions. Therefore overloading or redefining builtin functions is an error.
-            /*error(location, "Name of a built-in function cannot be redeclared as function",
-                  function->name());*/
+            // Relaxed compatibility behavior: allow overloading/redefining built-ins, but keep
+            // the user informed.  Call lookup prefers the user definition for the exact signature
+            // and keeps other built-in overloads reachable.
+            warning(location, "Name of a built-in function is redeclared as a function",
+                    function->name().data());
         }
     }
     else
@@ -6923,7 +7196,7 @@ TFunction *TParseContext::parseFunctionDeclarator(const TSourceLoc &location, TF
             symbolTable.findBuiltIn(function->getMangledName(), getShaderVersion());
         if (builtIn)
         {
-            //error(location, "built-in functions cannot be redefined", function->name());
+            warning(location, "built-in function is redefined", function->name().data());
         }
     }
 
@@ -7132,7 +7405,9 @@ TParameter TParseContext::parseParameterDeclarator(const TPublicType &type,
         error(nameLoc, "Function parameter type cannot be a structure definition", name);
     }
     checkIsNotReserved(nameLoc, name);
-    TParameter param{name.data(), type};
+    TPublicType normalizedType = type;
+    normalizeTypePrecision(nameLoc, &normalizedType);
+    TParameter param{name.data(), normalizedType};
     if (param.type.isUnsizedArray())
     {
         error(nameLoc, "function parameter array must specify a size", name);
@@ -7578,6 +7853,7 @@ TIntermDeclaration *TParseContext::addInterfaceBlock(
         // check layout qualifiers
         TLayoutQualifier fieldLayoutQualifier = fieldType->getLayoutQualifier();
         checkIndexIsNotSpecified(field->line(), fieldLayoutQualifier.index);
+        fieldLayoutQualifier.index = -1;
         checkBindingIsNotSpecified(field->line(), fieldLayoutQualifier.binding);
 
         if (fieldLayoutQualifier.blockStorage != EbsUnspecified)
@@ -7945,7 +8221,11 @@ TIntermTyped *TParseContext::addIndexExpression(TIntermTyped *baseExpression,
             warning(location, " left of '[' is not of type array, matrix, or vector ", "expression");
         }
 
-        return CreateZeroNode(TType(EbtFloat, EbpHigh, EvqConst));
+        // The base and index expressions have already emitted values to the IR stack.  Discard
+        // them and emit a matching recovery value so AST and IR stay in sync.
+        mIRBuilder.endStatementWithValue();
+        mIRBuilder.endStatementWithValue();
+        return createRecoveryValue(TType(EbtFloat, EbpHigh, EvqConst), location);
     }
 
     TIntermTyped *effectivelyIndexedExpression = RemoveCommaLeftHandSide(baseExpression);
@@ -7955,8 +8235,10 @@ TIntermTyped *TParseContext::addIndexExpression(TIntermTyped *baseExpression,
             if (mGeometryShaderInputPrimitiveType == EptUndefined &&
                 mShaderType == GL_GEOMETRY_SHADER_EXT)
             {
-                warning(location, "missing input primitive declaration before indexing gl_in.", "[");
-                return CreateZeroNode(TType(EbtFloat, EbpHigh, EvqConst));
+                warning(location, "missing input primitive declaration before indexing gl_in; "
+                                  "defaulting to triangles",
+                        "[");
+                mGeometryShaderInputPrimitiveType = EptTriangles;
             }
             break;
         case EvqClipDistance:
@@ -7976,6 +8258,17 @@ TIntermTyped *TParseContext::addIndexExpression(TIntermTyped *baseExpression,
     }
 
     TIntermConstantUnion *indexConstantUnion = indexExpression->getAsConstantUnion();
+
+    // The AST lowering pass handles these accesses for the AST-based backends.  The IR path does
+    // not run that pass, so reject them there instead of leaving an index the backend cannot
+    // represent.
+    if (mCompileOptions.useIR &&
+        IsIndexExprUnsupportedByBackend(baseExpression, indexExpression))
+    {
+        error(location,
+              "non-constant indexing of this array is not supported when using the IR backend",
+              "[]");
+    }
 
     // ES3.2 or ES3.1's EXT_gpu_shader5 allow dynamically uniform expressions to be used as indices
     // of opaque types (samplers and atomic counters) as well as UBOs, but not SSBOs and images.
@@ -9063,18 +9356,24 @@ TStorageQualifierWrapper *TParseContext::parseInQualifier(const TSourceLoc &loc)
     {
         case GL_VERTEX_SHADER:
         {
-            /*if (mShaderVersion < 300 && !anyMultiviewExtensionAvailable())
+            if (mShaderVersion < 300 && !anyMultiviewExtensionAvailable())
             {
-                error(loc, "storage qualifier supported in GLSL ES 3.00 and above only", "in");
-            }*/
+                warning(loc,
+                        "storage qualifier supported in GLSL ES 3.00 and above only; accepting for "
+                        "compatibility",
+                        "in");
+            }
             return new TStorageQualifierWrapper(EvqVertexIn, loc);
         }
         case GL_FRAGMENT_SHADER:
         {
-            /*if (mShaderVersion < 300)
+            if (mShaderVersion < 300)
             {
-                error(loc, "storage qualifier supported in GLSL ES 3.00 and above only", "in");
-            }*/
+                warning(loc,
+                        "storage qualifier supported in GLSL ES 3.00 and above only; accepting for "
+                        "compatibility",
+                        "in");
+            }
             return new TStorageQualifierWrapper(EvqFragmentIn, loc);
         }
         case GL_COMPUTE_SHADER:
@@ -9111,18 +9410,24 @@ TStorageQualifierWrapper *TParseContext::parseOutQualifier(const TSourceLoc &loc
     {
         case GL_VERTEX_SHADER:
         {
-            /*if (mShaderVersion < 300)
+            if (mShaderVersion < 300)
             {
-                error(loc, "storage qualifier supported in GLSL ES 3.00 and above only", "out");
-            }*/
+                warning(loc,
+                        "storage qualifier supported in GLSL ES 3.00 and above only; accepting for "
+                        "compatibility",
+                        "out");
+            }
             return new TStorageQualifierWrapper(EvqVertexOut, loc);
         }
         case GL_FRAGMENT_SHADER:
         {
-            /*if (mShaderVersion < 300)
+            if (mShaderVersion < 300)
             {
-                error(loc, "storage qualifier supported in GLSL ES 3.00 and above only", "out");
-            }*/
+                warning(loc,
+                        "storage qualifier supported in GLSL ES 3.00 and above only; accepting for "
+                        "compatibility",
+                        "out");
+            }
             return new TStorageQualifierWrapper(EvqFragmentOut, loc);
         }
         case GL_COMPUTE_SHADER:
@@ -9154,10 +9459,13 @@ TStorageQualifierWrapper *TParseContext::parseInOutQualifier(const TSourceLoc &l
 {
     if (!declaringFunction())
     {
-        /*if (mShaderVersion < 300)
+        if (mShaderVersion < 300)
         {
-            error(loc, "storage qualifier supported in GLSL ES 3.00 and above only", "inout");
-        }*/
+            warning(loc,
+                    "storage qualifier supported in GLSL ES 3.00 and above only; accepting for "
+                    "compatibility",
+                    "inout");
+        }
 
         if (getShaderType() != GL_FRAGMENT_SHADER)
         {
@@ -9284,6 +9592,10 @@ TFieldList *TParseContext::addStructDeclaratorList(const TPublicType &typeSpecif
     for (const TDeclarator *declarator : *declaratorList)
     {
         TType *type = new TType(typeSpecifier);
+        checkPrecisionSpecified(typeSpecifier.getLine(), type->getPrecision(),
+                                type->getBasicType());
+        type->setPrecision(normalizePrecision(typeSpecifier.getLine(), type->getPrecision(),
+                                              type->getBasicType()));
 
         if (declarator->isArray())
         {
@@ -9876,7 +10188,7 @@ bool TParseContext::binaryOpCommonCheck(TOperator op,
     }
 
     // Check ops which require integer / ivec parameters
-    // bool isBitShift = false;
+    bool isBitShift = false;
     switch (op)
     {
         case EOpBitShiftLeft:
@@ -9885,7 +10197,7 @@ bool TParseContext::binaryOpCommonCheck(TOperator op,
         case EOpBitShiftRightAssign:
             // Unsigned can be bit-shifted by signed and vice versa, but we need to
             // check that the basic type is an integer type.
-            //isBitShift = true;
+            isBitShift = true;
             if (!IsInteger(left->getBasicType()) || !IsInteger(right->getBasicType()))
             {
                 return false;
@@ -9908,11 +10220,35 @@ bool TParseContext::binaryOpCommonCheck(TOperator op,
             break;
     }
 
-    // Implicit type casting is not allowed in ESSL.
-    /*if (!isBitShift && left->getBasicType() != right->getBasicType())
+    // Implicit conversions are accepted as a compatibility relaxation, but only the narrow
+    // int/uint -> float conversion.  Other basic type mismatches must still fail here.
+    if (!isBitShift && left->getBasicType() != right->getBasicType())
     {
-        return false;
-    }*/
+        const TBasicType leftBasic  = left->getBasicType();
+        const TBasicType rightBasic = right->getBasicType();
+        const bool assignmentLike =
+            op == EOpAssign || op == EOpInitialize || op == EOpAddAssign ||
+            op == EOpSubAssign || op == EOpMulAssign || op == EOpDivAssign ||
+            op == EOpIModAssign || op == EOpVectorTimesScalarAssign ||
+            op == EOpMatrixTimesScalarAssign;
+        bool convertible = false;
+        if (!left->isArray() && !right->isArray())
+        {
+            if (assignmentLike)
+            {
+                convertible = leftBasic == EbtFloat && IsInteger(rightBasic);
+            }
+            else
+            {
+                convertible = (leftBasic == EbtFloat && IsInteger(rightBasic)) ||
+                              (rightBasic == EbtFloat && IsInteger(leftBasic));
+            }
+        }
+        if (!convertible)
+        {
+            return false;
+        }
+    }
 
     // Check that:
     // 1. Type sizes match exactly on ops that require that.
@@ -10114,6 +10450,11 @@ TIntermTyped *TParseContext::addBinaryMathInternal(TOperator op,
         return nullptr;
     }
 
+    if (!coerceBinaryOperands(op, &left, &right, loc))
+    {
+        return nullptr;
+    }
+
     if (op == EOpMul)
     {
         op = TIntermBinary::GetMulOpBasedOnOperands(left->getType(), right->getType());
@@ -10153,6 +10494,9 @@ TIntermTyped *TParseContext::addBinaryMath(TOperator op,
     if (node == nullptr)
     {
         binaryOpError(loc, GetOperatorString(op), left->getType(), right->getType());
+        // The right operand has already emitted a value to the IR stack; discard it so the
+        // returned left value remains the expression result.
+        mIRBuilder.endStatementWithValue();
         return left;
     }
     return node;
@@ -10167,8 +10511,10 @@ TIntermTyped *TParseContext::addBinaryMathBooleanResult(TOperator op,
     if (node == nullptr)
     {
         binaryOpError(loc, GetOperatorString(op), left->getType(), right->getType());
-        node = CreateBoolNode(false);
-        node->setLine(loc);
+        // Discard both operand values and push a typed boolean recovery value.
+        mIRBuilder.endStatementWithValue();
+        mIRBuilder.endStatementWithValue();
+        node = createRecoveryValue(TType(EbtBool, EbpUndefined, EvqConst), loc);
     }
     return node;
 }
@@ -10182,6 +10528,23 @@ TIntermTyped *TParseContext::addAssign(TOperator op,
     TIntermBinary *node = nullptr;
     if (binaryOpCommonCheck(op, left, right, loc))
     {
+        TIntermTyped *coercedRight = right;
+        TType targetType(left->getType());
+        if (right->getType().getNominalSize() != targetType.getNominalSize() ||
+            right->getType().getSecondarySize() != targetType.getSecondarySize())
+        {
+            // Vector/matrix *= scalar keeps the scalar shape and only converts its basic type.
+            targetType = right->getType();
+            targetType.setBasicType(EbtFloat);
+        }
+        if (!coerceExpression(&coercedRight, targetType, loc))
+        {
+            mIRBuilder.endStatementWithValue();
+            assignError(loc, "assign", left->getType(), right->getType());
+            return left;
+        }
+        right = coercedRight;
+
         TIntermBinary *lValue = left->getAsBinaryNode();
         if ((lValue != nullptr) &&
             (lValue->getOp() == EOpIndexIndirect || lValue->getOp() == EOpIndexDirect) &&
@@ -10206,6 +10569,7 @@ TIntermTyped *TParseContext::addAssign(TOperator op,
     if (node == nullptr)
     {
         assignError(loc, "assign", left->getType(), right->getType());
+        mIRBuilder.endStatementWithValue();
         return left;
     }
 
@@ -10346,9 +10710,15 @@ TIntermBranch *TParseContext::addBranch(TOperator op,
         {
             error(loc, "void function cannot return a value", "return");
         }
-        else if (mCurrentFunction->getReturnType() != expression->getType())
+        else
         {
-            warning(loc, "function return is not matching type:", "return");
+            TIntermTyped *coercedExpression = expression;
+            if (!coerceExpression(&coercedExpression, mCurrentFunction->getReturnType(), loc) ||
+                coercedExpression->getType() != mCurrentFunction->getReturnType())
+            {
+                warning(loc, "function return is not matching type:", "return");
+            }
+            expression = coercedExpression;
         }
         checkClipCullDistanceWholeArrayUse(
             expression->getLine(), expression,
@@ -10797,7 +11167,6 @@ void TParseContext::checkInterpolationFS(TIntermAggregate *functionCall)
 
 void TParseContext::checkAtomicMemoryBuiltinFunctions(TIntermAggregate *functionCall)
 {
-    const TFunction *func = functionCall->getFunction();
     if (BuiltInGroup::IsAtomicMemory(functionCall->getOp()))
     {
         TIntermSequence *arguments = functionCall->getSequence();
@@ -10821,6 +11190,9 @@ void TParseContext::checkAtomicMemoryBuiltinFunctions(TIntermAggregate *function
             }
         }
 
+        error(functionCall->getLine(),
+              "atomic memory argument must be a buffer or shared variable",
+              GetOperatorString(functionCall->getOp()));
     }
 }
 
@@ -11010,16 +11382,122 @@ TIntermTyped *TParseContext::addNonConstructorFunctionCallImpl(TFunctionLookup *
     else
     {
         // There are no inner functions, so it's enough to look for user-defined functions in the
-        // global scope.
-        const TSymbol *symbol = symbolTable.findGlobal(fnCall->getMangledName());
+        // global scope.  Try exact signatures first, then rank signatures reachable through the
+        // narrow implicit-conversion set.
+        TIntermSequence &arguments = fnCall->arguments();
+        const std::vector<ImmutableString> mangledNames =
+            fnCall->getMangledNamesForImplicitConversions();
 
-        symbol = symbolTable.findGlobalWithConversion(
-                fnCall->getMangledNamesForImplicitConversions());
-        if (symbol != nullptr)
+        struct FunctionCandidate
         {
+            const TFunction *function = nullptr;
+            bool builtIn              = false;
+            size_t cost               = std::numeric_limits<size_t>::max();
+        };
+
+        // Find the best candidate among user-defined and built-in functions.  A lower conversion
+        // cost wins; on a tie a user-defined function takes precedence so that a user definition
+        // can shadow a built-in with the same signature.
+        auto findBestFunction = [&]() -> FunctionCandidate {
+            FunctionCandidate best;
+            for (const ImmutableString &mangledName : mangledNames)
+            {
+                const TSymbol *symbols[2] = {
+                    symbolTable.findGlobal(mangledName),
+                    symbolTable.findBuiltIn(mangledName, mShaderVersion),
+                };
+                for (size_t symbolIndex = 0; symbolIndex < 2; ++symbolIndex)
+                {
+                    const TSymbol *candidate = symbols[symbolIndex];
+                    if (candidate == nullptr || !candidate->isFunction())
+                    {
+                        continue;
+                    }
+                    const bool builtIn = symbolIndex == 1;
+                    if (builtIn ? candidate->symbolType() != SymbolType::BuiltIn
+                                : candidate->symbolType() != SymbolType::UserDefined)
+                    {
+                        continue;
+                    }
+                    const TFunction *function = static_cast<const TFunction *>(candidate);
+                    if (function->getParamCount() != arguments.size())
+                    {
+                        continue;
+                    }
+
+                    size_t cost = 0;
+                    bool valid  = true;
+                    for (size_t i = 0; i < arguments.size(); ++i)
+                    {
+                        const TType &argumentType = arguments[i]->getAsTyped()->getType();
+                        const TType &parameterType = function->getParam(i)->getType();
+                        if (argumentType.getBasicType() == parameterType.getBasicType())
+                        {
+                            continue;
+                        }
+                        // Only the last argument is on top of the IR expression stack and can be
+                        // converted in place.  Earlier arguments have to match exactly.
+                        const bool convertible =
+                            i + 1 == arguments.size() &&
+                            IsInteger(argumentType.getBasicType()) &&
+                            parameterType.getBasicType() == EbtFloat &&
+                            !argumentType.isArray() && !parameterType.isArray() &&
+                            argumentType.getNominalSize() == parameterType.getNominalSize() &&
+                            argumentType.getSecondarySize() == parameterType.getSecondarySize();
+                        if (!convertible)
+                        {
+                            valid = false;
+                            break;
+                        }
+                        ++cost;
+                    }
+                    if (!valid)
+                    {
+                        continue;
+                    }
+
+                    const bool better =
+                        cost < best.cost || (cost == best.cost && !builtIn && best.builtIn);
+                    if (better)
+                    {
+                        best.function = function;
+                        best.builtIn  = builtIn;
+                        best.cost     = cost;
+                    }
+                }
+            }
+            return best;
+        };
+
+        // Converts the trailing argument if the selected candidate needs it.  Only the last
+        // argument can be converted without disturbing the IR stack (see findBestFunction).
+        auto coerceArguments = [&](const TFunction *function) {
+            if (arguments.empty())
+            {
+                return;
+            }
+            const size_t lastIndex = arguments.size() - 1;
+            TIntermTyped *argument = arguments[lastIndex]->getAsTyped();
+            if (argument->getType().getBasicType() ==
+                function->getParam(lastIndex)->getType().getBasicType())
+            {
+                return;
+            }
+            const bool converted =
+                coerceExpression(&argument, function->getParam(lastIndex)->getType(), loc);
+            ASSERT(converted);
+            if (converted)
+            {
+                arguments[lastIndex] = argument;
+            }
+        };
+
+        const FunctionCandidate candidate = findBestFunction();
+        if (candidate.function != nullptr && !candidate.builtIn)
+        {
+            const TFunction *fnCandidate = candidate.function;
             // A user-defined function - could be an overloaded built-in as well.
-            ASSERT(symbol->symbolType() == SymbolType::UserDefined);
-            const TFunction *fnCandidate = static_cast<const TFunction *>(symbol);
+            coerceArguments(fnCandidate);
             TIntermAggregate *callNode =
                 TIntermAggregate::CreateFunctionCall(*fnCandidate, &fnCall->arguments());
             callNode->setLine(loc);
@@ -11034,16 +11512,11 @@ TIntermTyped *TParseContext::addNonConstructorFunctionCallImpl(TFunctionLookup *
             return callNode;
         }
 
-        //symbol = symbolTable.findBuiltIn(fnCall->getMangledName(), mShaderVersion);
-
-        symbol = symbolTable.findBuiltInWithConversion(
-                fnCall->getMangledNamesForImplicitConversions(), mShaderVersion);
-
-        if (symbol != nullptr)
+        if (candidate.function != nullptr)
         {
             // A built-in function.
-            ASSERT(symbol->symbolType() == SymbolType::BuiltIn);
-            const TFunction *fnCandidate = static_cast<const TFunction *>(symbol);
+            const TFunction *fnCandidate = candidate.function;
+            coerceArguments(fnCandidate);
 
             if (!fnCandidate->extensions().empty() &&
                 fnCandidate->extensions()[0] != TExtension::UNDEFINED)
@@ -11162,11 +11635,28 @@ TIntermTyped *TParseContext::addTernarySelection(TIntermTyped *cond,
 
     if (trueExpression->getType() != falseExpression->getType())
     {
-        TInfoSinkBase reasonStream;
-        reasonStream << "mismatching ternary operator operand types '" << trueExpression->getType()
-                     << " and '" << falseExpression->getType() << "'";
-        error(loc, reasonStream.c_str(), "?:");
-        return falseExpression;
+        // Compatibility relaxation: accept a narrow implicit conversion from an integer false
+        // expression to a floating-point true expression.  The false expression is the last value
+        // emitted to the IR stack, so it is the only operand that can be converted in place.
+        TIntermTyped *coercedFalseExpression = falseExpression;
+        const bool canConvertFalse =
+            trueExpression->getBasicType() == EbtFloat &&
+            IsInteger(falseExpression->getBasicType()) && !trueExpression->isArray() &&
+            !falseExpression->isArray() &&
+            trueExpression->getType().getNominalSize() ==
+                falseExpression->getType().getNominalSize() &&
+            trueExpression->getType().getSecondarySize() ==
+                falseExpression->getType().getSecondarySize() &&
+            coerceExpression(&coercedFalseExpression, trueExpression->getType(), loc);
+        if (!canConvertFalse)
+        {
+            TInfoSinkBase reasonStream;
+            reasonStream << "mismatching ternary operator operand types '" << trueExpression->getType()
+                         << " and '" << falseExpression->getType() << "'";
+            error(loc, reasonStream.c_str(), "?:");
+            return falseExpression;
+        }
+        falseExpression = coercedFalseExpression;
     }
     const TBasicType basicType = trueExpression->getBasicType();
     if (IsOpaqueType(basicType) || trueExpression->getType().isStructureContainingSamplers())
@@ -11645,35 +12135,16 @@ void TParseContext::postParseValidateFragmentOutputLocations()
         }
     }
 
-    const bool isWebGL = IsWebGLBasedSpec(mShaderSpec);
     if ((!mFragmentOutputsWithLocation.empty() && !mFragmentOutputsWithoutLocation.empty()) ||
         mFragmentOutputsWithoutLocation.size() > 1)
     {
-        const char *unspecifiedLocationErrorMessage = nullptr;
-        /*if (!isExtensionEnabled(TExtension::EXT_blend_func_extended))
+        // Keep accepting outputs without explicit locations; they can still be assigned with
+        // glBindFragDataLocationEXT at link time.  Warn so the implicit behavior is visible.
+        for (const VariableAndLocation &variable : mFragmentOutputsWithoutLocation)
         {
-            unspecifiedLocationErrorMessage =
-                "when EXT_blend_func_extended extension is not enabled, must explicitly specify "
-                "all locations when using multiple fragment outputs";
-        }
-        else if (!mPLSLayouts.empty())
-        {
-            unspecifiedLocationErrorMessage =
-                "must explicitly specify all locations when using multiple fragment outputs and "
-                "pixel local storage, even if EXT_blend_func_extended is enabled";
-        }
-        else if (isWebGL)
-        {
-            unspecifiedLocationErrorMessage =
-                "must explicitly specify all locations when using multiple fragment outputs "
-                "in WebGL contexts, even if EXT_blend_func_extended is enabled";
-        }*/
-        if (unspecifiedLocationErrorMessage != nullptr)
-        {
-            for (const VariableAndLocation &variable : mFragmentOutputsWithoutLocation)
-            {
-                error(variable.line, unspecifiedLocationErrorMessage, variable.variable->name());
-            }
+            warning(variable.line,
+                    "fragment output has no explicit location; it may be assigned at link time",
+                    variable.variable->name().data());
         }
     }
 

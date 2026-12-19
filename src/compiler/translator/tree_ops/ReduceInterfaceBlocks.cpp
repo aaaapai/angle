@@ -5,7 +5,6 @@
 //
 
 #include <algorithm>
-#include <unordered_map>
 
 #include <iostream>
 
@@ -15,6 +14,7 @@
 #include "compiler/translator/tree_ops/ReduceInterfaceBlocks.h"
 #include "compiler/translator/tree_ops/SeparateDeclarations.h"
 #include "compiler/translator/tree_util/IntermNode_util.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 
@@ -25,8 +25,8 @@ namespace
 
 class Reducer : public TIntermRebuild
 {
-    std::unordered_map<const TInterfaceBlock *, const TVariable *> mLiftedMap;
-    std::unordered_map<const TVariable *, const TVariable *> mInstanceMap;
+    angle::HashMap<const TInterfaceBlock *, const TVariable *> mLiftedMap;
+    angle::HashMap<const TVariable *, const TVariable *> mInstanceMap;
     InterfaceBlockInstanceVarNameGen &mInstanceVarNameGen;
 
   public:

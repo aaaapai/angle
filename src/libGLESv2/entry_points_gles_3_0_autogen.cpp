@@ -3690,9 +3690,6 @@ void GL_APIENTRY GL_TexImage3D(GLenum target,
         target = GL_TEXTURE_3D;
     }*/
     
-    if (internalformat == 0x2A10) {
-        internalformat = GL_RGB8;
-    }
 
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
@@ -3746,9 +3743,6 @@ void GL_APIENTRY
 GL_TexStorage2D(GLenum target, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height)
 {
 
-    if (internalformat == 0x2A10) {
-        internalformat = GL_RGB8;
-    }
 
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
@@ -3803,9 +3797,6 @@ void GL_APIENTRY GL_TexStorage3D(GLenum target,
                                  GLsizei depth)
 {
 
-    if (internalformat == 0x2A10) {
-        internalformat = GL_RGB8;
-    }
 
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();

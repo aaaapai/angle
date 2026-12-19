@@ -8,8 +8,6 @@
 #define COMPILER_TRANSLATOR_MSL_MODIFYSTRUCT_H_
 
 #include <cstring>
-#include <unordered_map>
-#include <unordered_set>
 
 #include "compiler/translator/Compiler.h"
 #include "compiler/translator/Name.h"
@@ -17,6 +15,7 @@
 #include "compiler/translator/msl/Layout.h"
 #include "compiler/translator/msl/ProgramPrelude.h"
 #include "compiler/translator/msl/SymbolEnv.h"
+#include "common/hash_containers.h"
 
 namespace sh
 {
@@ -118,7 +117,7 @@ class ModifiedStructMachineries
     void insert(const TStructure &s, const ModifiedStructMachinery &machinery);
 
   private:
-    std::unordered_map<const TStructure *, ModifiedStructMachinery> originalToMachinery;
+    angle::HashMap<const TStructure *, ModifiedStructMachinery> originalToMachinery;
     std::vector<const TStructure *> ordering;
 };
 

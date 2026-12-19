@@ -6,7 +6,6 @@
 
 // storeimage_paletted.cpp: Encodes GL_PALETTE_* textures.
 
-#include <unordered_map>
 #include "common/unsafe_buffers.h"
 
 #include "image_util/storeimage.h"
@@ -15,6 +14,7 @@
 #include "common/mathutil.h"
 
 #include "image_util/imageformats.h"
+#include "common/hash_containers.h"
 
 namespace angle
 {
@@ -112,7 +112,7 @@ void StoreRGBA8ToPalettedImpl(size_t width,
                               size_t outputRowPitch,
                               size_t outputDepthPitch)
 {
-    std::unordered_map<uint32_t, size_t> invPalette;
+    angle::HashMap<uint32_t, size_t> invPalette;
 
     ASSERT((redBlueBits + greenBits + redBlueBits + alphaBits) % 8 == 0);
 

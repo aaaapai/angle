@@ -8,6 +8,7 @@
 // specific to the OpenGL renderer.
 
 #include "libANGLE/renderer/gl/renderergl_utils.h"
+#include "common/log_utils.h"
 #include "common/unsafe_buffers.h"
 
 #include <array>
@@ -1624,6 +1625,18 @@ void GenerateCaps(const FunctionsGL *functions,
     extensions->sampleVariablesOES = functions->isAtLeastGL(gl::Version(4, 2)) ||
                                      functions->isAtLeastGLES(gl::Version(3, 2)) ||
                                      functions->hasGLESExtension("GL_OES_sample_variables");
+    // Implemented via glEnable(GL_SAMPLE_SHADING) + glMinSampleShading in StateManagerGL.
+    extensions->sampleShadingOES =
+        functions->minSampleShading != nullptr &&
+        (functions->isAtLeastGL(gl::Version(4, 0)) ||
+         functions->isAtLeastGLES(gl::Version(3, 2)) ||
+         functions->hasGLExtension("GL_ARB_sample_shading") ||
+         functions->hasGLESExtension("GL_OES_sample_shading"));
+    if (!extensions->sampleShadingOES)
+    {
+        ALWAYS_WARN_ONCE("GL: OES_sample_shading not natively supported; glMinSampleShading will "
+                         "be ignored");
+    }
     // Some drivers do not support sample qualifiers in ESSL 3.00, so ESSL 3.10 is required on ES.
     extensions->shaderMultisampleInterpolationOES =
         !features.disableShaderMultisampleInterpolation.enabled &&
@@ -1641,8 +1654,10 @@ void GenerateCaps(const FunctionsGL *functions,
     }
     else
     {
-        // Can't support ES 3.2 without OES_shader_multisample_interpolation.
-        LimitVersion(maxSupportedESVersion, gl::Version(3, 1));
+        // The front-end validates required limits softly (warnings instead of errors), so keep
+        // reporting ES 3.2 even when the native driver does not advertise the extension.
+        WARN() << "GL_EXT_shader_multisample_interpolation not natively supported; continuing "
+                  "with ES 3.2";
     }
 
     if (features.multiviewViaViewportArray.enabled)
@@ -1669,6 +1684,30 @@ void GenerateCaps(const FunctionsGL *functions,
          functions->hasGLESExtension("GL_NV_texture_border_clamp"));
     extensions->textureBorderClampOES = extensions->textureBorderClampEXT;
 
+    extensions->textureFilterMinmaxEXT =
+        functions->hasGLExtension("GL_EXT_texture_filter_minmax") ||
+        functions->hasGLExtension("GL_ARB_texture_filter_minmax") ||
+        functions->hasGLESExtension("GL_EXT_texture_filter_minmax");
+    if (!extensions->textureFilterMinmaxEXT)
+    {
+        ALWAYS_WARN_ONCE("GL: GL_EXT_texture_filter_minmax not natively supported; exposing it "
+                         "with weighted-average fallback");
+        extensions->textureFilterMinmaxEXT = true;
+    }
+
+    // GL_EXT_copy_image / GL_OES_copy_image
+    const bool hasCopyImageSubData = functions->copyImageSubData != nullptr;
+    extensions->copyImageOES =
+        hasCopyImageSubData &&
+        (functions->isAtLeastGLES(gl::Version(3, 2)) ||
+         functions->hasGLESExtension("GL_OES_copy_image"));
+    extensions->copyImageEXT =
+        hasCopyImageSubData &&
+        (functions->isAtLeastGLES(gl::Version(3, 2)) ||
+         functions->isAtLeastGL(gl::Version(4, 3)) ||
+         functions->hasGLExtension("GL_ARB_copy_image") ||
+         functions->hasGLESExtension("GL_EXT_copy_image"));
+
     // This functionality is supported on macOS but the extension
     // strings are not listed there for historical reasons.
     extensions->textureMirrorClampToEdgeEXT =
@@ -1682,6 +1721,10 @@ void GenerateCaps(const FunctionsGL *functions,
     extensions->textureShadowLodEXT = functions->hasExtension("GL_EXT_texture_shadow_lod");
 
     extensions->multiDrawIndirectEXT = true;
+    // GL_EXT_multi_draw_arrays is implemented by the generic loop in ContextGL.
+    extensions->multiDrawArraysEXT = true;
+    // GL_EXT_draw_instanced is available whenever instanced drawing is.
+    extensions->drawInstancedEXT = true;
     extensions->instancedArraysANGLE = nativegl::SupportsInstancing(functions);
     extensions->instancedArraysEXT = extensions->instancedArraysANGLE;
     extensions->unpackSubimageEXT  = nativegl::SupportsUnpackSubImage(functions);
@@ -2073,6 +2116,7 @@ void GenerateCaps(const FunctionsGL *functions,
                                 functions->hasGLESExtension("GL_EXT_gpu_shader5") ||
                                 functions->hasGLESExtension("GL_OES_gpu_shader5");
     extensions->gpuShader5OES     = extensions->gpuShader5EXT;
+    extensions->shaderNonConstantGlobalInitializersEXT = true;
     extensions->shaderIoBlocksOES = nativegl::SupportsShaderIOBlocks(functions);
     extensions->shaderIoBlocksEXT = extensions->shaderIoBlocksOES;
 

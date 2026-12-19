@@ -216,6 +216,22 @@ class TParseContext : angle::NonCopyable
     void checkIsValidExpressionStatement(const TSourceLoc &line, TIntermTyped *expr);
     bool checkIsNotReserved(const TSourceLoc &line, const ImmutableString &identifier);
     void checkPrecisionSpecified(const TSourceLoc &line, TPrecision precision, TBasicType type);
+    TPrecision normalizePrecision(const TSourceLoc &line, TPrecision precision, TBasicType type);
+    void normalizeTypePrecision(const TSourceLoc &line, TPublicType *type);
+    void normalizeImageInternalFormat(const TSourceLoc &line, TPublicType *type);
+
+    // Create a zero-valued AST node and emit the matching constant into the IR builder so that
+    // parsing can continue after a diagnostic without desynchronizing the AST and IR stacks.
+    TIntermTyped *createRecoveryValue(const TType &type, const TSourceLoc &loc);
+    // Inserts an explicit conversion node (and its IR operation) if the expression's basic type
+    // can be implicitly converted to targetType.
+    bool coerceExpression(TIntermTyped **node, const TType &targetType, const TSourceLoc &loc);
+    // Coerces binary/assignment operands to a common type where implicit conversion is permitted.
+    // Returns false if the operand types are not convertible.
+    bool coerceBinaryOperands(TOperator op,
+                              TIntermTyped **left,
+                              TIntermTyped **right,
+                              const TSourceLoc &loc);
     bool checkCanBeLValue(const TSourceLoc &line, const char *op, TIntermTyped *node);
     void checkIsConst(TIntermTyped *node);
     void checkIsScalarInteger(TIntermTyped *node, const char *token);
@@ -262,7 +278,7 @@ class TParseContext : angle::NonCopyable
                                         const sh::TLayoutQualifier &layoutQualifier,
                                         const TSourceLoc &location);
     // Done for the first non-empty declarator in a declaration.
-    void nonEmptyDeclarationErrorCheck(const TPublicType &publicType,
+    void nonEmptyDeclarationErrorCheck(TPublicType &publicType,
                                        const TSourceLoc &identifierLocation);
     // Done only for empty declarations.
     void emptyDeclarationErrorCheck(const TType &type, const TSourceLoc &location);
@@ -312,13 +328,13 @@ class TParseContext : angle::NonCopyable
                                      const ImmutableString &identifier,
                                      TType *type);
 
-    // Returns true on success. *initNode may still be nullptr on success in case the initialization
-    // is not needed in the AST.
+    // Returns true on success. On success *initNode is always a declarator node; for declarations
+    // whose initializer is intentionally ignored it is a symbol-only declarator.
     bool executeInitializer(const TSourceLoc &line,
                             const ImmutableString &identifier,
                             TType *type,
                             TIntermTyped *initializer,
-                            TIntermBinary **initNode);
+                            TIntermTyped **initNode);
     TIntermNode *addConditionInitializer(const TPublicType &pType,
                                          const ImmutableString &identifier,
                                          TIntermTyped *initializer,
@@ -360,7 +376,7 @@ class TParseContext : angle::NonCopyable
                                                     const ImmutableString &identifier,
                                                     const TSourceLoc &indexLocation,
                                                     const TVector<unsigned int> &arraySizes);
-    TIntermDeclaration *parseSingleInitDeclaration(const TPublicType &publicType,
+    TIntermDeclaration *parseSingleInitDeclaration(TPublicType &publicType,
                                                    const TSourceLoc &identifierLocation,
                                                    const ImmutableString &identifier,
                                                    const TSourceLoc &initLocation,
@@ -391,7 +407,7 @@ class TParseContext : angle::NonCopyable
                               const TSourceLoc &arrayLocation,
                               const TVector<unsigned int> &arraySizes,
                               TIntermDeclaration *declarationOut);
-    void parseInitDeclarator(const TPublicType &publicType,
+    void parseInitDeclarator(TPublicType &publicType,
                              const TSourceLoc &identifierLocation,
                              const ImmutableString &identifier,
                              const TSourceLoc &initLocation,
@@ -399,7 +415,7 @@ class TParseContext : angle::NonCopyable
                              TIntermDeclaration *declarationOut);
 
     // Parse a declarator like "a[n] = initializer"
-    void parseArrayInitDeclarator(const TPublicType &elementType,
+    void parseArrayInitDeclarator(TPublicType &elementType,
                                   const TSourceLoc &identifierLocation,
                                   const ImmutableString &identifier,
                                   const TSourceLoc &indexLocation,

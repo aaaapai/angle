@@ -171,7 +171,10 @@ class SamplerDesc
           mMagFilter(MTLSamplerMinMagFilterNearest),
           mMipFilter(MTLSamplerMipFilterNearest),
           mMaxAnisotropy(1),
-          mCompareFunction(MTLCompareFunctionNever)
+          mCompareFunction(MTLCompareFunctionNever),
+          mReductionMode(0),
+          mBorderColor(0),
+          mPadding(0)
     {}
     explicit SamplerDesc(const gl::SamplerState &glState);
 
@@ -227,6 +230,13 @@ class SamplerDesc
     {
         return static_cast<MTLCompareFunction>(mCompareFunction);
     }
+    // 0 = weighted average, 1 = min, 2 = max.  Metal has no sampler reduction mode, so this only
+    // distinguishes cached sampler states; getSamplerState warns when a non-default mode is used.
+    void setReductionMode(uint32_t mode) { mReductionMode = mode & 0x3; }
+    uint32_t getReductionMode() const { return mReductionMode; }
+    // Index into MTLSamplerBorderColor (0 = transparent black, 1 = opaque black, 2 = opaque white).
+    void setBorderColor(uint32_t color) { mBorderColor = color & 0x3; }
+    uint32_t getBorderColor() const { return mBorderColor; }
 
   private:
     uint32_t mRAddressMode : 3;      // MTLSamplerAddressMode.
@@ -236,7 +246,10 @@ class SamplerDesc
     uint32_t mMagFilter : 1;         // MTLSamplerMinMagFilter
     uint32_t mMipFilter : 2;         // MTLSamplerMipFilter.
     uint32_t mMaxAnisotropy : 5;     // NSUInteger.
-    uint32_t mCompareFunction : 14;  // MTLCompareFunction 3 bits + 11 bits padding.
+    uint32_t mCompareFunction : 3;   // MTLCompareFunction.
+    uint32_t mReductionMode : 2;     // GL_EXT_texture_filter_minmax reduction mode.
+    uint32_t mBorderColor : 2;       // MTLSamplerBorderColor (GL_CLAMP_TO_BORDER).
+    uint32_t mPadding : 7;
 };
 static_assert(alignof(SamplerDesc) <= 4);
 static_assert(sizeof(SamplerDesc) == 4);
@@ -244,9 +257,10 @@ ANGLE_DISABLE_STRUCT_PADDING_WARNINGS
 
 inline size_t SamplerDesc::hash() const
 {
-    return angle::HashMultiple<uint8_t, uint8_t, uint8_t, bool, bool, uint8_t, uint8_t, uint8_t>(
+    return angle::HashMultiple<uint8_t, uint8_t, uint8_t, bool, bool, uint8_t, uint8_t, uint8_t,
+                               uint8_t, uint8_t, uint8_t>(
         mRAddressMode, mSAddressMode, mTAddressMode, mMinFilter, mMagFilter, mMipFilter,
-        mMaxAnisotropy, mCompareFunction);
+        mMaxAnisotropy, mCompareFunction, mReductionMode, mBorderColor, mPadding);
 }
 
 ANGLE_ENABLE_STRUCT_PADDING_WARNINGS

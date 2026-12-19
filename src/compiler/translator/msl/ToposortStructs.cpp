@@ -6,8 +6,6 @@
 
 #include <algorithm>
 #include <functional>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #include "compiler/translator/ImmutableStringBuilder.h"
@@ -15,6 +13,7 @@
 #include "compiler/translator/msl/ToposortStructs.h"
 #include "compiler/translator/tree_util/IntermNode_util.h"
 #include "compiler/translator/tree_util/IntermTraverse.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 
@@ -24,10 +23,10 @@ namespace
 {
 
 template <typename T>
-using Edges = std::unordered_set<T>;
+using Edges = angle::HashSet<T>;
 
 template <typename T>
-using Graph = std::unordered_map<T, Edges<T>>;
+using Graph = angle::HashMap<T, Edges<T>>;
 
 struct EdgeComparator
 {
@@ -67,7 +66,7 @@ Graph<const TStructure *> BuildGraph(SymbolEnv &symbolEnv,
     return g;
 }
 
-std::vector<const TStructure *> SortEdges(const std::unordered_set<const TStructure *> &structs)
+std::vector<const TStructure *> SortEdges(const angle::HashSet<const TStructure *> &structs)
 {
     std::vector<const TStructure *> sorted;
     sorted.reserve(structs.size());
@@ -86,10 +85,10 @@ template <typename T>
 std::vector<T> Toposort(const Graph<T> &g)
 {
     // nodes with temporary mark
-    std::unordered_set<T> temps;
+    angle::HashSet<T> temps;
 
     // nodes without permanent mark
-    std::unordered_set<T> invPerms;
+    angle::HashSet<T> invPerms;
     for (const auto &entry : g)
     {
         invPerms.insert(entry.first);
@@ -151,7 +150,7 @@ std::vector<T> Toposort(const Graph<T> &g)
 TIntermFunctionDefinition *CreateStructEqualityFunction(
     TSymbolTable &symbolTable,
     const TStructure &aStructType,
-    const std::unordered_map<const TStructure *, const TFunction *> &equalityFunctions)
+    const angle::HashMap<const TStructure *, const TFunction *> &equalityFunctions)
 {
     auto &funcEquality =
         *new TFunction(&symbolTable, ImmutableString("equal"), SymbolType::AngleInternal,
@@ -258,7 +257,7 @@ class FindStructEqualityUse : public TIntermTraverser
 {
   public:
     SymbolEnv &mSymbolEnv;
-    std::unordered_set<const TStructure *> mUsedStructs;
+    angle::HashSet<const TStructure *> mUsedStructs;
 
     FindStructEqualityUse(SymbolEnv &symbolEnv)
         : TIntermTraverser(false, false, true), mSymbolEnv(symbolEnv)
@@ -341,7 +340,7 @@ bool sh::ToposortStructs(TCompiler &compiler,
 
     {
         std::vector<const TStructure *> structs;
-        std::unordered_map<const TStructure *, DeclaredStructure> rawToDeclared;
+        angle::HashMap<const TStructure *, DeclaredStructure> rawToDeclared;
 
         for (const DeclaredStructure &d : declaredStructs)
         {
@@ -370,7 +369,7 @@ bool sh::ToposortStructs(TCompiler &compiler,
 
     {
         TIntermSequence newStmtNodes;
-        std::unordered_map<const TStructure *, const TFunction *> equalityFunctions;
+        angle::HashMap<const TStructure *, const TFunction *> equalityFunctions;
         for (auto &[declNode, structure] : declaredStructs)
         {
             newStmtNodes.push_back(declNode);

@@ -148,6 +148,7 @@ HLSLTextureGroup TextureGroup(const TBasicType type, TLayoutImageInternalFormat 
             {
                 case EiifRGBA32F:
                 case EiifRGBA16F:
+                case EiifRG16F:
                 case EiifR32F:
                     return HLSL_TEXTURE_2D;
                 case EiifRGBA8:
@@ -182,6 +183,7 @@ HLSLTextureGroup TextureGroup(const TBasicType type, TLayoutImageInternalFormat 
                 case EiifRGBA16UI:
                 case EiifRGBA8UI:
                 case EiifR32UI:
+                case EiifRG32UI:
                     return HLSL_TEXTURE_2D_UINT4;
                 default:
                     UNREACHABLE();
@@ -194,6 +196,7 @@ HLSLTextureGroup TextureGroup(const TBasicType type, TLayoutImageInternalFormat 
             {
                 case EiifRGBA32F:
                 case EiifRGBA16F:
+                case EiifRG16F:
                 case EiifR32F:
                     return HLSL_TEXTURE_3D;
                 case EiifRGBA8:
@@ -227,6 +230,7 @@ HLSLTextureGroup TextureGroup(const TBasicType type, TLayoutImageInternalFormat 
                 case EiifRGBA16UI:
                 case EiifRGBA8UI:
                 case EiifR32UI:
+                case EiifRG32UI:
                     return HLSL_TEXTURE_3D_UINT4;
                 default:
                     UNREACHABLE();
@@ -240,6 +244,7 @@ HLSLTextureGroup TextureGroup(const TBasicType type, TLayoutImageInternalFormat 
             {
                 case EiifRGBA32F:
                 case EiifRGBA16F:
+                case EiifRG16F:
                 case EiifR32F:
                     return HLSL_TEXTURE_2D_ARRAY;
                 case EiifRGBA8:
@@ -275,6 +280,7 @@ HLSLTextureGroup TextureGroup(const TBasicType type, TLayoutImageInternalFormat 
                 case EiifRGBA16UI:
                 case EiifRGBA8UI:
                 case EiifR32UI:
+                case EiifRG32UI:
                     return HLSL_TEXTURE_2D_ARRAY_UINT4;
                 default:
                     UNREACHABLE();
@@ -464,6 +470,7 @@ const char *TextureTypeSuffix(const TBasicType type, TLayoutImageInternalFormat 
             {
                 case EiifRGBA32F:
                 case EiifRGBA16F:
+                case EiifRG16F:
                 case EiifR32F:
                     return "Cube_float4_";
                 case EiifRGBA8:
@@ -497,6 +504,7 @@ const char *TextureTypeSuffix(const TBasicType type, TLayoutImageInternalFormat 
                 case EiifRGBA16UI:
                 case EiifRGBA8UI:
                 case EiifR32UI:
+                case EiifRG32UI:
                     return "Cube_uint4_";
                 default:
                     UNREACHABLE();
@@ -523,6 +531,7 @@ HLSLRWTextureGroup RWTextureGroup(const TBasicType type,
             {
                 case EiifRGBA32F:
                 case EiifRGBA16F:
+                case EiifRG16F:
                 case EiifR32F:
                     return HLSL_RWTEXTURE_2D_FLOAT4;
                 case EiifRGBA8:
@@ -557,6 +566,7 @@ HLSLRWTextureGroup RWTextureGroup(const TBasicType type,
                 case EiifRGBA16UI:
                 case EiifRGBA8UI:
                 case EiifR32UI:
+                case EiifRG32UI:
                     return HLSL_RWTEXTURE_2D_UINT4;
                 default:
                     UNREACHABLE();
@@ -569,6 +579,7 @@ HLSLRWTextureGroup RWTextureGroup(const TBasicType type,
             {
                 case EiifRGBA32F:
                 case EiifRGBA16F:
+                case EiifRG16F:
                 case EiifR32F:
                     return HLSL_RWTEXTURE_3D_FLOAT4;
                 case EiifRGBA8:
@@ -602,6 +613,7 @@ HLSLRWTextureGroup RWTextureGroup(const TBasicType type,
                 case EiifRGBA16UI:
                 case EiifRGBA8UI:
                 case EiifR32UI:
+                case EiifRG32UI:
                     return HLSL_RWTEXTURE_3D_UINT4;
                 default:
                     UNREACHABLE();
@@ -615,6 +627,7 @@ HLSLRWTextureGroup RWTextureGroup(const TBasicType type,
             {
                 case EiifRGBA32F:
                 case EiifRGBA16F:
+                case EiifRG16F:
                 case EiifR32F:
                     return HLSL_RWTEXTURE_2D_ARRAY_FLOAT4;
                 case EiifRGBA8:
@@ -650,6 +663,7 @@ HLSLRWTextureGroup RWTextureGroup(const TBasicType type,
                 case EiifRGBA16UI:
                 case EiifRGBA8UI:
                 case EiifR32UI:
+                case EiifRG32UI:
                     return HLSL_RWTEXTURE_2D_ARRAY_UINT4;
                 default:
                     UNREACHABLE();
@@ -766,6 +780,7 @@ const char *RWTextureTypeSuffix(const TBasicType type,
             {
                 case EiifRGBA32F:
                 case EiifRGBA16F:
+                case EiifRG16F:
                 case EiifR32F:
                     return "RWCube_float4_";
                 case EiifRGBA8:
@@ -799,6 +814,7 @@ const char *RWTextureTypeSuffix(const TBasicType type,
                 case EiifRGBA16UI:
                 case EiifRGBA8UI:
                 case EiifR32UI:
+                case EiifRG32UI:
                     return "RWCube_uint4_";
                 default:
                     UNREACHABLE();

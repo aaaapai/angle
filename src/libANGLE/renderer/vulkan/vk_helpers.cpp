@@ -10,6 +10,7 @@
 
 #include <array>
 
+#include "common/log_utils.h"
 #include "common/unsafe_buffers.h"
 
 #include "common/aligned_memory.h"
@@ -1870,9 +1871,9 @@ void RenderPassCommandBufferHelper::updateStartedRenderPassWithDepthStencilMode(
 
     // Determine read-only mode for depth or stencil
     const bool readOnlyMode =
-    mDepthStencilAttachmentIndex != kAttachmentIndexInvalid &&
-    mDepthResolveAttachment.getImage() == nullptr &&
-    dsUsageFlags.test(readOnlyAttachmentUsage) && !renderPassHasWriteOrClear;
+        mDepthStencilAttachmentIndex != kAttachmentIndexInvalid &&
+        mDepthResolveAttachment.getImage() == nullptr &&
+        (dsUsageFlags.test(readOnlyAttachmentUsage) || !renderPassHasWriteOrClear);
 
     // If readOnlyMode is false, we are switching out of read only mode due to depth/stencil write.
     // We must not be in the read only feedback loop mode because the logic in
@@ -5947,6 +5948,16 @@ YcbcrConversionDesc ImageHelper::deriveConversionDesc(ErrorContext *context,
         // Build a suitable conversionDesc; the image is not external but may be YUV
         // if app is using ANGLE's YUV internalformat extensions.
         Renderer *renderer = context->getRenderer();
+        if (!renderer->getFeatures().supportsYUVSamplerConversion.enabled)
+        {
+            // Without VK_KHR_sampler_ycbcr_conversion (or the core 1.1 feature) no
+            // VkSamplerYcbcrConversion can be created.  Fall back to sampling the raw planes
+            // instead of asserting/crashing.
+            ALWAYS_WARN_ONCE(
+                "Vulkan: sampler YCbCr conversion unavailable; YUV image will be accessed without "
+                "YUV-to-RGB conversion");
+            return conversionDesc;
+        }
 
         // The Vulkan spec states: The potential format features of the sampler YCBCR conversion
         // must support VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT or
@@ -6164,7 +6175,12 @@ angle::Result ImageHelper::initExternal(ErrorContext *context,
     mYcbcrConversionDesc = conversionDesc;
     if (actualFormat.isYUV)
     {
-        ASSERT(mYcbcrConversionDesc.valid());
+        if (!mYcbcrConversionDesc.valid())
+        {
+            ALWAYS_WARN_ONCE(
+                "Vulkan: YUV image created without a YCbCr conversion descriptor; sampling will "
+                "expose raw planes");
+        }
 
         // The Vulkan spec states: If the pNext chain includes a VkExternalFormatANDROID structure
         // whose externalFormat member is not 0, flags must not include
@@ -7102,9 +7118,9 @@ angle::Result ImageHelper::initLayerImageViewImpl(ContextVk *contextVk,
     auto conversionDesc =
         yuvSamplingMode == gl::YuvSamplingMode::Y2Y ? getY2YConversionDesc() : mYcbcrConversionDesc;
 
-    if (conversionDesc.valid())
+    if (conversionDesc.valid() &&
+        contextVk->getFeatures().supportsYUVSamplerConversion.enabled)
     {
-        ASSERT((contextVk->getFeatures().supportsYUVSamplerConversion.enabled));
         yuvConversionInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO;
         yuvConversionInfo.pNext = nullptr;
         ANGLE_TRY(contextVk->getYuvConversionCache().getSamplerYcbcrConversion(

@@ -105,7 +105,7 @@ if (metal_internal_shader_compilation_supported) {
     } else if (is_ios) {
       args += [
         "--std=ios-metal2.1",
-        "-mios-version-min=12",
+        "-mios-version-min=11",  # keep Metal shaders compatible with iOS 11
       ]
     }
   }

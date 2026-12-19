@@ -524,6 +524,11 @@ public:
     {
         return find(key) == end() ? 0 : 1;
     }
+    template<typename K>
+    bool contains(const K & key) const
+    {
+        return find(key) != end();
+    }
     std::pair<iterator, iterator> equal_range(const FindKey & key)
     {
         iterator found = find(key);

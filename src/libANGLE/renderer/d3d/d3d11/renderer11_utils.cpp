@@ -32,6 +32,7 @@
 #include "libANGLE/renderer/dxgi_support_table.h"
 #include "platform/PlatformMethods.h"
 #include "platform/autogen/FeaturesD3D_autogen.h"
+#include "common/hash_containers.h"
 
 namespace rx
 {
@@ -2413,7 +2414,7 @@ gl::SwizzleState GetEffectiveSwizzle(const gl::TextureState &textureState)
         // Per GL semantics, the stencil value should be in the red channel, while D3D11 formats
         // leave stencil in the green channel. So copy the stencil value from green to all
         // components requesting red. Green and blue become zero; alpha becomes one.
-        std::unordered_map<GLenum, GLenum> map = {{GL_RED, GL_GREEN}, {GL_GREEN, GL_ZERO},
+        angle::HashMap<GLenum, GLenum> map = {{GL_RED, GL_GREEN}, {GL_GREEN, GL_ZERO},
                                                   {GL_BLUE, GL_ZERO}, {GL_ALPHA, GL_ONE},
                                                   {GL_ZERO, GL_ZERO}, {GL_ONE, GL_ONE}};
 

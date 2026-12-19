@@ -220,9 +220,9 @@ LogMessage::~LogMessage()
     }
 }
 
-void Trace(LogSeverity severity, const char *message)
+static void TraceImpl(LogSeverity severity, const char *message, bool force)
 {
-    if (!ShouldCreateLogMessage(severity))
+    if (!force && !ShouldCreateLogMessage(severity))
     {
         return;
     }
@@ -337,6 +337,16 @@ void Trace(LogSeverity severity, const char *message)
         file->flush();
     }
 #endif  // defined(ANGLE_ENABLE_DEBUG_TRACE)
+}
+
+void Trace(LogSeverity severity, const char *message)
+{
+    TraceImpl(severity, message, false);
+}
+
+void AlwaysWarn(const char *message)
+{
+    TraceImpl(LOG_WARN, message, true);
 }
 
 LogSeverity LogMessage::getSeverity() const

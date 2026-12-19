@@ -376,7 +376,7 @@ const TSymbol *TSymbolTable::findBuiltIn(const ImmutableString &name,
     size_t startIndex = BuiltInArray::kMangledOffsets[nameHash];
     size_t nextIndex = GetNextRuleIndex(nameHash);
 
-    return FindMangledBuiltIn(mShaderSpec, shaderVersion, mShaderType, mResources, *this, angle::Span(BuiltInArray::kRules).first(nextIndex).subspan(startIndex));
+    return FindMangledBuiltIn(mShaderSpec, shaderVersion, mShaderType, mResources, *this, angle::Span(BuiltInArray::kRules).first(nextIndex).subspan(startIndex), getDefaultPrecision(EbtFloat));
 }}
 
 bool TSymbolTable::isUnmangledBuiltInName(const ImmutableString &name,

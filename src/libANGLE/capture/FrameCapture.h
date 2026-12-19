@@ -26,6 +26,7 @@
 #include "libANGLE/Thread.h"
 #include "libANGLE/angletypes.h"
 #include "libANGLE/entry_points_utils.h"
+#include "common/hash_containers.h"
 
 #ifdef ANGLE_ENABLE_CL
 #    include "libANGLE/CLPlatform.h"
@@ -446,19 +447,19 @@ struct ResourceTrackerCL final : angle::NonCopyable
     ~ResourceTrackerCL();
 
     // To obtain indices of CL arguments in replay
-    std::unordered_map<cl_platform_id, size_t> mCLPlatformIDIndices;
-    std::unordered_map<cl_device_id, size_t> mCLDeviceIDIndices;
-    std::unordered_map<cl_context, size_t> mCLContextIndices;
-    std::unordered_map<cl_event, size_t> mCLEventsIndices;
-    std::unordered_map<cl_command_queue, size_t> mCLCommandQueueIndices;
-    std::unordered_map<cl_mem, size_t> mCLMemIndices;
-    std::unordered_map<cl_sampler, size_t> mCLSamplerIndices;
-    std::unordered_map<cl_program, size_t> mCLProgramIndices;
-    std::unordered_map<cl_kernel, size_t> mCLKernelIndices;
+    angle::HashMap<cl_platform_id, size_t> mCLPlatformIDIndices;
+    angle::HashMap<cl_device_id, size_t> mCLDeviceIDIndices;
+    angle::HashMap<cl_context, size_t> mCLContextIndices;
+    angle::HashMap<cl_event, size_t> mCLEventsIndices;
+    angle::HashMap<cl_command_queue, size_t> mCLCommandQueueIndices;
+    angle::HashMap<cl_mem, size_t> mCLMemIndices;
+    angle::HashMap<cl_sampler, size_t> mCLSamplerIndices;
+    angle::HashMap<cl_program, size_t> mCLProgramIndices;
+    angle::HashMap<cl_kernel, size_t> mCLKernelIndices;
 
-    std::unordered_map<const void *, size_t> mCLVoidIndices;
+    angle::HashMap<const void *, size_t> mCLVoidIndices;
 
-    std::unordered_map<uint32_t, std::vector<size_t>> mCLParamIDToIndexVector;
+    angle::HashMap<uint32_t, std::vector<size_t>> mCLParamIDToIndexVector;
 
     // To account for cl mem or SVM pointers that are potentially dirty
     // coming into the starting frame or from mapping and unmapping.
@@ -466,28 +467,28 @@ struct ResourceTrackerCL final : angle::NonCopyable
     std::vector<void *> mCLDirtySVM;
 
     // Keeps track of the # of times the program is linked, including it's own creation
-    std::unordered_map<cl_program, cl_uint> mCLProgramLinkCounter;
+    angle::HashMap<cl_program, cl_uint> mCLProgramLinkCounter;
 
     // To keep track of the sub buffer and parent replationship
-    std::unordered_map<cl_mem, cl_mem> mCLSubBufferToParent;
+    angle::HashMap<cl_mem, cl_mem> mCLSubBufferToParent;
 
     // To keep track of the linked programs
-    std::unordered_map<cl_program, std::vector<cl_program>> mCLLinkedPrograms;
+    angle::HashMap<cl_program, std::vector<cl_program>> mCLLinkedPrograms;
 
     // Program to all the kernels in the program
     // So that when a program is released, it can also remove all the kernels.
-    std::unordered_map<cl_program, std::vector<cl_kernel>> mCLProgramToKernels;
+    angle::HashMap<cl_program, std::vector<cl_kernel>> mCLProgramToKernels;
 
     // Kernel to program, to keep track of the program that a cloned kernel
     // belongs to. Can't use ANGLE's getProgram() because the kernel object
     // may be deleted by the time it's needed for capture.
-    std::unordered_map<cl_kernel, cl_program> mCLKernelToProgram;
+    angle::HashMap<cl_kernel, cl_program> mCLKernelToProgram;
 
     // Mapped pointer to the map call
-    std::unordered_map<const void *, CallCapture> mCLMapCall;
+    angle::HashMap<const void *, CallCapture> mCLMapCall;
 
     // Gets the size of the SVM memory
-    std::unordered_map<const void *, size_t> SVMToSize;
+    angle::HashMap<const void *, size_t> SVMToSize;
 
     cl_command_queue mCLCurrentCommandQueue;
 
@@ -853,7 +854,7 @@ class FrameCaptureShared final : angle::NonCopyable
     }
 
     template <typename T>
-    std::unordered_map<T, size_t> &getMap();
+    angle::HashMap<T, size_t> &getMap();
 
     void addCLResetObj(const angle::ParamCapture &param);
     void removeCLResetObj(const ParamCapture &param);
@@ -1131,8 +1132,8 @@ class FrameCaptureShared final : angle::NonCopyable
 
     // Track Sync IDs emitted in the trace to allow skipping of external sync objects
     // to prevent corrupttion of Sync state tracking
-    std::unordered_set<GLuint> mEmittedGLSyncIDs;
-    std::unordered_set<GLuint> mEmittedEGLSyncIDs;
+    angle::HashSet<GLuint> mEmittedGLSyncIDs;
+    angle::HashSet<GLuint> mEmittedEGLSyncIDs;
 
     // When true, it removes unnecessary calls going into
     // replay files that occur before mCaptureStartFrame
@@ -1140,12 +1141,12 @@ class FrameCaptureShared final : angle::NonCopyable
 
 #ifdef ANGLE_ENABLE_CL
     // OpenCL calls considered as "frames"
-    std::unordered_set<EntryPoint> mCLEndFrameCalls = {EntryPoint::CLEnqueueNDRangeKernel,
+    angle::HashSet<EntryPoint> mCLEndFrameCalls = {EntryPoint::CLEnqueueNDRangeKernel,
                                                        EntryPoint::CLEnqueueNativeKernel,
                                                        EntryPoint::CLEnqueueTask};
 
     // "Optional" OpenCL calls not important for Capture/Replay
-    std::unordered_set<EntryPoint> mCLOptionalCalls = {EntryPoint::CLGetPlatformInfo,
+    angle::HashSet<EntryPoint> mCLOptionalCalls = {EntryPoint::CLGetPlatformInfo,
                                                        EntryPoint::CLGetDeviceInfo,
                                                        EntryPoint::CLGetContextInfo,
                                                        EntryPoint::CLGetCommandQueueInfo,
@@ -1194,11 +1195,11 @@ class FrameCaptureShared final : angle::NonCopyable
     std::vector<CallCapture> mShareGroupSetupCalls;
     // Track which Contexts were created and made current at least once before MEC,
     // requiring setup for replay
-    std::unordered_set<GLuint> mActiveContexts;
+    angle::HashSet<GLuint> mActiveContexts;
 
     // Invalid call counts per entry point while capture is active and inactive.
-    std::unordered_map<EntryPoint, size_t> mInvalidCallCountsActive;
-    std::unordered_map<EntryPoint, size_t> mInvalidCallCountsInactive;
+    angle::HashMap<EntryPoint, size_t> mInvalidCallCountsActive;
+    angle::HashMap<EntryPoint, size_t> mInvalidCallCountsInactive;
 };
 
 template <typename CaptureFuncT, typename... ArgsT>

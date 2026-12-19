@@ -14,6 +14,7 @@
 
 #include "common/SimpleMutex.h"
 #include "libANGLE/renderer/vulkan/DisplayVk.h"
+#include "common/hash_containers.h"
 
 namespace rx
 {
@@ -39,7 +40,7 @@ class DrmFormatCacheVk final : angle::NonCopyable
     void ensureInitialized(const vk::Renderer *renderer);
 
     angle::SimpleMutex mMutex;
-    std::unordered_set<EGLint> mFormats;
+    angle::HashSet<EGLint> mFormats;
     bool mInitialized = false;
 };
 

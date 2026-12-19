@@ -9,6 +9,7 @@
 
 #include "libANGLE/renderer/vulkan/CommandQueue.h"
 #include <algorithm>
+#include <cstdlib>
 #include "common/system_utils.h"
 #include "libANGLE/renderer/vulkan/SyncVk.h"
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
@@ -21,7 +22,21 @@ namespace vk
 namespace
 {
 constexpr bool kOutputVmaStatsString = false;
-constexpr VkDeviceSize kMaxBufferSuballocationGarbageSize = 15 * 1024 * 1024;  // was 15 MiB (origin: 64MiB)
+VkDeviceSize GetBufferSuballocationGarbageSize()
+{
+    const std::string env = angle::GetEnvironmentVar("ANGLE_BUFFER_SUBALLOC_GARBAGE_SIZE");
+    if (!env.empty())
+    {
+        char *end = nullptr;
+        const unsigned long long value = std::strtoull(env.c_str(), &end, 0);
+        if (end != env.c_str() && *end == '\0' && value > 0)
+        {
+            return static_cast<VkDeviceSize>(value);
+        }
+    }
+    return 15 * 1024 * 1024;
+}
+const VkDeviceSize kMaxBufferSuballocationGarbageSize = GetBufferSuballocationGarbageSize();
 
 void InitializeSubmitInfo(VkSubmitInfo *submitInfo,
                           const PrimaryCommandBuffer &commandBuffer,

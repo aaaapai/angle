@@ -2522,6 +2522,13 @@
             "description": [
                 "Dump the SPIR-V passed to vkCreateShaderModule as binary files in the shader dump directory"
             ]
+        },
+        {
+            "name": "supports_sampler_filter_minmax",
+            "category": "Features",
+            "description": [
+                "Enable sampler min/max reduction modes via VK_EXT_sampler_filter_minmax"
+            ]
         }
     ]
 }

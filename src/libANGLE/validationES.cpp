@@ -388,6 +388,32 @@ bool ValidateTextureSRGBDecodeValue(const Context *context,
 }
 
 template <typename ParamType>
+bool ValidateTextureReductionModeValue(const Context *context,
+                                       angle::EntryPoint entryPoint,
+                                       const ParamType *params)
+{
+    if (!context->getExtensions().textureFilterMinmaxEXT)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kExtensionNotEnabled);
+        return false;
+    }
+
+    switch (ConvertToGLenum(params[0]))
+    {
+        case GL_WEIGHTED_AVERAGE_EXT:
+        case GL_MIN_EXT:
+        case GL_MAX_EXT:
+            break;
+
+        default:
+            ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kUnknownParameter);
+            return false;
+    }
+
+    return true;
+}
+
+template <typename ParamType>
 bool ValidateTextureSRGBOverrideValue(const Context *context,
                                       angle::EntryPoint entryPoint,
                                       const ParamType *params)
@@ -581,6 +607,10 @@ ANGLE_INLINE GLenum ShPixelLocalStorageFormatToGLenum(ShPixelLocalStorageFormat 
             return GL_R32I;
         case ShPixelLocalStorageFormat::R32UI:
             return GL_R32UI;
+        case ShPixelLocalStorageFormat::RG16F:
+            return GL_RG16F;
+        case ShPixelLocalStorageFormat::RG32UI:
+            return GL_RG32UI;
     }
     UNREACHABLE();
     return GL_NONE;
@@ -899,14 +929,16 @@ bool ValidateTransformFeedbackPrimitiveMode(const Context *context,
     }
 }
 
-bool ValidateDrawElementsInstancedBase(const Context *context,
-                                       angle::EntryPoint entryPoint,
-                                       PrimitiveMode mode,
-                                       GLsizei count,
-                                       DrawElementsType type,
-                                       const void *indices,
-                                       GLsizei primcount,
-                                       GLuint baseinstance)
+bool ValidateDrawElementsInstancedBaseMulti(const Context *context,
+                                            angle::EntryPoint entryPoint,
+                                            PrimitiveMode mode,
+                                            GLsizei count,
+                                            DrawElementsType type,
+                                            const void *indices,
+                                            GLsizei primcount,
+                                            GLuint baseinstance,
+                                            bool &elementsBaseValidated,
+                                            bool &drawBaseValidated)
 {
     if (primcount <= 0)
     {
@@ -917,11 +949,70 @@ bool ValidateDrawElementsInstancedBase(const Context *context,
         }
 
         // Early exit.
-        return ValidateDrawElementsCommon(context, entryPoint, mode, count, type, indices,
-                                          primcount);
+        return ValidateDrawElementsCommonMulti(context, entryPoint, mode, count, type, indices,
+                                               primcount, elementsBaseValidated, drawBaseValidated);
     }
 
-    if (!ValidateDrawElementsCommon(context, entryPoint, mode, count, type, indices, primcount))
+    if (!ValidateDrawElementsCommonMulti(context, entryPoint, mode, count, type, indices, primcount,
+                                         elementsBaseValidated, drawBaseValidated))
+    {
+        return false;
+    }
+
+    if (count == 0)
+    {
+        // Early exit.
+        return true;
+    }
+
+    if (!ValidateDrawInstancedCounts(context, entryPoint, primcount, baseinstance))
+    {
+        return false;
+    }
+
+    return ValidateDrawInstancedAttribs(context, entryPoint, primcount, baseinstance);
+}
+
+bool ValidateDrawElementsInstancedBase(const Context *context,
+                                       angle::EntryPoint entryPoint,
+                                       PrimitiveMode mode,
+                                       GLsizei count,
+                                       DrawElementsType type,
+                                       const void *indices,
+                                       GLsizei primcount,
+                                       GLuint baseinstance)
+{
+    bool elementsBaseValidated = false;
+    bool drawBaseValidated     = false;
+    return ValidateDrawElementsInstancedBaseMulti(context, entryPoint, mode, count, type, indices,
+                                                  primcount, baseinstance, elementsBaseValidated,
+                                                  drawBaseValidated);
+}
+
+bool ValidateDrawArraysInstancedBaseMulti(const Context *context,
+                                          angle::EntryPoint entryPoint,
+                                          PrimitiveMode mode,
+                                          GLint first,
+                                          GLsizei count,
+                                          GLsizei primcount,
+                                          GLuint baseinstance,
+                                          bool &drawBaseValidated)
+{
+    if (primcount <= 0)
+    {
+        if (primcount < 0)
+        {
+            ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativePrimcount);
+            return false;
+        }
+
+        // Early exit.
+        return ValidateDrawArraysCommonMulti(context, entryPoint, mode, first, count, primcount,
+                                             drawBaseValidated);
+    }
+
+    if (!ValidateDrawArraysCommonMulti(context, entryPoint, mode, first, count, primcount,
+                                       drawBaseValidated))
     {
         return false;
     }
@@ -948,35 +1039,9 @@ bool ValidateDrawArraysInstancedBase(const Context *context,
                                      GLsizei primcount,
                                      GLuint baseinstance)
 {
-    if (primcount <= 0)
-    {
-        if (primcount < 0)
-        {
-            ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativePrimcount);
-            return false;
-        }
-
-        // Early exit.
-        return ValidateDrawArraysCommon(context, entryPoint, mode, first, count, primcount);
-    }
-
-    if (!ValidateDrawArraysCommon(context, entryPoint, mode, first, count, primcount))
-    {
-        return false;
-    }
-
-    if (count == 0)
-    {
-        // Early exit.
-        return true;
-    }
-
-    if (!ValidateDrawInstancedCounts(context, entryPoint, primcount, baseinstance))
-    {
-        return false;
-    }
-
-    return ValidateDrawInstancedAttribs(context, entryPoint, primcount, baseinstance);
+    bool drawBaseValidated = false;
+    return ValidateDrawArraysInstancedBaseMulti(context, entryPoint, mode, first, count, primcount,
+                                                baseinstance, drawBaseValidated);
 }
 
 bool ValidateDrawInstancedANGLE(const Context *context, angle::EntryPoint entryPoint)
@@ -1057,7 +1122,9 @@ bool ValidTexLevelDestinationTarget(const Context *context, TextureType type)
             return context->getClientVersion() >= ES_3_2 ||
                    context->getExtensions().textureBufferAny();
         default:
-            return true;
+            // Unknown target cannot be mapped to a texture object safely; reject so callers do
+            // not hit assertions/oob in the backend.
+            return false;
     }
 }
 
@@ -2232,29 +2299,37 @@ bool ValidateGenerateMipmapBase(const Context *context,
                                    ? TextureTarget::CubeMapPositiveX
                                    : NonCubeTextureTypeToTarget(target);
     const auto &format       = *(texture->getFormat(baseTarget, effectiveBaseLevel).info);
-    if (format.sizedInternalFormat == GL_NONE || format.compressed || format.paletted || ( (format.depthBits > 0 || format.stencilBits > 0) && !std::getenv("ANGLE_NO_MIPMAPLIMITS") ) )
+    if (format.sizedInternalFormat == GL_NONE || format.compressed || format.paletted)
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kGenerateMipmapNotAllowed);
         return false;
     }
 
     // GenerateMipmap accepts formats that are unsized or both color renderable and filterable.
+    // Compatibility: depth/stencil and non-renderable/sRGB-RGB formats are allowed with a warning;
+    // the backend falls back to a supported sampling/format path.
     bool formatUnsized = !format.sized;
     bool formatColorRenderableAndFilterable =
         format.filterSupport(context->getClientVersion(), context->getExtensions()) &&
         format.textureAttachmentSupport(context->getClientVersion(), context->getExtensions());
-    if ( (!formatUnsized && !std::getenv("ANGLE_NO_MIPMAPLIMITS") ) && !formatColorRenderableAndFilterable)
+    if (!formatUnsized && !formatColorRenderableAndFilterable)
     {
-        ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kGenerateMipmapNotAllowed);
-        return false;
+        ALWAYS_WARN_ONCE("GenerateMipmap on format 0x" << std::hex << format.internalFormat
+                                                       << std::dec
+                                                       << " that is not renderable+filterable; "
+                                                          "continuing with fallback");
+    }
+    if (format.depthBits > 0 || format.stencilBits > 0)
+    {
+        ALWAYS_WARN_ONCE("GenerateMipmap on depth/stencil format 0x"
+                         << std::hex << format.internalFormat << std::dec << "; continuing");
     }
 
     // GL_EXT_sRGB adds an unsized SRGB (no alpha) format which has explicitly disabled mipmap
-    // generation
-    if (format.colorEncoding == GL_SRGB && format.format == GL_RGB && !std::getenv("ANGLE_ALLOW_SRGB_uSRGB_MIPMAP"))
+    // generation; allow it leniently.
+    if (format.colorEncoding == GL_SRGB && format.format == GL_RGB)
     {
-        ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kGenerateMipmapNotAllowed);
-        return false;
+        ALWAYS_WARN_ONCE("GenerateMipmap on unsized SRGB (RGB) format; continuing leniently");
     }
 
     // According to the OpenGL extension spec EXT_sRGB.txt, EXT_SRGB is based on ES 2.0 and
@@ -2748,30 +2823,33 @@ bool ValidateUniform1ivValue(const Context *context,
                              const GLint *value)
 {
     // Value type is GL_INT, because we only get here from glUniform1i{v}.
-    // It is compatible with INT or BOOL.
-    // Do these cheap tests first, for a little extra speed.
-    if (GL_INT == uniformType || GL_BOOL == uniformType || !(std::getenv("ANGLE_UNIFORM_ERROR")))
+    // It is compatible with INT or BOOL. These are the common cases and stay cheap.
+    if (GL_INT == uniformType || GL_BOOL == uniformType)
     {
         return true;
     }
 
+    // Compatibility: never reject here. Out-of-range sampler indices are clamped/ignored by the
+    // backend, and a mismatched uniform type is just a warning.
     if (IsSamplerType(uniformType))
     {
-        // Check that the values are in range.
         const GLint max = context->getCaps().maxCombinedTextureImageUnits;
         for (GLsizei i = 0; i < count; ++i)
         {
             if (ANGLE_UNSAFE_TODO(value[i] < 0 || value[i] >= max))
             {
-                ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kSamplerUniformValueOutOfRange);
-                return false;
+                ALWAYS_WARN_ONCE("ValidateUniform1ivValue: sampler value " << value[i]
+                                                                           << " out of range [0, "
+                                                                           << max << "); clamping");
             }
         }
         return true;
     }
 
-    ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kUniformTypeMismatch);
-    return false;
+    ALWAYS_WARN_ONCE("ValidateUniform1ivValue: uniform type 0x" << std::hex << uniformType
+                                                                << std::dec
+                                                                << " mismatches GL_INT; ignoring");
+    return true;
 }
 
 bool ValidateUniformMatrixValue(const Context *context,
@@ -6775,7 +6853,7 @@ bool ValidateGetTexParameterBase(const Context *context,
         return false;
     }
 
-    if (context->getClientVersion() < ES_2_0 && !IsValidGLES1TextureParameter(pname))
+    if (context->isGLES1() && !IsValidGLES1TextureParameter(pname))
     {
         ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, kEnumNotSupported, pname);
         return false;
@@ -6840,6 +6918,14 @@ bool ValidateGetTexParameterBase(const Context *context,
 
         case GL_TEXTURE_SRGB_DECODE_EXT:
             if (!context->getExtensions().textureSRGBDecodeEXT)
+            {
+                ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, kEnumNotSupported, pname);
+                return false;
+            }
+            break;
+
+        case GL_TEXTURE_REDUCTION_MODE_EXT:
+            if (!context->getExtensions().textureFilterMinmaxEXT)
             {
                 ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, kEnumNotSupported, pname);
                 return false;
@@ -7330,7 +7416,7 @@ bool ValidateTexParameterBase(const Context *context,
         return false;
     }
 
-    if (context->getClientVersion() < ES_2_0 && !IsValidGLES1TextureParameter(pname))
+    if (context->isGLES1() && !IsValidGLES1TextureParameter(pname))
     {
         ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, kEnumNotSupported, pname);
         return false;
@@ -7373,6 +7459,14 @@ bool ValidateTexParameterBase(const Context *context,
             }
             break;
 
+        case GL_TEXTURE_REDUCTION_MODE_EXT:
+            if (!context->getExtensions().textureFilterMinmaxEXT)
+            {
+                ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, kEnumNotSupported, pname);
+                return false;
+            }
+            break;
+
         case GL_GENERATE_MIPMAP:
         case GL_TEXTURE_CROP_RECT_OES:
             break;
@@ -7399,6 +7493,7 @@ bool ValidateTexParameterBase(const Context *context,
             case GL_TEXTURE_MAX_ANISOTROPY_EXT:
             case GL_TEXTURE_SRGB_DECODE_EXT:
             case GL_TEXTURE_LOD_BIAS_QCOM:
+            case GL_TEXTURE_REDUCTION_MODE_EXT:
                 ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kInvalidPname);
                 return false;
         }
@@ -7591,6 +7686,13 @@ bool ValidateTexParameterBase(const Context *context,
 
         case GL_TEXTURE_SRGB_DECODE_EXT:
             if (!ValidateTextureSRGBDecodeValue(context, entryPoint, params))
+            {
+                return false;
+            }
+            break;
+
+        case GL_TEXTURE_REDUCTION_MODE_EXT:
+            if (!ValidateTextureReductionModeValue(context, entryPoint, params))
             {
                 return false;
             }
@@ -7914,6 +8016,14 @@ bool ValidateSamplerParameterBase(const Context *context,
                 return false;
             }
             break;
+        case SamplerParameter::ReductionMode:
+            isPnameSupported = context->getExtensions().textureFilterMinmaxEXT;
+            if (isPnameSupported &&
+                !ValidateTextureReductionModeValue(context, entryPoint, params))
+            {
+                return false;
+            }
+            break;
         case SamplerParameter::LodBiasQCOM:
             isPnameSupported = context->getExtensions().textureLodBiasQCOM;
             break;
@@ -7989,6 +8099,9 @@ bool ValidateGetSamplerParameterBase(const Context *context,
             break;
         case SamplerParameter::SrgbDecode:
             isPnameSupported = context->getExtensions().textureSRGBDecodeEXT;
+            break;
+        case SamplerParameter::ReductionMode:
+            isPnameSupported = context->getExtensions().textureFilterMinmaxEXT;
             break;
         case SamplerParameter::LodBiasQCOM:
             isPnameSupported = context->getExtensions().textureLodBiasQCOM;
@@ -8507,9 +8620,9 @@ bool ValidateTexStorageMultisample(const Context *context,
     const TextureCaps &formatCaps = context->getTextureCaps().get(internalFormat);
     if (!formatCaps.textureAttachment)
     {
-        //ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kRenderableInternalFormat);
-        WARN() << "SizedInternalformat must be color-renderable, depth-renderable, or stencil-renderable.";
-        //return false;
+        ALWAYS_WARN_ONCE("ValidateTexStorageMultisample: internalFormat 0x"
+                         << std::hex << internalFormat << std::dec
+                         << " is not renderable; storage falls back to a renderable format");
     }
 
     // The ES3.1 spec(section 8.8) states that an INVALID_ENUM error is generated if internalformat

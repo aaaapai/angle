@@ -220,11 +220,13 @@ ImageFunctionHLSL::ImageFunction::DataType ImageFunctionHLSL::ImageFunction::get
     {
         case EiifRGBA32F:
         case EiifRGBA16F:
+        case EiifRG16F:
         case EiifR32F:
             return ImageFunction::DataType::FLOAT4;
         case EiifRGBA32UI:
         case EiifRGBA16UI:
         case EiifRGBA8UI:
+        case EiifRG32UI:
         case EiifR32UI:
             return ImageFunction::DataType::UINT4;
         case EiifRGBA32I:

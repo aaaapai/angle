@@ -147,8 +147,14 @@ ANGLE_INLINE angle::Result Context::syncDirtyObjects(const state::DirtyObjects &
 
 ANGLE_INLINE angle::Result Context::prepareForDraw(PrimitiveMode mode)
 {
-    if (mGLES1Renderer)
+    if (isGLES1())
     {
+        // Lazily create the fixed-function renderer only when compatibility mode is actually used;
+        // pure ES2/ES3 apps keep this branch cold and allocate nothing.
+        if (!mGLES1Renderer)
+        {
+            mGLES1Renderer.reset(new GLES1Renderer());
+        }
         ANGLE_TRY(mGLES1Renderer->prepareForDraw(mode, this, &mState, getMutableGLES1State()));
     }
 

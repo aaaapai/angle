@@ -2034,6 +2034,8 @@ SamplerParameter FromGLenum<SamplerParameter>(GLenum from)
             return SamplerParameter::SrgbDecode;
         case GL_TEXTURE_LOD_BIAS_QCOM:
             return SamplerParameter::LodBiasQCOM;
+        case GL_TEXTURE_REDUCTION_MODE_EXT:
+            return SamplerParameter::ReductionMode;
         default:
             return SamplerParameter::InvalidEnum;
     }
@@ -2069,6 +2071,8 @@ GLenum ToGLenum(SamplerParameter from)
             return GL_TEXTURE_SRGB_DECODE_EXT;
         case SamplerParameter::LodBiasQCOM:
             return GL_TEXTURE_LOD_BIAS_QCOM;
+        case SamplerParameter::ReductionMode:
+            return GL_TEXTURE_REDUCTION_MODE_EXT;
         default:
             UNREACHABLE();
             return 0;
@@ -2117,6 +2121,9 @@ std::ostream &operator<<(std::ostream &os, SamplerParameter value)
             break;
         case SamplerParameter::LodBiasQCOM:
             os << "GL_TEXTURE_LOD_BIAS_QCOM";
+            break;
+        case SamplerParameter::ReductionMode:
+            os << "GL_TEXTURE_REDUCTION_MODE_EXT";
             break;
         default:
             os << "GL_INVALID_ENUM";
