@@ -28,9 +28,6 @@
 #include "anglebase/logging.h"
 #include "anglebase/macros.h"
 
-#include "absl/container/flat_hash_map.h"
-#include "absl/container/flat_hash_set.h"
-
 namespace angle
 {
 
@@ -250,7 +247,11 @@ class MRUCache : public MRUCacheBase<KeyType, PayloadType, CompareType>
 template <class KeyType, class ValueType, class HashType>
 struct MRUCacheHashMap
 {
-    typedef absl::flat_hash_map<KeyType, ValueType, HashType> Type;
+    // Use the standard node-based map: this header is part of the standalone anglebase library
+    // and must not depend on third_party/abseil-cpp (which may not be checked out) nor on
+    // ANGLE's include/ directory.  These caches hold only a few hundred entries, so the extra
+    // per-entry allocation is irrelevant compared to the pipeline/state hashing done per draw.
+    typedef std::unordered_map<KeyType, ValueType, HashType> Type;
 };
 
 // This class is similar to MRUCache, except that it uses std::unordered_map as
