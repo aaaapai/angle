@@ -188,7 +188,7 @@ EGLBoolean QuerySurfacePointerANGLE(Thread *thread,
                                     EGLint attribute,
                                     void **value);
 void SetBlobCacheFuncsANDROID(Thread *thread,
-                              egl::Display *dpyPacked,
+                              egl::ThreadSafeDisplay *dpyPacked,
                               EGLSetBlobFuncANDROID set,
                               EGLGetBlobFuncANDROID get);
 EGLBoolean SetDamageRegionKHR(Thread *thread,
@@ -308,5 +308,6 @@ void *CopyMetalSharedEventANGLE(Thread *thread,
                                 egl::Sync *syncPacked);
 void WaitUntilWorkScheduledANGLE(Thread *thread, egl::ThreadSafeDisplay *dpyPacked);
 void SetValidationEnabledANGLE(Thread *thread, EGLBoolean validationState);
+EGLBoolean LoseDeviceANGLE(Thread *thread, egl::Display *dpyPacked);
 }  // namespace egl
 #endif  // LIBGLESV2_EGL_EXT_STUBS_AUTOGEN_H_

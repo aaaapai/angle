@@ -78,6 +78,11 @@ bool PlatformParameters::isSwiftshader() const
     return eglParameters.deviceType == EGL_PLATFORM_ANGLE_DEVICE_TYPE_SWIFTSHADER_ANGLE;
 }
 
+bool PlatformParameters::isLavapipe() const
+{
+    return eglParameters.deviceType == EGL_PLATFORM_ANGLE_DEVICE_TYPE_LAVAPIPE_ANGLE;
+}
+
 bool PlatformParameters::isMetal() const
 {
     return eglParameters.renderer == EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE;
@@ -177,9 +182,6 @@ std::ostream &operator<<(std::ostream &stream, const PlatformParameters &pp)
         case GLESDriverType::SystemEGL:
             stream << GetRendererName(pp.eglParameters.renderer);
             break;
-        case GLESDriverType::ZinkEGL:
-            stream << "Zink";
-            break;
         default:
             stream << "Error";
             break;
@@ -216,6 +218,10 @@ std::ostream &operator<<(std::ostream &stream, const PlatformParameters &pp)
 
         case EGL_PLATFORM_ANGLE_DEVICE_TYPE_SWIFTSHADER_ANGLE:
             stream << "_SwiftShader";
+            break;
+
+        case EGL_PLATFORM_ANGLE_DEVICE_TYPE_LAVAPIPE_ANGLE:
+            stream << "_Lavapipe";
             break;
 
         default:
@@ -444,6 +450,13 @@ EGLPlatformParameters VULKAN_SWIFTSHADER()
     return EGLPlatformParameters(EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE, EGL_DONT_CARE, EGL_DONT_CARE,
                                  EGL_PLATFORM_ANGLE_DEVICE_TYPE_SWIFTSHADER_ANGLE);
 }
+
+EGLPlatformParameters VULKAN_LAVAPIPE()
+{
+    return EGLPlatformParameters(EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE, EGL_DONT_CARE, EGL_DONT_CARE,
+                                 EGL_PLATFORM_ANGLE_DEVICE_TYPE_LAVAPIPE_ANGLE);
+}
+
 EGLPlatformParameters METAL()
 {
     return EGLPlatformParameters(EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE);
@@ -672,6 +685,11 @@ PlatformParameters ES1_VULKAN_SWIFTSHADER()
     return PlatformParameters(1, 0, egl_platform::VULKAN_SWIFTSHADER());
 }
 
+PlatformParameters ES1_VULKAN_LAVAPIPE()
+{
+    return PlatformParameters(1, 0, egl_platform::VULKAN_LAVAPIPE());
+}
+
 PlatformParameters ES2_VULKAN()
 {
     return PlatformParameters(2, 0, egl_platform::VULKAN());
@@ -685,6 +703,11 @@ PlatformParameters ES2_VULKAN_NULL()
 PlatformParameters ES2_VULKAN_SWIFTSHADER()
 {
     return PlatformParameters(2, 0, egl_platform::VULKAN_SWIFTSHADER());
+}
+
+PlatformParameters ES2_VULKAN_LAVAPIPE()
+{
+    return PlatformParameters(2, 0, egl_platform::VULKAN_LAVAPIPE());
 }
 
 PlatformParameters ES3_VULKAN()
@@ -702,6 +725,11 @@ PlatformParameters ES3_VULKAN_SWIFTSHADER()
     return PlatformParameters(3, 0, egl_platform::VULKAN_SWIFTSHADER());
 }
 
+PlatformParameters ES3_VULKAN_LAVAPIPE()
+{
+    return PlatformParameters(3, 0, egl_platform::VULKAN_LAVAPIPE());
+}
+
 PlatformParameters ES31_VULKAN()
 {
     return PlatformParameters(3, 1, egl_platform::VULKAN());
@@ -717,6 +745,11 @@ PlatformParameters ES31_VULKAN_SWIFTSHADER()
     return PlatformParameters(3, 1, egl_platform::VULKAN_SWIFTSHADER());
 }
 
+PlatformParameters ES31_VULKAN_LAVAPIPE()
+{
+    return PlatformParameters(3, 1, egl_platform::VULKAN_LAVAPIPE());
+}
+
 PlatformParameters ES32_VULKAN()
 {
     return PlatformParameters(3, 2, egl_platform::VULKAN());
@@ -730,6 +763,11 @@ PlatformParameters ES32_VULKAN_NULL()
 PlatformParameters ES32_VULKAN_SWIFTSHADER()
 {
     return PlatformParameters(3, 2, egl_platform::VULKAN_SWIFTSHADER());
+}
+
+PlatformParameters ES32_VULKAN_LAVAPIPE()
+{
+    return PlatformParameters(3, 2, egl_platform::VULKAN_LAVAPIPE());
 }
 
 PlatformParameters ES1_METAL()
@@ -790,31 +828,6 @@ PlatformParameters ES2_WEBGPU()
 PlatformParameters ES3_WEBGPU()
 {
     return PlatformParameters(3, 0, egl_platform::WEBGPU());
-}
-
-PlatformParameters ES1_Zink()
-{
-    return PlatformParameters(1, 0, GLESDriverType::ZinkEGL);
-}
-
-PlatformParameters ES2_Zink()
-{
-    return PlatformParameters(2, 0, GLESDriverType::ZinkEGL);
-}
-
-PlatformParameters ES3_Zink()
-{
-    return PlatformParameters(3, 0, GLESDriverType::ZinkEGL);
-}
-
-PlatformParameters ES31_Zink()
-{
-    return PlatformParameters(3, 1, GLESDriverType::ZinkEGL);
-}
-
-PlatformParameters ES32_Zink()
-{
-    return PlatformParameters(3, 2, GLESDriverType::ZinkEGL);
 }
 
 }  // namespace angle

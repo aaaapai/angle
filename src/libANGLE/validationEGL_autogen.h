@@ -183,7 +183,7 @@ bool ValidateWaitSync(const ValidationContext *val,
 
 // EGL_ANDROID_blob_cache
 bool ValidateSetBlobCacheFuncsANDROID(const ValidationContext *val,
-                                      const egl::Display *dpyPacked,
+                                      const egl::ThreadSafeDisplay *dpyPacked,
                                       EGLSetBlobFuncANDROID set,
                                       EGLGetBlobFuncANDROID get);
 
@@ -260,6 +260,9 @@ bool ValidateQueryDisplayAttribANGLE(const ValidationContext *val,
                                      const egl::ThreadSafeDisplay *dpyPacked,
                                      EGLint attribute,
                                      const EGLAttrib *value);
+
+// EGL_ANGLE_lose_device
+bool ValidateLoseDeviceANGLE(const ValidationContext *val, const egl::Display *dpyPacked);
 
 // EGL_ANGLE_metal_shared_event_sync
 bool ValidateCopyMetalSharedEventANGLE(const ValidationContext *val,

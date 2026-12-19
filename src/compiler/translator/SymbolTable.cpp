@@ -234,12 +234,13 @@ const TVariable *TSymbolTable::getGlInVariableWithArraySize() const
 
 const TVariable *TSymbolTable::gl_FragData() const
 {
-    return static_cast<const TVariable *>(m_gl_FragData);
+    return static_cast<const TVariable *>(mBuiltInVars[static_cast<size_t>(VarIndex::gl_FragData)]);
 }
 
 const TVariable *TSymbolTable::gl_SecondaryFragDataEXT() const
 {
-    return static_cast<const TVariable *>(m_gl_SecondaryFragDataEXT);
+    return static_cast<const TVariable *>(
+        mBuiltInVars[static_cast<size_t>(VarIndex::gl_SecondaryFragDataEXT)]);
 }
 
 bool TSymbolTable::isSecondaryFragDataUsed() const
@@ -519,7 +520,9 @@ const TSymbol *SymbolRule::get(ShShaderSpec shaderSpec,
                                int shaderVersion,
                                sh::GLenum shaderType,
                                const ShBuiltInResources &resources,
-                               const TSymbolTableBase &symbolTable) const
+                               const TSymbolTableBase &symbolTable,
+                               angle::Span<const TFunction> functions,
+                               angle::Span<const TVariable> variables) const
 {
     // Internal backend built-ins stay hidden from application shaders.
     if (mVersion == kESSLInternalBackendBuiltIns && shaderVersion != kESSLInternalBackendBuiltIns)
@@ -531,7 +534,19 @@ const TSymbol *SymbolRule::get(ShShaderSpec shaderSpec,
     // Compatibility profile: all built-ins are visible in every shader language version.  Version
     // and extension metadata are used by FindMangledBuiltIn for preference/diagnostics only, not
     // for hiding the symbol.
-    return mIsVar > 0 ? symbolTable.*(mSymbolOrVar.var) : mSymbolOrVar.symbol;
+    switch (static_cast<TargetKind>(mTargetKind))
+    {
+        case TargetKind::Function:
+            return &functions[mIndex];
+        case TargetKind::Variable:
+            return &variables[mIndex];
+        case TargetKind::MemberVariable:
+            ASSERT(mIndex < static_cast<uint16_t>(TSymbolTableBase::VarIndex::EnumCount));
+            return symbolTable.mBuiltInVars[mIndex];
+        default:
+            UNREACHABLE();
+            return nullptr;
+    }
 }
 
 namespace
@@ -558,6 +573,8 @@ const TSymbol *FindMangledBuiltIn(ShShaderSpec shaderSpec,
                                   const ShBuiltInResources &resources,
                                   const TSymbolTableBase &symbolTable,
                                   angle::Span<const SymbolRule> rules,
+                                  angle::Span<const TFunction> functions,
+                                  angle::Span<const TVariable> variables,
                                   TPrecision defaultFloatPrecision)
 {
     // Prefer highp whenever the shader uses highp or has no explicit mediump preference and the
@@ -579,8 +596,8 @@ const TSymbol *FindMangledBuiltIn(ShShaderSpec shaderSpec,
 
     for (const SymbolRule &rule : rules)
     {
-        const TSymbol *symbol =
-            rule.get(shaderSpec, shaderVersion, shaderType, resources, symbolTable);
+        const TSymbol *symbol = rule.get(shaderSpec, shaderVersion, shaderType, resources,
+                                         symbolTable, functions, variables);
         if (symbol == nullptr)
         {
             continue;

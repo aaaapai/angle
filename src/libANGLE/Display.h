@@ -342,6 +342,9 @@ class ThreadSafeDisplay : public LabeledObject, public angle::NonCopyable
     Error programCachePopulate(angle::Span<const uint8_t> key, angle::Span<const uint8_t> binary);
     EGLint programCacheResize(EGLint limit, EGLenum mode);
 
+    Error setBlobCacheFuncs(EGLSetBlobFuncANDROID set, EGLGetBlobFuncANDROID get);
+    bool areBlobCacheFuncsSet() const { return mBlobCache.areBlobCacheFuncsSet(); }
+
     // Note that Display::getImplementation() hides this one and returns the rx::DisplayImpl
     // instead, so the impl that is retrieved depends on the static type of the display.
     rx::ThreadSafeDisplayImpl *getImplementation() const { return mThreadSafeImpl; }
@@ -402,6 +405,14 @@ class ThreadSafeDisplay : public LabeledObject, public angle::NonCopyable
                                EGLint *num_modifiers) const;
 
     bool isValidContext(gl::ContextID contextID) const;
+
+    // Looks up a context without taking a reference.  Callers (such as GL_ANGLE_explicit_context
+    // *ContextANGLE entry points) must ensure the context stays alive for the duration of the call;
+    // EGL entry points must use getContextRef() instead.
+    ANGLE_INLINE gl::Context *getContextNoRef(gl::ContextID contextID) const
+    {
+        return mState.contextMap.find(contextID);
+    }
 
     // Looks up a context and references it, so that it stays alive, and in the context map, even
     // if another thread destroys it, while the returned ScopedContextRef does.  The EGL entry
@@ -661,10 +672,6 @@ class Display final : public angle::ObserverInterface, public ThreadSafeDisplay
     bool testDeviceLost();
     void notifyDeviceLost();
 
-    void setBlobCacheFuncs(EGLSetBlobFuncANDROID set, EGLGetBlobFuncANDROID get);
-    bool areBlobCacheFuncsSet() const { return mBlobCache.areBlobCacheFuncsSet(); }
-    BlobCache &getBlobCache() { return mBlobCache; }
-
     static EGLClientBuffer GetNativeClientBuffer(const struct AHardwareBuffer *buffer);
     static Error CreateNativeClientBuffer(const egl::AttributeMap &attribMap,
                                           EGLClientBuffer *eglClientBuffer);
@@ -693,6 +700,9 @@ class Display final : public angle::ObserverInterface, public ThreadSafeDisplay
     const DisplayState &getState() const { return mState; }
 
     const angle::FeatureList &getFeatures() const { return mFeatures.get(); }
+
+    // EGL_ANGLE_lose_device
+    egl::Error loseDevice();
 
     void lockVulkanQueue();
     void unlockVulkanQueue();

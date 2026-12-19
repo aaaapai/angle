@@ -176,13 +176,34 @@ void DisplayMtl::terminate()
     mIsAMDBronze         = false;
 }
 
-bool ThreadSafeDisplayMtl::testDeviceLost()
+bool DisplayMtl::testDeviceLost()
 {
-    return false;
+    return mCmdQueue.isDeviceLost();
 }
 
-egl::Error ThreadSafeDisplayMtl::restoreLostDevice(const egl::ThreadSafeDisplay *display)
+egl::Error DisplayMtl::restoreLostDevice(const egl::ThreadSafeDisplay *display)
 {
+    // A Metal device cannot be restored, the entire context would have to be
+    // re-created along with any other EGL objects that reference it.
+    return egl::Error(EGL_BAD_DISPLAY);
+}
+
+bool DisplayMtl::checkDeviceLost() const
+{
+    if (!mCmdQueue.isDeviceLost())
+    {
+        return false;
+    }
+    // Marks the contexts lost once; later calls return at once.
+    mState.notifyDeviceLost();
+    return true;
+}
+
+egl::Error DisplayMtl::loseDevice()
+{
+    // Metal cannot lose a device on request. Leave the queue as a command buffer that fails on a
+    // lost device leaves it, so that the backend sees the loss as it sees a real one.
+    mCmdQueue.loseDevice();
     return egl::NoError();
 }
 
@@ -303,7 +324,7 @@ angle::ObjCPtr<id<MTLDevice>> DisplayMtl::getMetalDeviceMatchingAttribute(
             if ([device.name.lowercaseString
                     containsString:[NSString stringWithUTF8String:preferredDeviceString.c_str()]])
             {
-                NSLog(@"Using Metal Device: %@", [device name]);
+                INFO() << "Using Metal Device: " << device.name.UTF8String;
                 return device;
             }
         }
@@ -473,6 +494,7 @@ void DisplayMtl::generateExtensions(egl::DisplayExtensions *outExtensions) const
     outExtensions->displaySemaphoreShareGroup = true;
     outExtensions->mtlTextureClientBuffer     = true;
     outExtensions->waitUntilWorkScheduled     = true;
+    outExtensions->loseDeviceANGLE            = true;
 
     if (mFeatures.hasEvents.enabled)
     {

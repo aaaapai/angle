@@ -129,8 +129,9 @@ struct DuplicateBlockContext<'a, 'b, 'c> {
     register_map: &'c mut HashMap<RegisterId, RegisterId>,
 }
 
-// Duplicate a variable, helper for monomorphization and block duplication.
+// Duplicate a variable, preserving its attributes and zero-initialization requirement.
 pub fn duplicate_variable(ir_meta: &mut IRMeta, variable_id: VariableId) -> VariableId {
+    let needs_zero_init = ir_meta.variable_needs_zero_initialization(variable_id);
     let variable = ir_meta.get_variable(variable_id);
     let replacement = Variable::new(
         variable.name.clone(),
@@ -142,7 +143,11 @@ pub fn duplicate_variable(ir_meta: &mut IRMeta, variable_id: VariableId) -> Vari
         variable.initializer,
         variable.scope,
     );
-    ir_meta.add_variable(replacement)
+    let replacement_id = ir_meta.add_variable(replacement);
+    if needs_zero_init {
+        ir_meta.require_variable_zero_initialization(replacement_id);
+    }
+    replacement_id
 }
 
 // Duplicate a block (including its sub-blocks) with new temp ids.  This is useful for example
@@ -521,8 +526,8 @@ pub fn trace_back<State, InspectConstant, InspectVariable, InspectRegister>(
     }
 }
 
-// A specialized version of trace_back that automatically traces `Access*` instructions until a
-// variable is found (or not).
+// A specialized version of trace_back that automatically traces `Access*` (and `Alias`)
+// instructions until a variable is found (or not).
 pub fn trace_back_to_variable(ir_meta: &IRMeta, id: Id) -> Option<VariableId> {
     let mut result = None;
     trace_back(
@@ -542,6 +547,37 @@ pub fn trace_back_to_variable(ir_meta: &IRMeta, id: Id) -> Option<VariableId> {
         },
     );
     result
+}
+
+// Returns whether `call_args[arg_index]` is a whole function-local variable whose root variable is
+// not referenced by any other `Output` or `InputOutput` argument in `call_args`.  Passing a pointer
+// to such a variable for an `out` or `inout` parameter is indistinguishable from copy-in copy-out.
+pub fn is_whole_unaliased_local_out_arg(
+    ir_meta: &IRMeta,
+    params: &[FunctionParam],
+    call_args: &[TypedId],
+    arg_index: usize,
+) -> bool {
+    let arg_id = match call_args[arg_index].id {
+        Id::Register(reg_id) => ir_meta.get_aliased_id(reg_id).id,
+        id => id,
+    };
+    let Id::Variable(var_id) = arg_id else {
+        return false;
+    };
+    if !ir_meta.get_variable(var_id).is_function_local() {
+        return false;
+    }
+
+    for (j, param) in params.iter().enumerate() {
+        if j != arg_index
+            && param.direction != FunctionParamDirection::Input
+            && trace_back_to_variable(ir_meta, call_args[j].id) == Some(var_id)
+        {
+            return false;
+        }
+    }
+    true
 }
 
 // ESSL 100 Appendix A.4 Control Flow specifies the shape of supported `for` loops.  The format is:

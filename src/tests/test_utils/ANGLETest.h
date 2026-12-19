@@ -332,6 +332,26 @@ EGLenum GetPbufferOnlyDefaultPlatformType();
     EXPECT_PIXEL_RECT_T_EQ(GLColor32UI, x, y, width, height, GL_RGBA_INTEGER, GL_UNSIGNED_INT, \
                            color)
 
+// Expects every channel of every pixel in the rect to be within abs_error of color.  Only the first
+// mismatching pixel is reported.
+#define EXPECT_PIXEL_RECT_NEAR(x, y, width, height, color, abs_error)                              \
+    do                                                                                             \
+    {                                                                                              \
+        std::vector<GLColor> actualColors((width) * (height));                                     \
+        glReadPixels((x), (y), (width), (height), GL_RGBA, GL_UNSIGNED_BYTE, actualColors.data()); \
+        const GLubyte absError = static_cast<GLubyte>(abs_error);                                  \
+        for (const GLColor &actualColor : actualColors)                                            \
+        {                                                                                          \
+            const testing::AssertionResult nearResult =                                            \
+                actualColor.ExpectNear(color, GLColor(absError, absError, absError, absError));    \
+            EXPECT_TRUE(nearResult);                                                               \
+            if (!nearResult)                                                                       \
+            {                                                                                      \
+                break;                                                                             \
+            }                                                                                      \
+        }                                                                                          \
+    } while (0)
+
 #define EXPECT_PIXEL_NEAR_HELPER(x, y, r, g, b, a, abs_error, ctype, format, type) \
     do                                                                             \
     {                                                                              \
@@ -459,6 +479,12 @@ class ANGLETestBase : public ::testing::Test
     {
         // Renderer might be swiftshader even if local swiftshader not used.
         return mCurrentParams->isSwiftshader() || angle::IsSwiftshaderDevice();
+    }
+
+    bool isLavapipe() const
+    {
+        // Renderer might be lavapipe even if local lavapipe not used.
+        return mCurrentParams->isLavapipe() || angle::IsLavapipeDevice();
     }
 
     bool enableDebugLayers() const
@@ -803,14 +829,12 @@ class ANGLETestEnvironment : public testing::Environment
   private:
     static angle::Library *GetAngleEGLLibrary();
     static angle::Library *GetAngleVulkanSecondariesEGLLibrary();
-    static angle::Library *GetMesaEGLLibrary();
     static angle::Library *GetSystemEGLLibrary();
     static angle::Library *GetSystemWGLLibrary();
 
     // For loading entry points.
     static std::unique_ptr<angle::Library> gAngleEGLLibrary;
     static std::unique_ptr<angle::Library> gAngleVulkanSecondariesEGLLibrary;
-    static std::unique_ptr<angle::Library> gMesaEGLLibrary;
     static std::unique_ptr<angle::Library> gSystemEGLLibrary;
     static std::unique_ptr<angle::Library> gSystemWGLLibrary;
 };

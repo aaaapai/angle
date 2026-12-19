@@ -198,8 +198,9 @@ bool ShouldAlwaysForceNewDisplay(const PlatformParameters &params)
 bool ShouldAlwaysForceNewWindow(const PlatformParameters &params)
 {
     // The WebGPU underlying vulkan and D3D swap chain appears to fail to get a new image after
-    // swapping when rapidly creating new swap chains for an existing window.
-    if (params.isWebGPU())
+    // swapping when rapidly creating new swap chains for an existing window. The Metal swap chain
+    // does not, and a new window for every test makes the tests four times slower.
+    if (params.isWebGPU() && !IsApple())
     {
         return true;
     }
@@ -233,6 +234,10 @@ GPUTestConfig::API GetTestConfigAPIFromRenderer(angle::GLESDriverType driverType
             if (deviceType == EGL_PLATFORM_ANGLE_DEVICE_TYPE_SWIFTSHADER_ANGLE)
             {
                 return GPUTestConfig::kAPISwiftShader;
+            }
+            else if (deviceType == EGL_PLATFORM_ANGLE_DEVICE_TYPE_LAVAPIPE_ANGLE)
+            {
+                return GPUTestConfig::kAPILavapipe;
             }
             else
             {
@@ -637,7 +642,6 @@ void ANGLETestBase::initOSWindow()
         case GLESDriverType::AngleEGL:
         case GLESDriverType::AngleVulkanSecondariesEGL:
         case GLESDriverType::SystemEGL:
-        case GLESDriverType::ZinkEGL:
         {
             mFixture->eglWindow =
                 EGLWindow::New(mCurrentParams->majorVersion, mCurrentParams->minorVersion);
@@ -1922,7 +1926,6 @@ Optional<angle::GLESDriverType> ANGLETestBase::mLastLoadedDriver;
 
 std::unique_ptr<Library> ANGLETestEnvironment::gAngleEGLLibrary;
 std::unique_ptr<Library> ANGLETestEnvironment::gAngleVulkanSecondariesEGLLibrary;
-std::unique_ptr<Library> ANGLETestEnvironment::gMesaEGLLibrary;
 std::unique_ptr<Library> ANGLETestEnvironment::gSystemEGLLibrary;
 std::unique_ptr<Library> ANGLETestEnvironment::gSystemWGLLibrary;
 
@@ -1946,8 +1949,6 @@ Library *ANGLETestEnvironment::GetDriverLibrary(angle::GLESDriverType driver)
             return GetSystemEGLLibrary();
         case angle::GLESDriverType::SystemWGL:
             return GetSystemWGLLibrary();
-        case angle::GLESDriverType::ZinkEGL:
-            return GetMesaEGLLibrary();
         default:
             return nullptr;
     }
@@ -1976,19 +1977,6 @@ Library *ANGLETestEnvironment::GetAngleVulkanSecondariesEGLLibrary()
     }
 #endif  // defined(ANGLE_USE_UTIL_LOADER)
     return gAngleVulkanSecondariesEGLLibrary.get();
-}
-
-// static
-Library *ANGLETestEnvironment::GetMesaEGLLibrary()
-{
-#if defined(ANGLE_USE_UTIL_LOADER)
-    if (!gMesaEGLLibrary)
-    {
-        gMesaEGLLibrary.reset(
-            OpenSharedLibrary(ANGLE_MESA_EGL_LIBRARY_NAME, SearchType::ModuleDir));
-    }
-#endif  // defined(ANGLE_USE_UTIL_LOADER)
-    return gMesaEGLLibrary.get();
 }
 
 // static

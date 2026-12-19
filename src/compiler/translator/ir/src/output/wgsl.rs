@@ -67,6 +67,7 @@ struct WgslVariable {
     /// True if the variable is emitted at module scope (`global_variables`) rather than inside a
     /// function body.
     skip_declaration: bool,
+    is_pointer_param: bool,
 }
 
 #[cfg_attr(debug_assertions, derive(Debug))]
@@ -76,6 +77,7 @@ struct WgslFunction {
     declaration_text: String,
     /// WGSL function identifier (e.g. `"main"`, `"tfmyFunc_1"`).
     name: String,
+    param_is_pointer: Vec<bool>,
 }
 
 #[derive(Clone)]
@@ -115,8 +117,8 @@ pub struct WgslOutputGenerator {
     global_variables: String,
     function_declarations: String,
 
-    /// Helper functions implementing `BuiltInOpCode::ConvertFromUniformLayout`, and the name of
-    /// the helper for each (stored type, original type).  Array and struct helpers are numbered
+    /// Helper functions implementing `BuiltInWGSLOpCode::ConvertFromUniformLayout`, and the name
+    /// of the helper for each (stored type, original type).  Array and struct helpers are numbered
     /// separately, in declaration order.
     uniform_layout_conversion_functions: String,
     uniform_layout_conversions: HashMap<(TypeId, TypeId), String>,
@@ -1021,6 +1023,7 @@ impl ast::Target for WgslOutputGenerator {
                 sampler_name,
                 type_id: variable.type_id,
                 skip_declaration: is_global,
+                is_pointer_param: false,
             },
         );
     }
@@ -1034,19 +1037,24 @@ impl ast::Target for WgslOutputGenerator {
             format!(" -> {return_type}")
         };
 
-        let params_str = function
-            .params
-            .iter()
-            .map(|param| {
-                let param_var = &self.variables[&param.variable_id];
-                let type_info = &self.types[&param_var.type_id];
+        let mut param_is_pointer = Vec::with_capacity(function.params.len());
+        let mut param_decls = Vec::with_capacity(function.params.len());
+        for param in &function.params {
+            let is_ptr = param.direction != FunctionParamDirection::Input;
+            param_is_pointer.push(is_ptr);
+            let param_var = self.variables.get_mut(&param.variable_id).unwrap();
+            param_var.is_pointer_param = is_ptr;
+            let type_info = &self.types[&param_var.type_id];
+            param_decls.push(if is_ptr {
+                format!("{}: ptr<function, {type_info}>", param_var.name)
+            } else {
                 format!("{}: {type_info}", param_var.name)
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
+            });
+        }
+        let params_str = param_decls.join(", ");
 
         let declaration_text = format!("fn {name}({params_str}){ret_str}");
-        self.functions.insert(id, WgslFunction { declaration_text, name });
+        self.functions.insert(id, WgslFunction { declaration_text, name, param_is_pointer });
     }
 
     fn global_scope(&mut self, ir_meta: &IRMeta) {
@@ -1255,12 +1263,30 @@ impl ast::Target for WgslOutputGenerator {
     }
 
     fn load(&mut self, _block: &mut String, result: RegisterId, pointer: TypedId) {
-        let ptr = self.get_expr(pointer);
-        self.expressions.insert(result, ExprInfo { text: ptr.text, precedence: ptr.precedence });
+        // Composite accesses on `ptr<function, T>` parameters (`p.field`, `p[i]`, `p.x`) use
+        // WGSL's core `pointer_composite_access` directly without dereferencing; only whole-pointer
+        // loads require `*p`.
+        //
+        // `*p` is a WGSL unary expression, so it gets `Precedence::Unary`: postfix operations on
+        // the loaded value (`Extract*`) parenthesize it as `(*p).field`, `(*p)[i]` and `(*p).x`,
+        // while unary and binary operators bind it directly (`-*p`, `*p * *q`).
+        let expr = match &pointer.id {
+            Id::Variable(var_id) if self.variables[var_id].is_pointer_param => ExprInfo {
+                text: format!("*{}", self.variables[var_id].name),
+                precedence: Precedence::Unary,
+            },
+            _ => self.get_expr(pointer),
+        };
+        self.expressions.insert(result, expr);
     }
 
     fn store(&mut self, block: &mut String, pointer: TypedId, value: TypedId) {
-        let ptr_expr = self.get_expression(pointer);
+        let ptr_expr = match &pointer.id {
+            Id::Variable(var_id) if self.variables[var_id].is_pointer_param => {
+                format!("*{}", self.variables[var_id].name)
+            }
+            _ => self.get_expression(pointer),
+        };
         let val_expr = self.get_expression(value);
         writeln!(block, "{ptr_expr} = {val_expr};").unwrap();
     }
@@ -1273,9 +1299,37 @@ impl ast::Target for WgslOutputGenerator {
         params: &[TypedId],
         has_side_effect_with_unused_result: bool,
     ) {
-        let func = &self.functions[&function_id];
-        let args = self.get_expressions(params);
-        let call_expr = format!("{}({args})", func.name);
+        let call_expr = {
+            let func = &self.functions[&function_id];
+            let mut arg_strings = Vec::with_capacity(params.len());
+            for (i, &param) in params.iter().enumerate() {
+                if func.param_is_pointer[i] {
+                    // `IRMeta::get_validator_options().call_out_args_are_unaliased_locals`
+                    // guarantees `out`/`inout` operands are whole local variables or parameters
+                    // (`util::is_whole_unaliased_local_out_arg`).
+                    let Id::Variable(var_id) = &param.id else {
+                        unreachable!("Internal error: out/inout argument must be a variable");
+                    };
+                    let var = &self.variables[var_id];
+                    arg_strings.push(if var.is_pointer_param {
+                        var.name.clone()
+                    } else {
+                        format!("&{}", var.name)
+                    });
+                } else {
+                    // `in` operands may remain pointers to l-values; dereference whole pointer
+                    // parameters since WGSL does not auto-load `ptr<function, T>` (unlike
+                    // composite accesses via `pointer_composite_access`).
+                    arg_strings.push(match &param.id {
+                        Id::Variable(var_id) if self.variables[var_id].is_pointer_param => {
+                            format!("*{}", self.variables[var_id].name)
+                        }
+                        _ => self.get_expression(param),
+                    });
+                }
+            }
+            format!("{}({})", func.name, arg_strings.join(", "))
+        };
         if let Some(res) = result {
             if has_side_effect_with_unused_result {
                 writeln!(block, "{call_expr};").unwrap();
@@ -1537,10 +1591,6 @@ impl ast::Target for WgslOutputGenerator {
     ) {
         let args_str = self.get_expressions(args);
         let res_expr = match built_in_op {
-            BuiltInOpCode::ConvertFromUniformLayout => {
-                let to_type_id = ir_meta.get_instruction(result.unwrap()).result.type_id;
-                self.convert_from_uniform_layout(ir_meta, args_str, args[0].type_id, to_type_id)
-            }
             BuiltInOpCode::Clamp => format!("clamp({args_str})"),
             BuiltInOpCode::Mix => {
                 if args[2].type_id.get_scalar_type() == Some(TYPE_ID_BOOL) {
@@ -1586,6 +1636,19 @@ impl ast::Target for WgslOutputGenerator {
                 } else {
                     format!("refract({args_str})")
                 }
+            }
+            BuiltInOpCode::Wgsl(op) => match op {
+                BuiltInWGSLOpCode::ConvertFromUniformLayout => {
+                    let to_type_id = ir_meta.get_instruction(result.unwrap()).result.type_id;
+                    self.convert_from_uniform_layout(ir_meta, args_str, args[0].type_id, to_type_id)
+                }
+                BuiltInWGSLOpCode::ModfFract => format!("modf({args_str}).fract"),
+                BuiltInWGSLOpCode::ModfWhole => format!("modf({args_str}).whole"),
+                BuiltInWGSLOpCode::FrexpFract => format!("frexp({args_str}).fract"),
+                BuiltInWGSLOpCode::FrexpExp => format!("frexp({args_str}).exp"),
+            },
+            BuiltInOpCode::Spirv(_) | BuiltInOpCode::Glsl(_) | BuiltInOpCode::Msl(_) => {
+                panic!("Internal error: Unexpected non-WGSL opcode for WGSL generator")
             }
             _ => format!("/* UNIMPLEMENTED */({args_str})"),
         };
@@ -2091,6 +2154,11 @@ pub fn generate(ir: &mut IR, _options: &compile::Options) {
     // emulate_mutable_function_parameters has to run after rewrite_struct_samplers. Otherwise if
     // a struct-with-a-sampler is passed as a parameter, it's not legal to make a copy.
     transform::run!(wgsl::emulate_mutable_function_parameters, ir);
+    // WGSL functions take `out` and `inout` parameters as `ptr<function, T>`.  This has to run
+    // after emulate_mutable_function_parameters, so a written `in` parameter passed to an
+    // `out`/`inout` parameter is already a local variable, and before flatten_shader_io, so shader
+    // outputs passed to `out`/`inout` parameters are staged before they are flattened.
+    transform::run!(stage_call_out_arguments, ir);
     transform::run!(remove_switch_fall_through, ir);
     transform::run!(wgsl::rewrite_uniform_layouts, ir);
     transform::run!(wgsl::apply_driver_uniforms, ir, &driver_uniforms);

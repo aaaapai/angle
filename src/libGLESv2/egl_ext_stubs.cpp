@@ -470,12 +470,13 @@ EGLBoolean QuerySurfacePointerANGLE(Thread *thread,
 }
 
 void SetBlobCacheFuncsANDROID(Thread *thread,
-                              Display *display,
+                              ThreadSafeDisplay *display,
                               EGLSetBlobFuncANDROID set,
                               EGLGetBlobFuncANDROID get)
 {
+    ANGLE_EGL_TRY(thread, display->setBlobCacheFuncs(set, get), "eglSetBlobCacheFuncsANDROID",
+                  display);
     thread->setSuccess();
-    display->setBlobCacheFuncs(set, get);
 }
 
 EGLBoolean SignalSyncKHR(Thread *thread, ThreadSafeDisplay *display, Sync *syncObject, EGLenum mode)
@@ -789,6 +790,14 @@ void WaitUntilWorkScheduledANGLE(Thread *thread, ThreadSafeDisplay *display)
                   display);
 
     thread->setSuccess();
+}
+
+EGLBoolean LoseDeviceANGLE(Thread *thread, Display *display)
+{
+    ANGLE_EGL_TRY_RETURN(thread, display->loseDevice(), "eglLoseDeviceANGLE", display, EGL_FALSE);
+
+    thread->setSuccess();
+    return EGL_TRUE;
 }
 
 EGLBoolean QueryDisplayAttribANGLE(Thread *thread,

@@ -5005,6 +5005,34 @@ TEST_P(GLSLTest_ES3, InitConstantMatrixArray2)
     ASSERT_GL_NO_ERROR();
 }
 
+// Test dynamic indexing into all-zero (OpConstantNull) constant arrays, including preserving
+// side effects in the index expression.
+TEST_P(GLSLTest_ES3, DynamicIndexNullConstantArrayWithSideEffect)
+{
+    constexpr char kFS[] = R"(#version 300 es
+        precision highp float;
+        uniform int index;
+
+        const bool flags[8] = bool[8](false, false, false, false, false, false, false, false);
+        const vec4 colors[4] = vec4[4](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+        out vec4 my_FragColor;
+        void main() {
+            int counter = index;
+            bool f = flags[counter++];
+            vec4 c = colors[counter++];
+            bool ok = !f && c == vec4(0.0) && counter == index + 2;
+            my_FragColor = ok ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+        })";
+
+    ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Simple(), kFS);
+    glUseProgram(program);
+    glUniform1i(glGetUniformLocation(program, "index"), 1);
+
+    drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green);
+    ASSERT_GL_NO_ERROR();
+}
+
 // Sequence operator evaluates operands from left to right (ESSL 3.00 section 5.9).
 // The function call that returns the array needs to be evaluated after ++j for the expression to
 // return the correct value (true).
@@ -12513,6 +12541,41 @@ void main()
 })";
 
     ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Simple(), kFS);
+}
+
+// Test that switch on nameless uniform buffer variable works
+TEST_P(GLSLTest_ES3, SwitchOnUniformBufferField)
+{
+    constexpr char kFS[] = R"(#version 300 es
+precision highp float;
+out vec4 color;
+uniform Buffer { ivec4 zero; };
+
+void main()
+{
+    int i = 0;
+    switch(zero[2])
+    {
+        case 0:
+            i += 1;
+            break;
+        default:
+            i += 2;
+            break;
+    }
+    color = vec4(i == 1, i == 2, i == 3, 1);
+})";
+
+    GLBuffer ubo;
+    glBindBufferBase(GL_UNIFORM_BUFFER, 0, ubo);
+    constexpr std::array<int, 4> kZero = {1, 3, 0, 4};
+    glBufferData(GL_UNIFORM_BUFFER, sizeof(kZero), kZero.data(), GL_STATIC_DRAW);
+    EXPECT_GL_NO_ERROR();
+
+    ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Simple(), kFS);
+    drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::red);
+    ASSERT_GL_NO_ERROR();
 }
 
 // Test that switch fall-through works correctly.
@@ -20700,6 +20763,54 @@ void main()
     ASSERT_GL_NO_ERROR();
 }
 
+// Tests the pointer operand of modf, including when it aliases a struct field, is an array element
+// indexed by a variable modified in the first argument, or receives a negative input.  Each
+// failing check sets one bit of the red channel.
+TEST_P(GLSLTest_ES3, ModfOutArgument)
+{
+    constexpr char kFS[] = R"(#version 300 es
+precision highp float;
+uniform bool u;
+out vec4 my_FragColor;
+
+struct S
+{
+    float f;
+    vec2 v;
+};
+
+void main()
+{
+    float base = u ? 1.25 : 3.75;
+    int fails = 0;
+
+    float ip;
+    float fr = modf(base, ip);
+    if (fr != 0.75 || ip != 3.0) fails += 1;
+
+    // The value operand is read before the pointer operand is written.
+    S s = S(base, vec2(base + 1.0, base));
+    vec2 fr2 = modf(s.v, s.v);
+    if (fr2 != vec2(0.75) || s.v != vec2(4.0, 3.0) || s.f != base) fails += 2;
+
+    float arr[3] = float[3](0.0, 0.0, 0.0);
+    int i = u ? 0 : 1;
+    float fr3 = modf(base + float(i++), arr[i]);
+    if (fr3 != 0.75 || arr[0] != 0.0 || arr[1] != 0.0 || arr[2] != 4.0 || i != 2) fails += 4;
+
+    // Negative input truncates toward zero (both fractional and whole parts are negative).
+    float negWhole = 1.0;
+    float negFr = modf(u ? 1.25 : -1.25, negWhole);
+    if (negFr != -0.25 || negWhole != -1.0) fails += 8;
+
+    my_FragColor = vec4(float(fails) / 255.0, fails == 0 ? 1.0 : 0.0, 0.0, 1.0);
+})";
+
+    ANGLE_GL_PROGRAM(prog, essl3_shaders::vs::Simple(), kFS);
+    drawQuad(prog, essl3_shaders::PositionAttrib(), 0.5f);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green);
+}
+
 // Test that case fallthrough after diverging control flow works.
 TEST_P(GLSLTest_ES3, CaseFallThroughAfterIf)
 {
@@ -22406,6 +22517,83 @@ void main()
     // I.e. the `a += u5 + 64` code cannot be dead-code-eliminated
     GLuint index = glGetProgramResourceIndex(program, GL_UNIFORM, "u5");
     EXPECT_NE(index, GL_INVALID_INDEX);
+}
+
+// Tests direct composite access (struct fields, array elements, matrix columns/elements, and
+// vector components/swizzles/dynamic indices) on out/inout parameters, including passing
+// composite sub-objects of pointer parameters to another function as in and inout arguments.
+TEST_P(GLSLTest, PointerParamCompositeAccess)
+{
+    constexpr char kFS[] = R"(precision highp float;
+uniform vec4 u;
+
+struct Inner
+{
+    float g;
+};
+
+struct Pair
+{
+    float f;
+    vec2 v;
+    Inner n;
+};
+
+void addTo(inout float dst, in float src)
+{
+    dst += src;
+}
+
+void editComposites(inout Pair s, inout vec4 v, out float a[2], out mat2 m, int idx)
+{
+    // Direct composite reads and writes on pointer parameters.
+    s.f += 1.0;
+    s.v.x += 2.0;
+    s.v[idx] += 3.0;
+    addTo(s.f, s.v.x);
+    s.n.g += s.f;
+
+    v.xy = v.yx;
+    v.z += v[idx];
+    v[idx] = 9.0;
+
+    a[0] = 5.0;
+    a[idx] = 6.0;
+    addTo(a[idx], v[idx]);
+
+    m[0] = vec2(1.0, 2.0);
+    m[idx][0] = 3.0;
+    m[idx][idx] = 4.0;
+}
+
+void main()
+{
+    int idx = int(u.x);  // 1
+    Pair s = Pair(u.y, vec2(u.z, u.w), Inner(u.x));  // Pair(2.0, vec2(3.0, 4.0), Inner(1.0))
+    vec4 v = vec4(10.0, 20.0, 30.0, 40.0);
+    float a[2];
+    mat2 m;
+
+    editComposites(s, v, a, m, idx);
+
+    // s = Pair(8.0, vec2(5.0, 7.0), Inner(9.0)).
+    // v: (20, 10, 30, 40) -> z += v[1] (40) -> v[1] = 9 -> (20, 9, 40, 40).
+    // a: (5.0, 6.0 + 9.0 = 15.0).
+    int fails = 0;
+    if (s.f != 8.0 || s.v != vec2(5.0, 7.0) || s.n.g != 9.0) fails += 1;
+    if (v != vec4(20.0, 9.0, 40.0, 40.0)) fails += 2;
+    if (a[0] != 5.0 || a[1] != 15.0) fails += 4;
+    if (m[0] != vec2(1.0, 2.0) || m[1] != vec2(3.0, 4.0)) fails += 8;
+
+    gl_FragColor = vec4(float(fails) / 255.0, fails == 0 ? 1.0 : 0.0, 0.0, 1.0);
+})";
+
+    ANGLE_GL_PROGRAM(program, essl1_shaders::vs::Simple(), kFS);
+    glUseProgram(program);
+    glUniform4f(glGetUniformLocation(program, "u"), 1.0f, 2.0f, 3.0f, 4.0f);
+    drawQuad(program, essl1_shaders::PositionAttrib(), 0.5f);
+    EXPECT_GL_NO_ERROR();
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green);
 }
 
 // Test that precision is retained for constants (which are constant folded).  Adapted from a WebGL
@@ -26219,6 +26407,58 @@ void main()
     ASSERT_GL_NO_ERROR();
 }
 
+// Make sure `out` parameters and local variables are still zero-initialized in functions that are
+// monomorphized (such as functions taking pixel local storage arguments).
+TEST_P(GLSLTest_ES3_InitShaderVariables, OutParamAndLocalInMonomorphizedFunction)
+{
+    ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_ANGLE_shader_pixel_local_storage"));
+
+    constexpr char kFS[] = R"(#version 300 es
+#extension GL_ANGLE_shader_pixel_local_storage : require
+precision highp float;
+uniform int zero;
+layout(binding=0, rgba8) uniform highp pixelLocalANGLE pls;
+out vec4 color;
+void f(highp pixelLocalANGLE p, out float r, out float g)
+{
+    r += 0.25;
+    float x;
+    x += 0.25;
+    g = x;
+    pixelLocalStoreANGLE(p, vec4(0.0));
+}
+void main()
+{
+    color = vec4(0.5);
+    for (int i = 0; i < 3 + zero; ++i)
+    {
+        f(pls, color.r, color.g);
+    }
+}
+)";
+
+    GLTexture colorTexture;
+    glBindTexture(GL_TEXTURE_2D, colorTexture);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, getWindowWidth(), getWindowHeight());
+
+    GLFramebuffer fbo;
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorTexture, 0);
+    glFramebufferMemorylessPixelLocalStorageANGLE(0, GL_RGBA8, GL_NONE);
+
+    ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Simple(), kFS);
+
+    glDisable(GL_DITHER);
+    const GLenum loadOp  = GL_LOAD_OP_ZERO_ANGLE;
+    const GLenum storeOp = GL_DONT_CARE;
+    glBeginPixelLocalStorageANGLE(1, &loadOp);
+    drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+    glEndPixelLocalStorageANGLE(1, &storeOp);
+
+    EXPECT_PIXEL_COLOR_NEAR(0, 0, GLColor(64, 64, 128, 128), 1);
+    ASSERT_GL_NO_ERROR();
+}
+
 // Variable declared in switch case that is never executed should be initialized
 TEST_P(GLSLTest_ES3_InitShaderVariables, UninitializedVariableInCase)
 {
@@ -26430,6 +26670,7 @@ void main()
     EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green);
     ASSERT_GL_NO_ERROR();
 }
+
 // Test nested constant switch statements (the pattern from https://crbug.com/548066294).
 // The selector is length() in this test.
 TEST_P(GLSLTest_ES3, NestedConstantSwitchWithLength)
@@ -26490,6 +26731,37 @@ void main()
     ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Simple(), kFS);
     drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
     EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green);
+    ASSERT_GL_NO_ERROR();
+}
+
+// Regression test for a bug where:
+//
+// * There are nested switches, the outer has a constant expression but the inner doesn't
+// * The inner constant's expression derives from a variable that is defined just before it
+TEST_P(GLSLTest_ES3, ConstantSwitchWithNestedNonConstantSwitchBug)
+{
+    constexpr char kFS[] = R"(#version 300 es
+precision highp float;
+uniform int zero;
+out vec4 color;
+void main() {
+  color = vec4(0.0, 0.0, 0.0, 1.0);
+  switch (0)
+  {
+  case 0:
+    const int k[2] = int[2](0, 2);
+    switch (k == int[2](zero, 2) ? 1 : 0)
+    {
+    case 1:
+      color.x = 1.0;
+      break;
+    }
+  }
+})";
+
+    ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Simple(), kFS);
+    drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::red);
     ASSERT_GL_NO_ERROR();
 }
 

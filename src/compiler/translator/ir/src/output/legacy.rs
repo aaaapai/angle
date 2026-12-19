@@ -2970,78 +2970,89 @@ impl ast::Target for Generator<'_> {
                 BuiltInOpCode::EndPrimitive => {
                     (None, Some(ffi::built_in_endprimitive(self.legacy_compiler, &args)))
                 }
-                BuiltInOpCode::SubpassLoad => {
-                    (Some(ffi::built_in_subpassload(self.legacy_compiler, &args)), None)
-                }
-                BuiltInOpCode::BeginInvocationInterlockNV => (
-                    None,
-                    Some(ffi::built_in_begininvocationinterlocknv(self.legacy_compiler, &args)),
-                ),
-                BuiltInOpCode::EndInvocationInterlockNV => (
-                    None,
-                    Some(ffi::built_in_endinvocationinterlocknv(self.legacy_compiler, &args)),
-                ),
-                BuiltInOpCode::BeginFragmentShaderOrderingINTEL => (
-                    None,
-                    Some(ffi::built_in_beginfragmentshaderorderingintel(
-                        self.legacy_compiler,
-                        &args,
-                    )),
-                ),
-                BuiltInOpCode::BeginInvocationInterlockARB => (
-                    None,
-                    Some(ffi::built_in_begininvocationinterlockarb(self.legacy_compiler, &args)),
-                ),
-                BuiltInOpCode::EndInvocationInterlockARB => (
-                    None,
-                    Some(ffi::built_in_endinvocationinterlockarb(self.legacy_compiler, &args)),
-                ),
-                BuiltInOpCode::NumSamples => {
-                    (Some(ffi::built_in_numsamples(self.legacy_compiler, &args)), None)
-                }
-                BuiltInOpCode::SamplePosition => {
-                    (Some(ffi::built_in_sampleposition(self.legacy_compiler, &args)), None)
-                }
-                BuiltInOpCode::InterpolateAtCenter => {
-                    (Some(ffi::built_in_interpolateatcenter(self.legacy_compiler, &args)), None)
-                }
-                BuiltInOpCode::LoopForwardProgress => {
-                    (None, Some(ffi::built_in_loopforwardprogress(self.legacy_compiler, &args)))
-                }
-                BuiltInOpCode::Saturate => {
-                    (Some(ffi::built_in_saturate(self.legacy_compiler, &args)), None)
-                }
-                BuiltInOpCode::ConvertFromUniformLayout => {
+                BuiltInOpCode::Spirv(op) => match op {
+                    BuiltInSPIRVOpCode::SubpassLoad => {
+                        (Some(ffi::built_in_subpassload(self.legacy_compiler, &args)), None)
+                    }
+                },
+                BuiltInOpCode::Glsl(op) => match op {
+                    BuiltInGLSLOpCode::BeginInvocationInterlockNV => (
+                        None,
+                        Some(ffi::built_in_begininvocationinterlocknv(self.legacy_compiler, &args)),
+                    ),
+                    BuiltInGLSLOpCode::EndInvocationInterlockNV => (
+                        None,
+                        Some(ffi::built_in_endinvocationinterlocknv(self.legacy_compiler, &args)),
+                    ),
+                    BuiltInGLSLOpCode::BeginFragmentShaderOrderingINTEL => (
+                        None,
+                        Some(ffi::built_in_beginfragmentshaderorderingintel(
+                            self.legacy_compiler,
+                            &args,
+                        )),
+                    ),
+                    BuiltInGLSLOpCode::BeginInvocationInterlockARB => (
+                        None,
+                        Some(ffi::built_in_begininvocationinterlockarb(
+                            self.legacy_compiler,
+                            &args,
+                        )),
+                    ),
+                    BuiltInGLSLOpCode::EndInvocationInterlockARB => (
+                        None,
+                        Some(ffi::built_in_endinvocationinterlockarb(self.legacy_compiler, &args)),
+                    ),
+                    BuiltInGLSLOpCode::AtomicCounterAdd => {
+                        (Some(ffi::built_in_atomiccounteradd(self.legacy_compiler, &args)), None)
+                    }
+                    BuiltInGLSLOpCode::AtomicCounterSubtract => (
+                        Some(ffi::built_in_atomiccountersubtract(self.legacy_compiler, &args)),
+                        None,
+                    ),
+                    BuiltInGLSLOpCode::AtomicCounterMin => {
+                        (Some(ffi::built_in_atomiccountermin(self.legacy_compiler, &args)), None)
+                    }
+                    BuiltInGLSLOpCode::AtomicCounterMax => {
+                        (Some(ffi::built_in_atomiccountermax(self.legacy_compiler, &args)), None)
+                    }
+                    BuiltInGLSLOpCode::AtomicCounterAnd => {
+                        (Some(ffi::built_in_atomiccounterand(self.legacy_compiler, &args)), None)
+                    }
+                    BuiltInGLSLOpCode::AtomicCounterOr => {
+                        (Some(ffi::built_in_atomiccounteror(self.legacy_compiler, &args)), None)
+                    }
+                    BuiltInGLSLOpCode::AtomicCounterXor => {
+                        (Some(ffi::built_in_atomiccounterxor(self.legacy_compiler, &args)), None)
+                    }
+                    BuiltInGLSLOpCode::AtomicCounterExchange => (
+                        Some(ffi::built_in_atomiccounterexchange(self.legacy_compiler, &args)),
+                        None,
+                    ),
+                    BuiltInGLSLOpCode::AtomicCounterCompSwap => (
+                        Some(ffi::built_in_atomiccountercompswap(self.legacy_compiler, &args)),
+                        None,
+                    ),
+                },
+                BuiltInOpCode::Msl(op) => match op {
+                    BuiltInMSLOpCode::NumSamples => {
+                        (Some(ffi::built_in_numsamples(self.legacy_compiler, &args)), None)
+                    }
+                    BuiltInMSLOpCode::SamplePosition => {
+                        (Some(ffi::built_in_sampleposition(self.legacy_compiler, &args)), None)
+                    }
+                    BuiltInMSLOpCode::InterpolateAtCenter => {
+                        (Some(ffi::built_in_interpolateatcenter(self.legacy_compiler, &args)), None)
+                    }
+                    BuiltInMSLOpCode::LoopForwardProgress => {
+                        (None, Some(ffi::built_in_loopforwardprogress(self.legacy_compiler, &args)))
+                    }
+                    BuiltInMSLOpCode::Saturate => {
+                        (Some(ffi::built_in_saturate(self.legacy_compiler, &args)), None)
+                    }
+                },
+                BuiltInOpCode::Wgsl(_) => {
                     panic!("Internal error: Unexpected WGSL opcode for legacy AST generator")
                 }
-                BuiltInOpCode::AtomicCounterAdd => {
-                    (Some(ffi::built_in_atomiccounteradd(self.legacy_compiler, &args)), None)
-                }
-                BuiltInOpCode::AtomicCounterSubtract => {
-                    (Some(ffi::built_in_atomiccountersubtract(self.legacy_compiler, &args)), None)
-                }
-                BuiltInOpCode::AtomicCounterMin => {
-                    (Some(ffi::built_in_atomiccountermin(self.legacy_compiler, &args)), None)
-                }
-                BuiltInOpCode::AtomicCounterMax => {
-                    (Some(ffi::built_in_atomiccountermax(self.legacy_compiler, &args)), None)
-                }
-                BuiltInOpCode::AtomicCounterAnd => {
-                    (Some(ffi::built_in_atomiccounterand(self.legacy_compiler, &args)), None)
-                }
-                BuiltInOpCode::AtomicCounterOr => {
-                    (Some(ffi::built_in_atomiccounteror(self.legacy_compiler, &args)), None)
-                }
-                BuiltInOpCode::AtomicCounterXor => {
-                    (Some(ffi::built_in_atomiccounterxor(self.legacy_compiler, &args)), None)
-                }
-                BuiltInOpCode::AtomicCounterExchange => {
-                    (Some(ffi::built_in_atomiccounterexchange(self.legacy_compiler, &args)), None)
-                }
-                BuiltInOpCode::AtomicCounterCompSwap => {
-                    (Some(ffi::built_in_atomiccountercompswap(self.legacy_compiler, &args)), None)
-                }
-
             }
         };
         if let Some(result) = result {

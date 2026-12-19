@@ -185,12 +185,7 @@ void GetPipelineCacheData(ContextVk *contextVk,
                           const vk::PipelineCache &pipelineCache,
                           angle::MemoryBuffer *cacheDataOut)
 {
-    ASSERT(pipelineCache.valid() == (contextVk->getRenderer()->allowProgramPipelineCache() &&
-                                     !contextVk->getState().isGLES1()));
-    if (!pipelineCache.valid())
-    {
-        return;
-    }
+    ASSERT(pipelineCache.valid());
 
     // Extract the pipeline data.  If failed, or empty, it's simply not stored on disk.
     size_t pipelineCacheSize = 0;
@@ -821,7 +816,6 @@ angle::Result ProgramExecutableVk::ensurePipelineCacheInitialized(vk::ErrorConte
 }
 
 angle::Result ProgramExecutableVk::load(ContextVk *contextVk,
-                                        bool isSeparable,
                                         gl::BinaryInputStream *stream,
                                         egl::CacheGetResult *resultOut)
 {
@@ -838,7 +832,7 @@ angle::Result ProgramExecutableVk::load(ContextVk *contextVk,
     gl::ShaderMap<size_t> requiredBufferSize;
     stream->readPackedEnumMap(&requiredBufferSize);
 
-    if (!isSeparable)
+    if (!mExecutable->isSeparable())
     {
         // Since we skip cache warm up for GLES1, there will be no data to load and it is better to
         // use global cache instead of empty program's cache later at draw time.
@@ -888,9 +882,7 @@ angle::Result ProgramExecutableVk::load(ContextVk *contextVk,
     return angle::Result::Continue;
 }
 
-void ProgramExecutableVk::save(ContextVk *contextVk,
-                               bool isSeparable,
-                               gl::BinaryOutputStream *stream)
+void ProgramExecutableVk::save(ContextVk *contextVk, gl::BinaryOutputStream *stream)
 {
     mVariableInfoMap.save(stream);
     mOriginalShaderInfo.save(stream);
@@ -909,18 +901,29 @@ void ProgramExecutableVk::save(ContextVk *contextVk,
     }
     stream->writePackedEnumMap(uniformDataSize);
 
-    // Need to wait for warm up tasks to complete.
-    waitForPostLinkTasksImpl(contextVk);
+    // Separable programs don't warm up the cache, so they shouldn't have post-link tasks.
+    ASSERT(!mExecutable->isSeparable() || mExecutable->getPostLinkSubTasks().empty());
 
     // Compress and save mProgramPipelineCache.  Separable programs don't warm up the cache, while
     // program pipelines do.  However, currently ANGLE doesn't sync program pipelines to cache.
     // ANGLE could potentially use VK_EXT_graphics_pipeline_library to create separate pipelines for
     // pre-rasterization and fragment subsets, but currently those subsets are bundled together.
-    if (!isSeparable)
+    if (!mExecutable->isSeparable())
     {
         angle::MemoryBuffer cacheData;
 
-        GetPipelineCacheData(contextVk, mProgramPipelineCache, &cacheData);
+        // The warm up tasks fill mProgramPipelineCache, so they need to complete before its data is
+        // retrieved.  Without a per-program VkPipelineCache (for example, with pipeline binaries),
+        // there is nothing to wait for.  This matters because applications may query the program
+        // binary right after linking.
+        ASSERT(mProgramPipelineCache.valid() ==
+               (contextVk->getRenderer()->allowProgramPipelineCache() &&
+                !contextVk->getState().isGLES1()));
+        if (mProgramPipelineCache.valid())
+        {
+            waitForPostLinkTasksImpl(contextVk);
+            GetPipelineCacheData(contextVk, mProgramPipelineCache, &cacheData);
+        }
         stream->writeInt(cacheData.size());
         if (cacheData.size() > 0)
         {

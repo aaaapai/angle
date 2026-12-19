@@ -123,6 +123,11 @@
 #define EGL_PLATFORM_ANGLE_DEVICE_TYPE_SWIFTSHADER_ANGLE 0x3487
 #endif /* EGL_ANGLE_platform_angle_device_type_swiftshader */
 
+#ifndef EGL_ANGLE_platform_angle_device_type_lavapipe
+#define EGL_ANGLE_platform_angle_device_type_lavapipe
+#define EGL_PLATFORM_ANGLE_DEVICE_TYPE_LAVAPIPE_ANGLE 0x34FB
+#endif /* EGL_ANGLE_platform_angle_device_type_lavapipe */
+
 #ifndef EGL_ANGLE_platform_angle_device_type_egl_angle
 #define EGL_ANGLE_platform_angle_device_type_egl_angle
 #define EGL_PLATFORM_ANGLE_DEVICE_TYPE_EGL_ANGLE 0x348E
@@ -472,6 +477,14 @@ EGLAPI void EGLAPIENTRY eglSetValidationEnabledANGLE(EGLBoolean validationState)
 #define EGL_RENDERER_STRING_ANGLE 0x34F9
 #define EGL_ANGLE_VERSION_STRING_ANGLE 0x34FA
 #endif /* EGL_ANGLE_query_renderer_strings */
+
+#ifndef EGL_ANGLE_lose_device
+#define EGL_ANGLE_lose_device 1
+typedef EGLBoolean (EGLAPIENTRYP PFNEGLLOSEDEVICEANGLEPROC) (EGLDisplay dpy);
+#ifdef EGL_EGLEXT_PROTOTYPES
+EGLAPI EGLBoolean EGLAPIENTRY eglLoseDeviceANGLE(EGLDisplay dpy);
+#endif
+#endif /* EGL_ANGLE_lose_device */
 
 // clang-format on
 

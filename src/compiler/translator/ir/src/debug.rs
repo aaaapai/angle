@@ -207,8 +207,11 @@ fn gs_invocations_str(invocations: u32) -> String {
     format!("[Invocations: {invocations}]")
 }
 
-fn gs_max_vertices_str(max_vertices: u32) -> String {
-    format!("[Max Vertices: {max_vertices}]")
+fn gs_max_vertices_str(max_vertices: Option<u32>) -> String {
+    match max_vertices {
+        Some(max_vertices) => format!("[Max Vertices: {max_vertices}]"),
+        None => "[Max Vertices: Unset]".to_string(),
+    }
 }
 
 fn basic_type_str(basic: BasicType) -> String {
@@ -719,28 +722,41 @@ fn built_in_opcode_str(op: BuiltInOpCode) -> &'static str {
         BuiltInOpCode::GroupMemoryBarrier => "GroupMemoryBarrier",
         BuiltInOpCode::EmitVertex => "EmitVertex",
         BuiltInOpCode::EndPrimitive => "EndPrimitive",
-        BuiltInOpCode::SubpassLoad => "SubpassLoad",
-        BuiltInOpCode::BeginInvocationInterlockNV => "BeginInvocationInterlockNV",
-        BuiltInOpCode::EndInvocationInterlockNV => "EndInvocationInterlockNV",
-        BuiltInOpCode::BeginFragmentShaderOrderingINTEL => "BeginFragmentShaderOrderingINTEL",
-        BuiltInOpCode::BeginInvocationInterlockARB => "BeginInvocationInterlockARB",
-        BuiltInOpCode::EndInvocationInterlockARB => "EndInvocationInterlockARB",
-        BuiltInOpCode::NumSamples => "NumSamples",
-        BuiltInOpCode::SamplePosition => "SamplePosition",
-        BuiltInOpCode::InterpolateAtCenter => "InterpolateAtCenter",
-        BuiltInOpCode::Saturate => "Saturate",
-        BuiltInOpCode::LoopForwardProgress => "LoopForwardProgress",
-        BuiltInOpCode::ConvertFromUniformLayout => "ConvertFromUniformLayout",
-        BuiltInOpCode::AtomicCounterAdd => "AtomicCounterAdd",
-        BuiltInOpCode::AtomicCounterSubtract => "AtomicCounterSubtract",
-        BuiltInOpCode::AtomicCounterMin => "AtomicCounterMin",
-        BuiltInOpCode::AtomicCounterMax => "AtomicCounterMax",
-        BuiltInOpCode::AtomicCounterAnd => "AtomicCounterAnd",
-        BuiltInOpCode::AtomicCounterOr => "AtomicCounterOr",
-        BuiltInOpCode::AtomicCounterXor => "AtomicCounterXor",
-        BuiltInOpCode::AtomicCounterExchange => "AtomicCounterExchange",
-        BuiltInOpCode::AtomicCounterCompSwap => "AtomicCounterCompSwap",
-
+        BuiltInOpCode::Spirv(op) => match op {
+            BuiltInSPIRVOpCode::SubpassLoad => "SubpassLoad",
+        },
+        BuiltInOpCode::Glsl(op) => match op {
+            BuiltInGLSLOpCode::BeginInvocationInterlockNV => "BeginInvocationInterlockNV",
+            BuiltInGLSLOpCode::EndInvocationInterlockNV => "EndInvocationInterlockNV",
+            BuiltInGLSLOpCode::BeginFragmentShaderOrderingINTEL => {
+                "BeginFragmentShaderOrderingINTEL"
+            }
+            BuiltInGLSLOpCode::BeginInvocationInterlockARB => "BeginInvocationInterlockARB",
+            BuiltInGLSLOpCode::EndInvocationInterlockARB => "EndInvocationInterlockARB",
+            BuiltInGLSLOpCode::AtomicCounterAdd => "AtomicCounterAdd",
+            BuiltInGLSLOpCode::AtomicCounterSubtract => "AtomicCounterSubtract",
+            BuiltInGLSLOpCode::AtomicCounterMin => "AtomicCounterMin",
+            BuiltInGLSLOpCode::AtomicCounterMax => "AtomicCounterMax",
+            BuiltInGLSLOpCode::AtomicCounterAnd => "AtomicCounterAnd",
+            BuiltInGLSLOpCode::AtomicCounterOr => "AtomicCounterOr",
+            BuiltInGLSLOpCode::AtomicCounterXor => "AtomicCounterXor",
+            BuiltInGLSLOpCode::AtomicCounterExchange => "AtomicCounterExchange",
+            BuiltInGLSLOpCode::AtomicCounterCompSwap => "AtomicCounterCompSwap",
+        },
+        BuiltInOpCode::Msl(op) => match op {
+            BuiltInMSLOpCode::NumSamples => "NumSamples",
+            BuiltInMSLOpCode::SamplePosition => "SamplePosition",
+            BuiltInMSLOpCode::InterpolateAtCenter => "InterpolateAtCenter",
+            BuiltInMSLOpCode::Saturate => "Saturate",
+            BuiltInMSLOpCode::LoopForwardProgress => "LoopForwardProgress",
+        },
+        BuiltInOpCode::Wgsl(op) => match op {
+            BuiltInWGSLOpCode::ConvertFromUniformLayout => "ConvertFromUniformLayout",
+            BuiltInWGSLOpCode::ModfFract => "ModfFract",
+            BuiltInWGSLOpCode::ModfWhole => "ModfWhole",
+            BuiltInWGSLOpCode::FrexpFract => "FrexpFract",
+            BuiltInWGSLOpCode::FrexpExp => "FrexpExp",
+        },
     }
 }
 

@@ -520,6 +520,62 @@ pub enum BinaryOpCode {
     AtomicExchange, // First parameter is a pointer
 }
 
+// Vulkan GLSL / SPIR-V built-ins.
+#[derive(Copy, Clone, PartialEq)]
+#[cfg_attr(debug_assertions, derive(Debug))]
+pub enum BuiltInSPIRVOpCode {
+    SubpassLoad,
+}
+
+// Desktop GLSL built-ins.
+#[derive(Copy, Clone, PartialEq)]
+#[cfg_attr(debug_assertions, derive(Debug))]
+pub enum BuiltInGLSLOpCode {
+    BeginInvocationInterlockNV,
+    EndInvocationInterlockNV,
+    BeginFragmentShaderOrderingINTEL,
+    BeginInvocationInterlockARB,
+    EndInvocationInterlockARB,
+    AtomicCounterAdd,
+    AtomicCounterSubtract,
+    AtomicCounterMin,
+    AtomicCounterMax,
+    AtomicCounterAnd,
+    AtomicCounterOr,
+    AtomicCounterXor,
+    AtomicCounterExchange,
+    AtomicCounterCompSwap,
+}
+
+// MSL built-ins.
+#[derive(Copy, Clone, PartialEq)]
+#[cfg_attr(debug_assertions, derive(Debug))]
+pub enum BuiltInMSLOpCode {
+    NumSamples,
+    SamplePosition,
+    InterpolateAtCenter,
+    LoopForwardProgress,
+    Saturate,
+}
+
+// WGSL built-ins.
+#[derive(Copy, Clone, PartialEq)]
+#[cfg_attr(debug_assertions, derive(Debug))]
+pub enum BuiltInWGSLOpCode {
+    // Converts a value loaded from a uniform block field (or an element or field thereof) whose
+    // type was changed by `transform::wgsl::rewrite_uniform_layouts` (e.g. an array of bools
+    // stored as an array of u32s) back to the original type, which is the result type.  The
+    // original type is an array or struct.
+    //   %result = ConvertFromUniformLayout %value
+    ConvertFromUniformLayout,
+    // Fractional and whole/exponent parts of WGSL `modf(x)` and `frexp(x)` (`modf(x).fract`,
+    // `modf(x).whole`, `frexp(x).fract`, `frexp(x).exp`).
+    ModfFract,
+    ModfWhole,
+    FrexpFract,
+    FrexpExp,
+}
+
 #[derive(Copy, Clone, PartialEq)]
 #[cfg_attr(debug_assertions, derive(Debug))]
 pub enum BuiltInOpCode {
@@ -568,42 +624,11 @@ pub enum BuiltInOpCode {
     EmitVertex,
     EndPrimitive,
 
-    // Vulkan GLSL built-in
-    SubpassLoad,
-
-    // Desktop GLSL built-ins
-    BeginInvocationInterlockNV,
-    EndInvocationInterlockNV,
-    BeginFragmentShaderOrderingINTEL,
-    BeginInvocationInterlockARB,
-    EndInvocationInterlockARB,
-
-    AtomicCounterAdd,
-    AtomicCounterSubtract,
-    AtomicCounterMin,
-    AtomicCounterMax,
-    AtomicCounterAnd,
-    AtomicCounterOr,
-    AtomicCounterXor,
-    AtomicCounterExchange,
-    AtomicCounterCompSwap,
-
-    // MSL built-in
-    NumSamples,
-    SamplePosition,
-    InterpolateAtCenter,
-    LoopForwardProgress,
-    Saturate,
-
-    // WGSL built-ins.  These are implemented by helper functions written directly in the
-    // generated WGSL.
-    //
-    // Converts a value loaded from a uniform block field (or an element or field thereof) whose
-    // type was changed by `transform::wgsl::rewrite_uniform_layouts` (e.g. an array of bools
-    // stored as an array of u32s) back to the original type, which is the result type.  The
-    // original type is an array or struct.
-    //   %result = ConvertFromUniformLayout %value
-    ConvertFromUniformLayout,
+    // Backend-specific built-ins
+    Spirv(BuiltInSPIRVOpCode),
+    Glsl(BuiltInGLSLOpCode),
+    Msl(BuiltInMSLOpCode),
+    Wgsl(BuiltInWGSLOpCode),
     // TODO(http://anglebug.com/349994211): We could add one op for each internal function call
     // (EOpCallInternalRawFunction).  Won't be needed for SPIR-V, but maybe for others.  Ideally,
     // they should all be converted to something that can be represented in the IR instead, but
@@ -635,15 +660,6 @@ impl BuiltInOpCode {
             | BuiltInOpCode::TexelFetch
             | BuiltInOpCode::TexelFetchOffset
             | BuiltInOpCode::AtomicCompSwap
-            | BuiltInOpCode::AtomicCounterAdd
-            | BuiltInOpCode::AtomicCounterSubtract
-            | BuiltInOpCode::AtomicCounterMin
-            | BuiltInOpCode::AtomicCounterMax
-            | BuiltInOpCode::AtomicCounterAnd
-            | BuiltInOpCode::AtomicCounterOr
-            | BuiltInOpCode::AtomicCounterXor
-            | BuiltInOpCode::AtomicCounterExchange
-            | BuiltInOpCode::AtomicCounterCompSwap
             | BuiltInOpCode::ImageStore
             | BuiltInOpCode::ImageLoad
             | BuiltInOpCode::ImageAtomicAdd
@@ -664,18 +680,10 @@ impl BuiltInOpCode {
             | BuiltInOpCode::GroupMemoryBarrier
             | BuiltInOpCode::EmitVertex
             | BuiltInOpCode::EndPrimitive
-            | BuiltInOpCode::SubpassLoad
-            | BuiltInOpCode::BeginInvocationInterlockNV
-            | BuiltInOpCode::EndInvocationInterlockNV
-            | BuiltInOpCode::BeginFragmentShaderOrderingINTEL
-            | BuiltInOpCode::BeginInvocationInterlockARB
-            | BuiltInOpCode::EndInvocationInterlockARB
-            | BuiltInOpCode::NumSamples
-            | BuiltInOpCode::SamplePosition
-            | BuiltInOpCode::InterpolateAtCenter
-            | BuiltInOpCode::LoopForwardProgress
-            | BuiltInOpCode::Saturate
-            | BuiltInOpCode::ConvertFromUniformLayout => false,
+            | BuiltInOpCode::Spirv(_)
+            | BuiltInOpCode::Glsl(_)
+            | BuiltInOpCode::Msl(_)
+            | BuiltInOpCode::Wgsl(_) => false,
         }
     }
 }
@@ -839,6 +847,24 @@ pub enum OpCode {
 
     // Call a function, optionally returning a result.
     //   [%result =] Call %function %operands...
+    //
+    // An operand for an `in` parameter may be either a value or a pointer (for l-values and
+    // opaque types); if it is a pointer, its value is read when the call executes.  An operand
+    // for an `out` or `inout` parameter is a pointer to an l-value.  The call copies the value in
+    // when it executes (`inout`) and copies it out when the callee returns; the callee's
+    // parameter is a distinct variable.  If
+    // `IRMeta::get_validator_options().call_out_args_are_unaliased_locals`, every
+    // `out` or `inout` operand is additionally a whole function-local variable that no other
+    // `out` or `inout` operand of the call shares (`util::is_whole_unaliased_local_out_arg`), so
+    // that passing a pointer to it is indistinguishable from copy-in copy-out at call execution
+    // time.
+    //
+    // TODO(http://anglebug.com/454016926): ANGLE IR does not enforce the left-to-right
+    // evaluation order of arguments required by ESSL 1.00 and 3.00 (section 6.1.1) for user
+    // calls, built-ins, or constructors.  `Builder` does not eagerly load l-value `in` arguments
+    // or pre-stage `inout` arguments as each argument is parsed, so a later argument with side
+    // effects (such as `f(x, x++)` or `vec2(x, x++)`) may mutate a variable before an earlier
+    // argument reads it.
     Call(FunctionId, Vec<TypedId>),
 
     // Common arithmetic, logical and bitwise operations as well as most built-ins are bundled
@@ -949,15 +975,20 @@ impl OpCode {
             | OpCode::BuiltIn(BuiltInOpCode::UmulExtended, _)
             | OpCode::BuiltIn(BuiltInOpCode::ImulExtended, _)
             | OpCode::BuiltIn(BuiltInOpCode::AtomicCompSwap, _)
-            | OpCode::BuiltIn(BuiltInOpCode::AtomicCounterAdd, _)
-            | OpCode::BuiltIn(BuiltInOpCode::AtomicCounterSubtract, _)
-            | OpCode::BuiltIn(BuiltInOpCode::AtomicCounterMin, _)
-            | OpCode::BuiltIn(BuiltInOpCode::AtomicCounterMax, _)
-            | OpCode::BuiltIn(BuiltInOpCode::AtomicCounterAnd, _)
-            | OpCode::BuiltIn(BuiltInOpCode::AtomicCounterOr, _)
-            | OpCode::BuiltIn(BuiltInOpCode::AtomicCounterXor, _)
-            | OpCode::BuiltIn(BuiltInOpCode::AtomicCounterExchange, _)
-            | OpCode::BuiltIn(BuiltInOpCode::AtomicCounterCompSwap, _)
+            | OpCode::BuiltIn(
+                BuiltInOpCode::Glsl(
+                    BuiltInGLSLOpCode::AtomicCounterAdd
+                    | BuiltInGLSLOpCode::AtomicCounterSubtract
+                    | BuiltInGLSLOpCode::AtomicCounterMin
+                    | BuiltInGLSLOpCode::AtomicCounterMax
+                    | BuiltInGLSLOpCode::AtomicCounterAnd
+                    | BuiltInGLSLOpCode::AtomicCounterOr
+                    | BuiltInGLSLOpCode::AtomicCounterXor
+                    | BuiltInGLSLOpCode::AtomicCounterExchange
+                    | BuiltInGLSLOpCode::AtomicCounterCompSwap,
+                ),
+                _,
+            )
             | OpCode::BuiltIn(BuiltInOpCode::ImageLoad, _)
             | OpCode::BuiltIn(BuiltInOpCode::ImageAtomicAdd, _)
             | OpCode::BuiltIn(BuiltInOpCode::ImageAtomicMin, _)
@@ -980,12 +1011,17 @@ impl OpCode {
             | OpCode::BuiltIn(BuiltInOpCode::GroupMemoryBarrier, _)
             | OpCode::BuiltIn(BuiltInOpCode::EmitVertex, _)
             | OpCode::BuiltIn(BuiltInOpCode::EndPrimitive, _)
-            | OpCode::BuiltIn(BuiltInOpCode::BeginInvocationInterlockNV, _)
-            | OpCode::BuiltIn(BuiltInOpCode::EndInvocationInterlockNV, _)
-            | OpCode::BuiltIn(BuiltInOpCode::BeginFragmentShaderOrderingINTEL, _)
-            | OpCode::BuiltIn(BuiltInOpCode::BeginInvocationInterlockARB, _)
-            | OpCode::BuiltIn(BuiltInOpCode::EndInvocationInterlockARB, _)
-            | OpCode::BuiltIn(BuiltInOpCode::LoopForwardProgress, _)
+            | OpCode::BuiltIn(
+                BuiltInOpCode::Glsl(
+                    BuiltInGLSLOpCode::BeginInvocationInterlockNV
+                    | BuiltInGLSLOpCode::EndInvocationInterlockNV
+                    | BuiltInGLSLOpCode::BeginFragmentShaderOrderingINTEL
+                    | BuiltInGLSLOpCode::BeginInvocationInterlockARB
+                    | BuiltInGLSLOpCode::EndInvocationInterlockARB,
+                ),
+                _,
+            )
+            | OpCode::BuiltIn(BuiltInOpCode::Msl(BuiltInMSLOpCode::LoopForwardProgress), _)
         )
     }
 }
@@ -1813,6 +1849,17 @@ impl Variable {
         self.scope == VariableScope::Global
             && (self.is_built_in() || !self.decorations.decorations.is_empty())
     }
+
+    // Returns whether the variable is local to a function (`Local`, `ForLoopVariable`, or
+    // `FunctionParam`).  Built-in variables are always global, so they are never function-local.
+    pub fn is_function_local(&self) -> bool {
+        match self.scope {
+            VariableScope::Global => false,
+            VariableScope::Local
+            | VariableScope::ForLoopVariable
+            | VariableScope::FunctionParam => true,
+        }
+    }
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
@@ -1872,6 +1919,38 @@ pub enum BuiltIn {
     TessLevelInner,
     TessCoord,
     BoundingBoxOES,
+}
+
+impl BuiltIn {
+    pub fn is_output(self, shader_type: ShaderType) -> bool {
+        // gl_PrimitiveID is an output in geometry shaders, but input in tessellation and fragment
+        // shaders.
+        //
+        // gl_ClipDistance and gl_CullDistance are inputs in fragment shader, output otherwise.
+        //
+        // gl_TessLevelOuter and gl_TessLevelInner are outputs in tessellation control shaders, but
+        // input in tessellation evaluation shaders.
+        match self {
+            BuiltIn::FragColor
+            | BuiltIn::FragData
+            | BuiltIn::FragDepth
+            | BuiltIn::SecondaryFragColorEXT
+            | BuiltIn::SecondaryFragDataEXT
+            | BuiltIn::SampleMask
+            | BuiltIn::Position
+            | BuiltIn::PointSize
+            | BuiltIn::PrimitiveShadingRateEXT
+            | BuiltIn::LayerOut
+            | BuiltIn::BoundingBoxOES
+            | BuiltIn::PerVertexOut => true,
+            BuiltIn::PrimitiveID => shader_type == ShaderType::Geometry,
+            BuiltIn::ClipDistance | BuiltIn::CullDistance => shader_type != ShaderType::Fragment,
+            BuiltIn::TessLevelOuter | BuiltIn::TessLevelInner => {
+                shader_type == ShaderType::TessellationControl
+            }
+            _ => false,
+        }
+    }
 }
 
 // Whether a function parameter is `in`, `out` or `inout`.
@@ -2694,6 +2773,20 @@ impl FieldsUsedWithTexelFetch {
     }
 }
 
+// Options controlling which post-transform invariants the validator enforces.  Lives here rather
+// than in `validator.rs` because `validator.rs` is not always built.
+pub struct ValidatorOptions {
+    // Whether every `out`/`inout` operand of `OpCode::Call` must satisfy
+    // `util::is_whole_unaliased_local_out_arg`.  Set by `transform::stage_call_out_arguments`.
+    pub call_out_args_are_unaliased_locals: bool,
+}
+
+impl ValidatorOptions {
+    fn new() -> ValidatorOptions {
+        ValidatorOptions { call_out_args_are_unaliased_locals: false }
+    }
+}
+
 // The entire IR.  At a high level, the IR is:
 //
 // - A set of types
@@ -2764,7 +2857,7 @@ pub struct IRMeta {
     gs_primitive_in: GeometryPrimitive,
     gs_primitive_out: GeometryPrimitive,
     gs_invocations: u32,
-    gs_max_vertices: u32,
+    gs_max_vertices: Option<u32>,
 
     // Affecting compute shaders:
     compute_local_size: [u32; 3],
@@ -2786,6 +2879,7 @@ pub struct IRMeta {
     reflection_info: reflection::Info,
     uses_secondary_frag_data: bool,
     samplers_used_with_texel_fetch: HashMap<VariableId, FieldsUsedWithTexelFetch>,
+    validator_options: ValidatorOptions,
 }
 
 impl IRMeta {
@@ -2932,7 +3026,7 @@ impl IRMeta {
             gs_primitive_in: GeometryPrimitive::Undefined,
             gs_primitive_out: GeometryPrimitive::Undefined,
             gs_invocations: 0,
-            gs_max_vertices: 0,
+            gs_max_vertices: None,
             compute_local_size: [1, 1, 1],
             per_vertex_in_is_redeclared: false,
             per_vertex_out_is_redeclared: false,
@@ -2940,6 +3034,7 @@ impl IRMeta {
             reflection_info: reflection::Info::new(),
             uses_secondary_frag_data: false,
             samplers_used_with_texel_fetch: HashMap::new(),
+            validator_options: ValidatorOptions::new(),
         }
     }
 
@@ -3027,7 +3122,7 @@ impl IRMeta {
     pub fn get_gs_invocations(&self) -> u32 {
         self.gs_invocations
     }
-    pub fn get_gs_max_vertices(&self) -> u32 {
+    pub fn get_gs_max_vertices(&self) -> Option<u32> {
         self.gs_max_vertices
     }
     pub fn get_compute_local_size(&self) -> [u32; 3] {
@@ -3074,7 +3169,7 @@ impl IRMeta {
         self.gs_invocations = value;
     }
     pub fn set_gs_max_vertices(&mut self, value: u32) {
-        self.gs_max_vertices = value;
+        self.gs_max_vertices = Some(value);
     }
     pub fn set_compute_local_size(&mut self, x: u32, y: u32, z: u32) {
         self.compute_local_size = [x, y, z];
@@ -3084,6 +3179,12 @@ impl IRMeta {
     }
     pub fn on_per_vertex_out_redeclaration(&mut self) {
         self.per_vertex_out_is_redeclared = true;
+    }
+    pub fn get_validator_options(&self) -> &ValidatorOptions {
+        &self.validator_options
+    }
+    pub fn get_validator_options_mut(&mut self) -> &mut ValidatorOptions {
+        &mut self.validator_options
     }
     pub fn get_variables_pending_zero_initialization(&self) -> &HashSet<VariableId> {
         &self.variables_pending_zero_initialization

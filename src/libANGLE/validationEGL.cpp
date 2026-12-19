@@ -824,6 +824,16 @@ bool ValidateGetPlatformDisplayCommon(const ValidationContext *val,
                             }
                             break;
 
+                        case EGL_PLATFORM_ANGLE_DEVICE_TYPE_LAVAPIPE_ANGLE:
+                            if (!clientExtensions.platformANGLEDeviceTypeLavapipe)
+                            {
+                                val->setError(EGL_BAD_ATTRIBUTE,
+                                              "EGL_ANGLE_platform_angle_device_type_"
+                                              "lavapipe is not supported");
+                                return false;
+                            }
+                            break;
+
                         default:
                             val->setError(EGL_BAD_ATTRIBUTE,
                                           "Invalid value for "
@@ -1057,6 +1067,7 @@ bool ValidateGetPlatformDisplayCommon(const ValidationContext *val,
                     break;
 
                 case EGL_PLATFORM_ANGLE_DEVICE_TYPE_SWIFTSHADER_ANGLE:
+                case EGL_PLATFORM_ANGLE_DEVICE_TYPE_LAVAPIPE_ANGLE:
                     if (platformType != EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE)
                     {
                         val->setError(EGL_BAD_ATTRIBUTE,
@@ -5660,7 +5671,7 @@ bool ValidatePresentationTimeANDROID(const ValidationContext *val,
 }
 
 bool ValidateSetBlobCacheFuncsANDROID(const ValidationContext *val,
-                                      const Display *display,
+                                      const ThreadSafeDisplay *display,
                                       EGLSetBlobFuncANDROID set,
                                       EGLGetBlobFuncANDROID get)
 {
@@ -7060,6 +7071,19 @@ bool ValidateWaitUntilWorkScheduledANGLE(const ValidationContext *val,
                                          const ThreadSafeDisplay *display)
 {
     ANGLE_VALIDATION_TRY(ValidateDisplay(val, display));
+    return true;
+}
+
+bool ValidateLoseDeviceANGLE(const ValidationContext *val, const Display *display)
+{
+    ANGLE_VALIDATION_TRY(ValidateDisplay(val, display));
+
+    if (!display->getExtensions().loseDeviceANGLE)
+    {
+        val->setError(EGL_BAD_ACCESS, "EGL_ANGLE_lose_device is not available.");
+        return false;
+    }
+
     return true;
 }
 

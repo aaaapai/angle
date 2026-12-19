@@ -6796,6 +6796,7 @@ void SharedCacheKeyManager<SharedCacheKeyT>::releaseKeys(ContextVk *contextVk)
         }
     }
     mSharedCacheKeys.clear();
+    mLastAddedSharedCacheKey.reset();
     mEmptySlotBits.clear();
 }
 
@@ -6813,6 +6814,7 @@ void SharedCacheKeyManager<SharedCacheKeyT>::releaseKeys(Renderer *renderer)
         }
     }
     mSharedCacheKeys.clear();
+    mLastAddedSharedCacheKey.reset();
     mEmptySlotBits.clear();
 }
 
@@ -6830,6 +6832,7 @@ void SharedCacheKeyManager<SharedCacheKeyT>::destroyKeys(Renderer *renderer)
         }
     }
     mSharedCacheKeys.clear();
+    mLastAddedSharedCacheKey.reset();
     mEmptySlotBits.clear();
 }
 
@@ -6839,6 +6842,7 @@ void SharedCacheKeyManager<SharedCacheKeyT>::clear()
     // Caller must have already freed all caches
     assertAllEntriesDestroyed();
     mSharedCacheKeys.clear();
+    mLastAddedSharedCacheKey.reset();
     mEmptySlotBits.clear();
 }
 
@@ -7046,13 +7050,17 @@ uint32_t UpdateDescriptorSetsBuilder::flushDescriptorSetUpdates(VkDevice device)
     }
 
     uint32_t totalSize = mWriteDescriptorSets.updateDescriptorSets(device);
+    clear();
 
+    return totalSize;
+}
+
+void UpdateDescriptorSetsBuilder::clear()
+{
     mWriteDescriptorSets.clear();
     mDescriptorBufferInfos.clear();
     mDescriptorImageInfos.clear();
     mBufferViews.clear();
-
-    return totalSize;
 }
 
 void UpdateDescriptorSetsBuilder::updateWriteDescriptorSet(

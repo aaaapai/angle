@@ -138,6 +138,9 @@ config("angle_common_test_utils_config") {
   if (angle_enable_swiftshader) {
     defines += [ "ANGLE_ENABLE_SWIFTSHADER" ]
   }
+  if (angle_enable_lavapipe) {
+    defines += [ "ANGLE_ENABLE_LAVAPIPE" ]
+  }
 }
 
 template("angle_common_test_utils") {
@@ -406,10 +409,6 @@ if (is_win || is_linux || is_chromeos || is_android || is_fuchsia || is_apple) {
       android_test_runner_script =
           "$angle_root/src/tests/angle_android_test_runner.py"
       data += [ "$android_test_runner_script" ]
-    }
-
-    if (angle_build_mesa) {
-      data_deps += [ "$angle_root/third_party/mesa" ]
     }
 
     if (is_fuchsia) {
@@ -791,9 +790,6 @@ if (build_angle_perftests) {
       "//testing:run_perf_test",
     ]
 
-    if (angle_build_mesa) {
-      data_deps += [ "$angle_root/third_party/mesa" ]
-    }
     if (angle_standalone && angle_enable_vulkan && is_android) {
       data_deps += [ ":wrap_android_blobcache_perf" ]
     }
@@ -937,6 +933,7 @@ if (build_angle_trace_tests) {
       "$angle_root/scripts/process_angle_perf_results.py",
       "$angle_root/src/tests/py_utils/angle_metrics.py",
       "$angle_root/src/tests/py_utils/angle_path_util.py",
+      "$angle_root/src/tests/restricted_traces/compare_frame_times.py",
       "$angle_root/src/tests/restricted_traces/frame_times_summary.py",
       "$angle_root/src/tests/restricted_traces/restricted_trace_perf.py",
       "$angle_root/src/tests/run_perf_tests.py",

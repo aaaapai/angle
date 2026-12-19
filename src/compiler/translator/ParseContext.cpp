@@ -20,6 +20,7 @@
 #include <anglebase/sha1.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <algorithm>
 #include <array>
 #include <limits>
 
@@ -587,6 +588,107 @@ angle::base::CheckedNumeric<size_t> CalculateVariableFieldCount(
     return 1;
 }
 
+// Calculate the number of fields counted for a constant of struct |type|.  Struct constants are
+// output as nested struct constructors, so this is the total count of the constructors that write
+// out the constant (see addConstructor), e.g. S(T(1.0)) counts the fields of both S and T.
+angle::base::CheckedNumeric<size_t> CalculateStructConstantFieldCount(
+    const TType &type,
+    TMap<const TFieldListCollection *, size_t> *validatedFieldCollectionCounts)
+{
+    // Only structs that can be replaced with a constant have constant values.  These have at most
+    // 16 scalars and no arrays.
+    ASSERT(type.getBasicType() == EbtStruct && type.canReplaceWithConstantUnion());
+
+    angle::base::CheckedNumeric<size_t> fieldCount =
+        CalculateVariableFieldCount(&type, validatedFieldCollectionCounts);
+    for (const TField *field : type.getStruct()->fields())
+    {
+        if (field->type()->getBasicType() == EbtStruct)
+        {
+            fieldCount +=
+                CalculateStructConstantFieldCount(*field->type(), validatedFieldCollectionCounts);
+        }
+    }
+    return fieldCount;
+}
+
+// Return whether |node| has a constant value, or may get one after parsing, when FoldExpressions
+// folds the comma and ternary operators that are not folded during parsing (as their results are
+// not constant expressions) and then the expressions that use them.  Like FoldExpressions, this
+// needs to cover everything that the fold() functions can fold, but ternary conditions are
+// conservatively assumed to fold.  Side effects are ignored, as they may also be removed after
+// parsing: FoldExpressions drops the unused side of a ternary operator, and the side effects of
+// array length() calls and the comma operators containing them are moved to separate statements
+// (see SplitSequenceOperator and RemoveArrayLengthMethod).  |isIndexed| is true if |node| is
+// indexed with a constant, as indexing an array constructor folds to the indexed argument (see
+// TIntermBinary::fold).
+bool MayHaveConstantValueAfterFolding(TIntermTyped *node, bool isIndexed)
+{
+    if (node->hasConstantValue())
+    {
+        return true;
+    }
+
+    if (TIntermBinary *binary = node->getAsBinaryNode())
+    {
+        switch (binary->getOp())
+        {
+            case EOpComma:
+                return MayHaveConstantValueAfterFolding(binary->getRight(), isIndexed);
+            case EOpIndexDirect:
+                return MayHaveConstantValueAfterFolding(binary->getLeft(), true);
+            case EOpIndexDirectStruct:
+                return MayHaveConstantValueAfterFolding(binary->getLeft(), false);
+            case EOpIndexIndirect:
+            case EOpIndexDirectInterfaceBlock:
+                return false;
+            default:
+                // Other operators fold if both operands are constant.  Assignments never do, as
+                // they assign to variables that are not constant.
+                return MayHaveConstantValueAfterFolding(binary->getLeft(), false) &&
+                       MayHaveConstantValueAfterFolding(binary->getRight(), false);
+        }
+    }
+
+    if (TIntermUnary *unary = node->getAsUnaryNode())
+    {
+        // Array length() is constant even if the array isn't.
+        return unary->getOp() == EOpArrayLength ||
+               MayHaveConstantValueAfterFolding(unary->getOperand(), false);
+    }
+
+    if (TIntermSwizzle *swizzle = node->getAsSwizzleNode())
+    {
+        return MayHaveConstantValueAfterFolding(swizzle->getOperand(), false);
+    }
+
+    if (TIntermTernary *ternary = node->getAsTernaryNode())
+    {
+        return MayHaveConstantValueAfterFolding(ternary->getTrueExpression(), isIndexed) ||
+               MayHaveConstantValueAfterFolding(ternary->getFalseExpression(), isIndexed);
+    }
+
+    // Constructors and built-in functions fold if their arguments are constant, but calls to
+    // functions defined in the shader don't.
+    TIntermAggregate *aggregate = node->getAsAggregate();
+    if (aggregate == nullptr || aggregate->isFunctionCall())
+    {
+        return false;
+    }
+
+    // Indexing an array constructor folds to the indexed argument, so only that argument needs to
+    // be constant.
+    const TIntermSequence &arguments = *aggregate->getSequence();
+    auto isConstant                  = [](TIntermNode *argument) {
+        return MayHaveConstantValueAfterFolding(argument->getAsTyped(), false);
+    };
+    if (isIndexed && aggregate->isConstructor() && aggregate->isArray())
+    {
+        return std::any_of(arguments.begin(), arguments.end(), isConstant);
+    }
+    return std::all_of(arguments.begin(), arguments.end(), isConstant);
+}
+
 unsigned int GetMaxUniformBlocksForShaderType(sh::GLenum shaderType,
                                               const ShCompileOptions &options,
                                               const ShBuiltInResources &resources)
@@ -911,6 +1013,30 @@ uint32_t GetSamplerCountLimit(const ShBuiltInResources &resources, sh::GLenum sh
     // Only applies to VS and FS, enforced by Compiler::adjustOptions.
     return shaderType == GL_VERTEX_SHADER ? resources.MaxVertexTextureImageUnits
                                           : resources.MaxTextureImageUnits;
+}
+
+bool HasSamplerExternal(const TType &type)
+{
+    if (type.getBasicType() == EbtSamplerExternalOES ||
+        type.getBasicType() == EbtSamplerExternal2DY2YEXT)
+    {
+        return true;
+    }
+
+    const TStructure *structure = type.getStruct();
+    if (structure)
+    {
+        const TFieldList &fields = structure->fields();
+        for (const TField *field : fields)
+        {
+            if (HasSamplerExternal(*field->type()))
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 }  // namespace
 
@@ -2481,8 +2607,7 @@ bool TParseContext::checkIsNotExternalSamplerArray(const TSourceLoc &indexLocati
     // Support for arrays of samplerExternalOES and __samplerExternal2DY2Y are broken in some
     // backends.
     if (mCompileOptions.rejectWebglShadersWithUndefinedBehavior &&
-        (elementType.getBasicType() == EbtSamplerExternalOES ||
-         elementType.getBasicType() == EbtSamplerExternal2DY2YEXT))
+        HasSamplerExternal(TType(elementType)))
     {
         TInfoSinkBase typeString;
         typeString << TType(elementType);
@@ -2711,8 +2836,14 @@ bool TParseContext::checkVariableFieldCount(const TSourceLoc &line,
         return true;
     }
 
-    const angle::base::CheckedNumeric<size_t> fieldCount =
-        CalculateVariableFieldCount(type, &mValidatedFieldCollectionCounts);
+    return addVariableFieldCount(
+        line, identifier, CalculateVariableFieldCount(type, &mValidatedFieldCollectionCounts));
+}
+
+bool TParseContext::addVariableFieldCount(const TSourceLoc &line,
+                                          const ImmutableString &identifier,
+                                          const angle::base::CheckedNumeric<size_t> &fieldCount)
+{
     mTotalVariableFields += fieldCount;
     if (mTotalVariableFields.ValueOrDefault(std::numeric_limits<size_t>::max()) >
         kMaxTotalShaderVariableFields)
@@ -2723,6 +2854,72 @@ bool TParseContext::checkVariableFieldCount(const TSourceLoc &line,
     }
 
     return true;
+}
+
+void TParseContext::checkStructConstantFieldCount(const TSourceLoc &line,
+                                                  const ImmutableString &identifier,
+                                                  const TType &type)
+{
+    if (!mCompileOptions.limitShaderVariableFieldsAtCompileTime || type.getBasicType() != EbtStruct)
+    {
+        return;
+    }
+
+    addVariableFieldCount(
+        line, identifier,
+        CalculateStructConstantFieldCount(type, &mValidatedFieldCollectionCounts));
+}
+
+void TParseContext::checkFoldedStructConstantFieldCount(const TSourceLoc &line,
+                                                        TIntermTyped *base,
+                                                        TIntermBinary *expression,
+                                                        TIntermTyped *folded)
+{
+    if (!mCompileOptions.limitShaderVariableFieldsAtCompileTime)
+    {
+        return;
+    }
+
+    if (folded != expression)
+    {
+        // Only folding into a constant creates a new one.  Indexing an array constructor folds to
+        // one of its arguments, which is already counted.
+        TIntermAggregate *baseAggregate = base->getAsAggregate();
+        if (folded->getAsConstantUnion() == nullptr ||
+            (baseAggregate != nullptr && baseAggregate->isArray()))
+        {
+            return;
+        }
+
+        // If the new constant replaces a struct constant, which was counted when it was created,
+        // discount that one.  This way, reading fields of struct constants (such as scalars)
+        // doesn't count the whole struct.  A field of a struct constant always counts less than
+        // the struct itself.
+        TIntermConstantUnion *baseConstant = base->getAsConstantUnion();
+        if (baseConstant != nullptr && baseConstant->getBasicType() == EbtStruct)
+        {
+            const angle::base::CheckedNumeric<size_t> baseFieldCount =
+                CalculateStructConstantFieldCount(baseConstant->getType(),
+                                                  &mValidatedFieldCollectionCounts);
+            ASSERT(!mTotalVariableFields.IsValid() ||
+                   (mTotalVariableFields - baseFieldCount).IsValid());
+            mTotalVariableFields -= baseFieldCount;
+        }
+        checkStructConstantFieldCount(line, kEmptyImmutableString, folded->getType());
+        return;
+    }
+
+    // The expression may still fold into a new struct constant after parsing, when FoldExpressions
+    // folds the comma or ternary operators in |base|, for example (u, constStruct).field.  Count
+    // it now, unless |base| can only fold into a struct constant that is already counted (which
+    // includes the folded constant).
+    if (expression->getBasicType() == EbtStruct &&
+        expression->getType().canReplaceWithConstantUnion() &&
+        !base->getType().canReplaceWithConstantUnion() &&
+        MayHaveConstantValueAfterFolding(base, false))
+    {
+        checkStructConstantFieldCount(line, kEmptyImmutableString, expression->getType());
+    }
 }
 
 void TParseContext::checkVaryingLocations(const TSourceLoc &line, const TVariable *variable)
@@ -4466,6 +4663,9 @@ TIntermTyped *TParseContext::parseVariableIdentifier(const TSourceLoc &location,
     {
         const TConstantUnion *constArray = variable->getConstPointer();
         node                             = new TIntermConstantUnion(constArray, variableType);
+        // The constant may be output as nested struct constructors where it's referenced, so it
+        // counts like those constructors written in the shader.
+        checkStructConstantFieldCount(location, name, variableType);
     }
     else if (variableType.getQualifier() == EvqWorkGroupSize && mComputeShaderLocalSizeDeclared)
     {
@@ -8490,7 +8690,9 @@ TIntermTyped *TParseContext::addIndexExpression(TIntermTyped *baseExpression,
                 mIRBuilder.index();
             }
 
-            return expressionOrFoldedResult(node);
+            TIntermTyped *folded = expressionOrFoldedResult(node);
+            checkFoldedStructConstantFieldCount(location, baseExpression, node, folded);
+            return folded;
         }
     }
 
@@ -8605,7 +8807,9 @@ TIntermTyped *TParseContext::addFieldSelectionExpression(TIntermTyped *baseExpre
                 TIntermBinary *node =
                     new TIntermBinary(EOpIndexDirectStruct, baseExpression, index);
                 node->setLine(dotLocation);
-                return expressionOrFoldedResult(node);
+                TIntermTyped *folded = expressionOrFoldedResult(node);
+                checkFoldedStructConstantFieldCount(dotLocation, baseExpression, node, folded);
+                return folded;
             }
             else
             {

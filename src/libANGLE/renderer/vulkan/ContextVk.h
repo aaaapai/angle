@@ -41,6 +41,7 @@ class ProgramExecutableVk;
 class WindowSurfaceVk;
 class OffscreenSurfaceVk;
 class ShareGroupVk;
+class TransformFeedbackVk;
 
 using ContextVkDescriptorSetList = angle::PackedEnumMap<PipelineType, uint32_t>;
 using CounterPipelineTypeMap     = angle::PackedEnumMap<PipelineType, uint32_t>;
@@ -499,7 +500,7 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
         size_t bufferCount,
         const gl::TransformFeedbackBuffersArray<vk::BufferHelper *> &buffers,
         const gl::TransformFeedbackBuffersArray<vk::BufferHelper> &counterBuffers);
-    void onEndTransformFeedback();
+    void onEndTransformFeedback(const TransformFeedbackVk &transformFeedbackVk);
     angle::Result onPauseTransformFeedback();
     void pauseTransformFeedbackIfActiveUnpaused();
 
@@ -1482,6 +1483,10 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
 
     void dumpCommandStreamDiagnostics();
     angle::Result flushOutsideRenderPassCommands();
+    // Ensures the primary command buffer is valid and records vkCmdSetEvent for events abandoned
+    // by handleError().  |queueSerial| must be submitted with the current primary command buffer.
+    angle::Result ensurePrimaryCommandBufferValidAndFlushAbandonedEvents(
+        const QueueSerial &queueSerial);
     angle::Result flushAndSubmitCommandsImpl(const vk::Semaphore *signalSemaphore,
                                              const vk::SharedExternalFence *externalFence,
                                              QueueSubmitReason queueSubmitReason);
@@ -1685,6 +1690,11 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     // If any host-visible buffer is written by the GPU since last submission, a barrier is inserted
     // at the end of the command buffer to make that write available to the host.
     bool mIsAnyHostVisibleBufferWritten;
+    // VkEvents from command buffers abandoned in handleError().  They may already be referenced as
+    // the current event of images/buffers, so they must be signaled before any later wait.  The
+    // vkCmdSetEvent calls are deferred to the next flush because handleError() may be called with
+    // the command pool lock held.
+    vk::RefCountedEventCollector mAbandonedEvents;
 
     // This info is used in the descriptor update step.
     gl::ActiveTextureArray<TextureVk *> mActiveTextures;

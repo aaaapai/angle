@@ -31,9 +31,9 @@ void EGLAPIENTRY EGL_SetBlobCacheFuncsANDROID(EGLDisplay dpy,
     Thread *thread = egl::GetCurrentThread();
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     {
-        egl::Display *dpyPacked                    = PackParam<egl::Display *>(dpy);
-        egl::ScopedDisplayLockAndRef dpyPackedLock = GetDisplayAndLockIfValid(dpyPacked);
-        const egl::Display *validDisplay           = dpyPackedLock.get();
+        egl::Display *dpyPacked                      = PackParam<egl::Display *>(dpy);
+        egl::ScopedThreadSafeDisplayRef dpyPackedRef = GetThreadSafeDisplayIfValid(dpyPacked);
+        egl::ThreadSafeDisplay *validDisplay         = dpyPackedRef.get();
 
         EGL_EVENT(SetBlobCacheFuncsANDROID,
                   "dpy = 0x%016" PRIxPTR ", set = 0x%016" PRIxPTR ", get = 0x%016" PRIxPTR "",
@@ -50,7 +50,7 @@ void EGLAPIENTRY EGL_SetBlobCacheFuncsANDROID(EGLDisplay dpy,
             {
             }
 
-            SetBlobCacheFuncsANDROID(thread, dpyPacked, set, get);
+            SetBlobCacheFuncsANDROID(thread, validDisplay, set, get);
         }
 
         ANGLE_CAPTURE_EGL(SetBlobCacheFuncsANDROID, true, thread, dpyPacked, set, get);
@@ -709,6 +709,39 @@ EGLBoolean EGLAPIENTRY EGL_QueryDisplayAttribANGLE(EGLDisplay dpy,
 
         ANGLE_CAPTURE_EGL(QueryDisplayAttribANGLE, true, thread, dpyPacked, attribute, value,
                           returnValue);
+    }
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    return returnValue;
+}
+
+// EGL_ANGLE_lose_device
+EGLBoolean EGLAPIENTRY EGL_LoseDeviceANGLE(EGLDisplay dpy)
+{
+
+    Thread *thread = egl::GetCurrentThread();
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    EGLBoolean returnValue;
+    {
+        egl::Display *dpyPacked                    = PackParam<egl::Display *>(dpy);
+        egl::ScopedDisplayLockAndRef dpyPackedLock = GetDisplayAndLockIfValid(dpyPacked);
+        const egl::Display *validDisplay           = dpyPackedLock.get();
+
+        EGL_EVENT(LoseDeviceANGLE, "dpy = 0x%016" PRIxPTR "", (uintptr_t)dpy);
+
+        {
+            ANGLE_EGL_SCOPED_CONTEXT_LOCK(LoseDeviceANGLE, thread);
+            if (IsEGLValidationEnabled())
+            {
+                ANGLE_EGL_VALIDATE(thread, LoseDeviceANGLE, validDisplay, EGLBoolean, validDisplay);
+            }
+            else
+            {
+            }
+
+            returnValue = LoseDeviceANGLE(thread, dpyPacked);
+        }
+
+        ANGLE_CAPTURE_EGL(LoseDeviceANGLE, true, thread, dpyPacked, returnValue);
     }
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     return returnValue;

@@ -818,9 +818,6 @@ std::string RenderTestParams::backend() const
         case GLESDriverType::SystemEGL:
             strstr << "_native";
             break;
-        case GLESDriverType::ZinkEGL:
-            strstr << "_zink";
-            break;
         default:
             assert(0);
             return "_unk";
@@ -860,6 +857,9 @@ std::string RenderTestParams::backend() const
             break;
         case EGL_PLATFORM_ANGLE_DEVICE_TYPE_SWIFTSHADER_ANGLE:
             strstr << "_swiftshader";
+            break;
+        case EGL_PLATFORM_ANGLE_DEVICE_TYPE_LAVAPIPE_ANGLE:
+            strstr << "_lavapipe";
             break;
         default:
             break;
@@ -948,11 +948,6 @@ ANGLERenderTest::ANGLERenderTest(const std::string &name,
 #else
             skipTest("WGL driver not available.");
 #endif  // defined(ANGLE_USE_UTIL_LOADER) && defined(ANGLE_PLATFORM_WINDOWS)
-            break;
-        case GLESDriverType::ZinkEGL:
-            mGLWindow = EGLWindow::New(testParams.majorVersion, testParams.minorVersion);
-            mEntryPointsLib.reset(
-                OpenSharedLibrary(ANGLE_MESA_EGL_LIBRARY_NAME, SearchType::ModuleDir));
             break;
         default:
             skipTest("Error in switch.");
@@ -1062,8 +1057,6 @@ void ANGLERenderTest::SetUp()
     {
         std::filesystem::path tempDir     = std::filesystem::temp_directory_path();
         std::filesystem::path extFilePath = tempDir / REQUESTED_EXTENSIONS_FILENAME;
-        std::istringstream ss{gRequestedExtensions};
-        std::string ext;
 
         std::ofstream extFile(extFilePath);
         if (!extFile.is_open())
@@ -1071,7 +1064,10 @@ void ANGLERenderTest::SetUp()
             FATAL() << "Error: Couldn't open temporary extension file";
         }
 
-        while (std::getline(ss, ext, ' '))
+        // Use " :" as split delimiter, so that both space delimited extension args or colon
+        // delimited extension args work.
+        for (const std::string &ext : angle::SplitString(
+                 gRequestedExtensions, " :", angle::TRIM_WHITESPACE, angle::SPLIT_WANT_NONEMPTY))
         {
             // Set the extension for the trace's main context
             glRequestExtensionANGLE(ext.c_str());

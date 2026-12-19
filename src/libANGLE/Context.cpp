@@ -6616,7 +6616,7 @@ void Context::getFragmentShadingRates(GLsizei samples,
     uint32_t shadingRatesCounts = 0;
     angle::ShadingRateMap SupportedFragmentShadingRateSampleCounts =
         mImplementation->getSupportedFragmentShadingRateEXTSampleCounts();
-    uint32_t supportedShadingRateCounts = SupportedFragmentShadingRateSampleCounts.size();
+    size_t supportedShadingRateCounts = SupportedFragmentShadingRateSampleCounts.size();
 
     for (uint32_t i = 1; i < supportedShadingRateCounts; i++)
     {
@@ -7040,7 +7040,7 @@ void Context::multiDrawArrays(PrimitiveMode mode,
                               const GLsizei *counts,
                               GLsizei drawcount)
 {
-    if (noopMultiDraw(drawcount))
+    if (noopMultiDraw(mode, counts, drawcount))
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());
         return;
@@ -7057,7 +7057,7 @@ void Context::multiDrawArraysInstanced(PrimitiveMode mode,
                                        const GLsizei *instanceCounts,
                                        GLsizei drawcount)
 {
-    if (noopMultiDraw(drawcount))
+    if (noopMultiDrawInstanced(mode, counts, instanceCounts, drawcount))
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());
         return;
@@ -7074,7 +7074,7 @@ void Context::multiDrawArraysIndirect(PrimitiveMode mode,
                                       GLsizei drawcount,
                                       GLsizei stride)
 {
-    if (noopMultiDraw(drawcount))
+    if (noopMultiDrawIndirect(drawcount))
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());
         return;
@@ -7092,7 +7092,7 @@ void Context::multiDrawElements(PrimitiveMode mode,
                                 const GLvoid *const *indices,
                                 GLsizei drawcount)
 {
-    if (noopMultiDraw(drawcount))
+    if (noopMultiDraw(mode, counts, drawcount))
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());
         return;
@@ -7111,7 +7111,7 @@ void Context::multiDrawElementsInstanced(PrimitiveMode mode,
                                          const GLsizei *instanceCounts,
                                          GLsizei drawcount)
 {
-    if (noopMultiDraw(drawcount))
+    if (noopMultiDrawInstanced(mode, counts, instanceCounts, drawcount))
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());
         return;
@@ -7129,7 +7129,7 @@ void Context::multiDrawElementsIndirect(PrimitiveMode mode,
                                         GLsizei drawcount,
                                         GLsizei stride)
 {
-    if (noopMultiDraw(drawcount))
+    if (noopMultiDrawIndirect(drawcount))
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());
         return;
@@ -7228,7 +7228,7 @@ void Context::multiDrawArraysInstancedBaseInstance(PrimitiveMode mode,
                                                    const GLuint *baseInstances,
                                                    GLsizei drawcount)
 {
-    if (noopMultiDraw(drawcount))
+    if (noopMultiDrawInstanced(mode, counts, instanceCounts, drawcount))
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());
         return;
@@ -7269,7 +7269,7 @@ void Context::multiDrawElementsInstancedBaseVertexBaseInstance(PrimitiveMode mod
                                                                const GLuint *baseInstances,
                                                                GLsizei drawcount)
 {
-    if (noopMultiDraw(drawcount))
+    if (noopMultiDrawInstanced(mode, counts, instanceCounts, drawcount))
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());
         return;
@@ -10029,12 +10029,12 @@ void Context::getPerfMonitorCounterData(GLuint monitor,
         {
             const PerfMonitorCounterGroupsInfo &perfMonitorGroups =
                 mImplementation->getPerfMonitorCountersInfo();
-            GLuint resultSize = 0;
+            size_t resultSize = 0;
             for (const PerfMonitorCounterGroupInfo &group : perfMonitorGroups)
             {
                 resultSize += sizeof(PerfMonitorTriplet) * group.counters.size();
             }
-            *data = resultSize;
+            *data = static_cast<GLuint>(resultSize);
             byteCount += sizeof(GLuint);
             break;
         }

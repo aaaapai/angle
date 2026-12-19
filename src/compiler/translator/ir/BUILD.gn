@@ -44,6 +44,7 @@ angle_translator_ir_sources = [
   "src/transform/rewrite_struct_samplers.rs",
   "src/transform/scalarize_vec_and_mat_constructor_args.rs",
   "src/transform/sort_uniforms.rs",
+  "src/transform/stage_call_out_arguments.rs",
   "src/traverser.rs",
   "src/util.rs",
 ]
@@ -53,7 +54,16 @@ if (angle_debug_layers_enabled) {
 }
 
 if (angle_enable_essl) {
-  angle_translator_ir_sources += [ "src/output/essl.rs" ]
+  angle_translator_ir_sources += [
+    "src/output/essl.rs",
+    "src/output/essl/preamble.rs",
+  ]
+}
+if (angle_enable_essl || angle_enable_glsl) {
+  angle_translator_ir_sources += [
+    "src/output/glsl_common.rs",
+    "src/output/glsl_common/preamble.rs",
+  ]
 }
 if (angle_enable_glsl) {
   angle_translator_ir_sources += [
@@ -85,6 +95,7 @@ if (angle_enable_msl) {
 if (angle_enable_vulkan) {
   angle_translator_ir_sources += [
     "src/output/spirv.rs",
+    "src/transform/spirv/rewrite_atomic_counters.rs",
     "src/transform/spirv/rewrite_depth_range.rs",
     "src/transform/spirv/rewrite_r32f_images.rs",
     "src/transform/spirv/vertex_instance_id.rs",

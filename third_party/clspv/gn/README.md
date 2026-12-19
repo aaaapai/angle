@@ -8,6 +8,10 @@ located in the `gn` folder. The `clspv` build is heavily dependent on the LLVM
 build. The LLVM settings and targets needed for `clspv` are captured in the
 `gn/llvm` location. These utilize the LLVM experimental GN build infra [1].
 
+The LLVM targets in `gn/llvm/` are also shared with Mesa's Lavapipe driver
+(`third_party/mesa/BUILD.gn`), which uses a few additional libraries such as
+LLVM's MCJIT and X86 backend.
+
 ## Build Instructions
 
 The GN build in here is setup to function within the ANGLE GN build
@@ -23,11 +27,30 @@ angle_enable_cl = true
 Note: Only the `linux/x86{,_64}` and `android/arm{64}` combination of `os/cpu`
 are setup for now.
 
+## Rolling Clspv & LLVM
+
+clspv is developed against one LLVM revision, which its `deps.json` names, so
+the two are rolled together:
+
+1. In ANGLE's `DEPS`, update `third_party/clspv/src`, and set
+   `third_party/llvm/src` to the `llvm` commit in clspv's `deps.json` at that
+   revision.
+2. Update `Revision:` in `third_party/clspv/README.chromium`, and `Revision:`
+   and `Version:` in `third_party/llvm/README.chromium`.
+3. Run `gclient sync` and update the GN files under `third_party/clspv/` to
+   match upstream LLVM's GN build and clspv's `src/lib/CMakeLists.txt`.
+4. Run `python3 third_party/mesa/gn_generator/update_mesa.py` so Mesa's
+   generated GN build picks up the new LLVM version and headers. See
+   [`third_party/mesa/gn_generator/README.md`](../../mesa/gn_generator/README.md).
+5. Build with `angle_enable_cl = true` and `angle_enable_lavapipe = true`
+   (including `gn gen --check`) and run both OpenCL and Lavapipe tests.
+
 ## Updating the LLVM build targets
 
-The LLVM targets required for clspv are housed in the `gn/llvm` location. In the
-case of source files getting added/removed in the upstream LLVM, the relavant
-target sources needs to be modified in `gn/llvm/sources/BUILD.gn`.
+The LLVM targets required for clspv and Lavapipe are housed in the `gn/llvm`
+location. In the case of source files getting added/removed in the upstream
+LLVM, the relavant target sources needs to be modified in
+`gn/llvm/sources/BUILD.gn`.
 
 The LLVM targets are named in the format `clspv_<llvm/clang>_<folder path
 slug with _>`.

@@ -465,7 +465,7 @@ EGLAttrib GetDisplayTypeFromEnvironment()
 
 #if defined(ANGLE_ENABLE_VULKAN)
     if ((angleDefaultEnv == "vulkan") || (angleDefaultEnv == "vulkan-null") ||
-        (angleDefaultEnv == "swiftshader"))
+        (angleDefaultEnv == "swiftshader") || (angleDefaultEnv == "lavapipe"))
     {
         return EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE;
     }
@@ -533,6 +533,10 @@ EGLAttrib GetDeviceTypeFromEnvironment()
     else if (angleDefaultEnv == "swiftshader")
     {
         return EGL_PLATFORM_ANGLE_DEVICE_TYPE_SWIFTSHADER_ANGLE;
+    }
+    else if (angleDefaultEnv == "lavapipe")
+    {
+        return EGL_PLATFORM_ANGLE_DEVICE_TYPE_LAVAPIPE_ANGLE;
     }
 #endif
     return EGL_PLATFORM_ANGLE_DEVICE_TYPE_HARDWARE_ANGLE;
@@ -2041,7 +2045,7 @@ Error Display::terminate(Thread *thread, TerminateReason terminateReason)
 
     mMemoryProgramCache.clear();
     mMemoryShaderCache.clear();
-    mBlobCache.setBlobCacheFuncs(nullptr, nullptr);
+    mBlobCache.resetBlobCacheFuncs();
 
     mState.singleThreadPool.reset();
     mState.multiThreadPool.reset();
@@ -2608,12 +2612,6 @@ void Display::notifyDeviceLost()
     mState.notifyDeviceLost();
 }
 
-void Display::setBlobCacheFuncs(EGLSetBlobFuncANDROID set, EGLGetBlobFuncANDROID get)
-{
-    mBlobCache.setBlobCacheFuncs(set, get);
-    mImplementation->setBlobCacheFuncs(set, get);
-}
-
 // static
 EGLClientBuffer Display::GetNativeClientBuffer(const AHardwareBuffer *buffer)
 {
@@ -2722,6 +2720,10 @@ static ClientExtensions GenerateClientExtensions()
 
 #if defined(ANGLE_ENABLE_SWIFTSHADER)
     extensions.platformANGLEDeviceTypeSwiftShader = true;
+#endif
+
+#if defined(ANGLE_ENABLE_LAVAPIPE)
+    extensions.platformANGLEDeviceTypeLavapipe = true;
 #endif
 
 #if defined(ANGLE_ENABLE_METAL)
@@ -3071,6 +3073,21 @@ EGLint ThreadSafeDisplay::programCacheResize(EGLint limit, EGLenum mode)
     }
 }
 
+Error ThreadSafeDisplay::setBlobCacheFuncs(EGLSetBlobFuncANDROID set, EGLGetBlobFuncANDROID get)
+{
+    // Check and set atomically under BlobCache's mutex since another thread may race past
+    // ValidateSetBlobCacheFuncsANDROID() and set the callbacks first.  Only the single winning
+    // thread forwards the callbacks to the backend.
+    if (!mBlobCache.setBlobCacheFuncs(set, get))
+    {
+        return Error(EGL_BAD_PARAMETER,
+                     "Blob cache functions can only be set once in the lifetime of a Display");
+    }
+
+    mThreadSafeImpl->setBlobCacheFuncs(set, get);
+    return NoError();
+}
+
 const char *ThreadSafeDisplay::queryStringi(const EGLint name, const EGLint index) const
 {
     const char *result = nullptr;
@@ -3125,6 +3142,14 @@ Error ThreadSafeDisplay::waitUntilWorkScheduled()
 {
     ANGLE_TRY(mThreadSafeImpl->waitUntilWorkScheduled(this));
     return NoError();
+}
+
+Error Display::loseDevice()
+{
+    ASSERT(isInitialized());
+    // The backend loses its device as a GPU failure would. The contexts and EGL see the loss as
+    // they see a real one, so nothing is marked lost here.
+    return mImplementation->loseDevice();
 }
 
 void Display::lockVulkanQueue()

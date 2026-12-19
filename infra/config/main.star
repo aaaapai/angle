@@ -178,23 +178,6 @@ luci.realm(
     ],
 )
 
-# Swarming permissions
-luci.realm(name = "pools/ci")
-luci.realm(name = "pools/try")
-
-# Allow Angle owners and Chrome troopers to run tasks directly for testing and
-# development on all Angle bots. E.g. via `led` tool or "Debug" button in Swarming Web UI.
-luci.binding(
-    realm = "@root",
-    roles = "role/swarming.poolUser",
-    groups = ["project-angle-owners", "mdb/chrome-troopers"],
-)
-luci.binding(
-    realm = "@root",
-    roles = "role/swarming.taskTriggerer",
-    groups = ["project-angle-owners", "mdb/chrome-troopers"],
-)
-
 def _generate_project_pyl(ctx):
     ctx.output["project.pyl"] = "\n".join([
         "# This is a non-LUCI generated file",
@@ -238,15 +221,27 @@ luci.bucket(
             ],
         ),
     ],
+    bindings = [
+        # Allow LED users and users with ANGLE tryjob access to trigger raw
+        # Swarming tasks in the try realm (e.g. via `led get-swarm` on shared
+        # testing pools). Pool-level ACLs still enforce which pools a caller can
+        # target.
+        luci.binding(
+            roles = "role/swarming.taskTriggerer",
+            groups = [
+                "mdb/chrome-build-access-sphinx",
+                "mdb/chrome-troopers",
+                "chromium-led-users",
+                "project-angle-tryjob-access",
+            ],
+        ),
+    ],
 )
 
 # Shadow buckets for LED jobs.
 luci.bucket(
     name = "ci.shadow",
     shadows = "ci",
-    constraints = luci.bucket_constraints(
-        pools = ["luci.angle.ci", "luci.chromium.gpu.ci"],
-    ),
     bindings = [
         luci.binding(
             roles = "role/buildbucket.creator",
@@ -280,7 +275,7 @@ luci.bucket(
     name = "try.shadow",
     shadows = "try",
     constraints = luci.bucket_constraints(
-        pools = ["luci.angle.try", "luci.chromium.gpu.try"],
+        pools = ["luci.chromium.gpu.try"],
         service_accounts = [
             "angle-try-builder@chops-service-accounts.iam.gserviceaccount.com",
         ],

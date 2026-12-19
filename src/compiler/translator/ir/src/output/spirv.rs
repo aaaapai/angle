@@ -28,7 +28,7 @@ pub fn generate(ir: &mut IR, options: &compile::Options) {
 
     if options.ensure_loop_forward_progress {
         let transform_options = transform::ensure_loop_forward_progress::Options {
-            // SPIR-V does not support BuiltInOpCode::LoopForwardProgress
+            // SPIR-V does not support BuiltInMSLOpCode::LoopForwardProgress
             supports_loop_forward_progress_built_in: false,
         };
         transform::run!(ensure_loop_forward_progress, ir, &transform_options);
@@ -90,5 +90,13 @@ pub fn generate(ir: &mut IR, options: &compile::Options) {
 
     if stats.has_r32f_image_uniform && options.emulate_r32f_image_atomic_exchange {
         transform::run!(spirv::rewrite_r32f_images, ir);
+    }
+
+    if options.shader_version >= 310 {
+        let transform_options = transform::spirv::rewrite_atomic_counters::Options {
+            driver_uniforms: &driver_uniforms,
+            has_atomic_counters: stats.has_atomic_counter_uniform,
+        };
+        transform::run!(spirv::rewrite_atomic_counters, ir, &transform_options);
     }
 }

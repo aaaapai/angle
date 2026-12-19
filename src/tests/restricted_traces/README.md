@@ -701,15 +701,48 @@ vpython3 restricted_trace_perf.py --cold-run --compare-frame-times --loop-count 
 The per-run data goes in `frame_times.${TAG}/`. At the end of the run, `frame_times_summary.py`
 reports each trace's setup time, its first frame (cold and warm) and the total of the remaining
 frames (cold and warm) for native and ANGLE, each with its variance across loops and a compare
-column (native / ANGLE, higher is better for ANGLE). It writes `frame_summary.${TAG}.csv`, plus
-`frame_summary.${TAG}.frames.csv` with every frame's data. To summarize existing data again,
-optionally for a few traces:
+column (native / ANGLE, higher is better for ANGLE). It writes:
+
+| File | Contents |
+|---|---|
+| `frame_summary.${TAG}.csv` | Native vs. ANGLE, if the run has both |
+| `frame_summary.${TAG}.frames.csv` | Every frame (average across loops), native and ANGLE |
+| `frame_summary.${TAG}.<Native/ANGLE>.cold_vs_warm.csv` | Cold vs. warm for each renderer in the run (warm / cold, higher is better for the cold pass) |
+| `frame_summary.${TAG}.<Native/ANGLE>.all_frames.csv` | Every row of every loop's frame times, for each renderer |
+
+To summarize existing data again, optionally for a few traces:
 
 ```
 python3 frame_times_summary.py frame_times.${TAG} -f ace_racer wuthering_waves
 ```
 
-`frame_times_summary_unittest.py` tests the summary with synthetic data.
+To run and compare multiple configurations (e.g. Native, ANGLE with feature overrides, or
+different builds) in one command, use `compare_frame_times.py`:
+
+```
+vpython3 compare_frame_times.py --device ${SERIAL} --build-dir ../../../out/AndroidPerformance \
+    --tag representative --loop-count 5 --sleep 3 --min-battery-level 50 \
+    --custom-throttling-thermalservice-temp=40 --output-tag ${TAG} \
+    --config Native:renderer=native \
+    --config NoGPL:disable=supportsGraphicsPipelineLibrary \
+    --config GPL
+```
+
+`compare_frame_times.py` sets and clears ANGLE feature overrides and `debug.angle.libs.suffix`
+around each run (each build's `args.gn` must set a non-empty `angle_libs_suffix`, e.g.
+`"_sideload"`), invokes `restricted_trace_perf.py --cold-run --compare-frame-times`, and writes:
+
+- `${TAG}.<a>_vs_<b>.csv` for each pair of configs (setup, first frame cold/warm, remaining frames
+  total cold/warm, variance, and compare = A / B)
+- `${TAG}.frames.csv` with every frame's average `interval_ms` (cold and warm) across all configs
+- `${TAG}.<label>.cold_vs_warm.csv` and `${TAG}.<label>.all_frames.csv` for each config
+
+Use `build=PATH` on `--config` to compare different build directories, or `dir=PATH` (or
+`--summarize-only`) to regenerate sheets from existing `frame_times.*` directories without running
+on a device.
+
+`frame_times_summary_unittest.py` and `compare_frame_times_unittest.py` test both scripts with
+synthetic data.
 
 ## Part 3: Test the upgraded traces under an experimental prefix
 
@@ -796,12 +829,24 @@ command:
 src/tests/restricted_traces/retrace_restricted_traces.py --no-swiftshader get_min_reqs $TRACE_GN_PATH [--traces "*"]
 ```
 
+To run `get_min_reqs` on Android, connect a device via `adb` and pass your
+Android GN build directory (e.g., `out/AndroidDebug`) as `$TRACE_GN_PATH`.
+The script detects Android builds automatically and skips `--use-angle=swiftshader`:
+
+```
+src/tests/restricted_traces/retrace_restricted_traces.py get_min_reqs out/AndroidDebug [--traces "*"]
+```
+
 If retracing an existing trace, any associated `addExtensionPrerequisite()` calls must be removed from `TracePerfTest.cpp` and
 the tracename.json file must be made writable.
 
 Traces are run with all extensions enabled by default. It may be useful to test with only a subset of extensions.
-This can be done by adding the `--request-extensions` argument to `angle_trace_tests`. Multiple extensions must be contained by quotation
-marks and only a single space can be used as a separator. To run with no extensions enabled, specify a null list -- `""`:
+This can be done by adding the `--request-extensions` argument to `angle_trace_tests`. Multiple extensions can be separated by
+colons (`:`), or by spaces contained in quotation marks on desktop. On Android, colons (`:`) must be used because the Android
+test runner splits command-line flags on whitespace. To run with no extensions enabled, pass an empty list (`""` on desktop, or
+`--request-extensions=` on both desktop and Android):
+
+**Desktop:**
 
 ```
 ./out/Debug/angle_trace_tests --gtest_filter=*tracename --request-extensions "EXT_color_buffer_float GL_EXT_texture_filter_anisotropic"
@@ -809,6 +854,16 @@ marks and only a single space can be used as a separator. To run with no extensi
   or
 ```
 ./out/Debug/angle_trace_tests --gtest_filter=*tracename --request-extensions ""
+```
+
+**Android:**
+
+```
+./out/AndroidDebug/angle_trace_tests --gtest_filter=*tracename --request-extensions=EXT_color_buffer_float:GL_EXT_texture_filter_anisotropic
+```
+  or
+```
+./out/AndroidDebug/angle_trace_tests --gtest_filter=*tracename --request-extensions=
 ```
 
 ## Extended testing and full trace upgrades
