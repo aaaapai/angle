@@ -285,7 +285,7 @@ angle_extra_ldflags = [
 # ==SECTION:platform-android==
 # -------- Android：只用 base 默认后端，仅补 target_os 等 --------
 target_os = "android"
-android_ndk_api_level = 21
+android_ndk_api_level = 26
 angle_use_android_tls_slot = true
 enable_unused_resource_stripping = true
 
