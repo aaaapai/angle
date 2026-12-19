@@ -116,7 +116,7 @@ runs:
         CCACHE_NOHASHDIR: 'true'
         CCACHE_SLOPPINESS: 'time_macros,include_file_ctime,include_file_mtime,file_stat_matches'
         CCACHE_BASEDIR: ${{ github.workspace }}
-        CCACHE_DEBUG: 'false'
+        CCACHE_NODEBUG: 'true'
       run: |
         export PATH=`pwd`/depot_tools:$PATH
         NCPU=$(getconf _NPROCESSORS_ONLN)
