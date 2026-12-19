@@ -157,7 +157,13 @@ egl::Error ThreadSafeDisplayWgpu::makeCurrent(egl::Surface *drawSurface,
 egl::ConfigSet DisplayWgpu::generateConfigs()
 {
     egl::Config config;
-    config.renderTargetFormat    = GL_BGRA8_EXT;
+#if defined(ANGLE_PLATFORM_ANDROID)
+    // Android Vulkan WSI surfaces commonly expose RGBA8 but not BGRA8.
+    constexpr GLenum kWindowRenderTargetFormat = GL_RGBA8;
+#else
+    constexpr GLenum kWindowRenderTargetFormat = GL_BGRA8_EXT;
+#endif
+    config.renderTargetFormat    = kWindowRenderTargetFormat;
     config.depthStencilFormat    = GL_DEPTH24_STENCIL8;
     config.bufferSize            = 32;
     config.redSize               = 8;
@@ -425,8 +431,14 @@ const webgpu::Format *DisplayWgpu::getFormatForImportedTexture(const egl::Attrib
     }
     else
     {
-        return mFormatTable.findClosestTextureFormat(wgpuFormat);
+        return getFormatForWgpuTextureFormat(wgpuFormat);
     }
+}
+
+const webgpu::Format *DisplayWgpu::getFormatForWgpuTextureFormat(
+    WGPUTextureFormat wgpuFormat) const
+{
+    return mFormatTable.findClosestTextureFormat(wgpuFormat);
 }
 
 void DisplayWgpu::generateExtensions(egl::DisplayExtensions *outExtensions) const

@@ -133,6 +133,7 @@ class DisplayWgpu : public DisplayImpl, public ThreadSafeDisplayWgpu
 
     const webgpu::Format *getFormatForImportedTexture(const egl::AttributeMap &attribs,
                                                       WGPUTextureFormat wgpuFormat) const;
+    const webgpu::Format *getFormatForWgpuTextureFormat(WGPUTextureFormat wgpuFormat) const;
 
     ThreadSafeDisplayImpl *getThreadSafeDisplayImpl() override { return this; }
 

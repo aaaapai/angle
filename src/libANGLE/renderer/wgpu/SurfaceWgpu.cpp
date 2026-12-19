@@ -24,6 +24,60 @@ constexpr WGPUTextureUsage kSurfaceTextureUsage =
     WGPUTextureUsage_TextureBinding | WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |
     WGPUTextureUsage_CopyDst;
 
+namespace
+{
+bool IsSurfaceFormatSupported(const WGPUSurfaceCapabilities &capabilities,
+                              WGPUTextureFormat format)
+{
+    for (size_t i = 0; i < capabilities.formatCount; i++)
+    {
+        if (ANGLE_UNSAFE_TODO(capabilities.formats[i]) == format)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+const webgpu::Format *SelectSurfaceFormat(const DisplayWgpu &displayWgpu,
+                                          const WGPUSurfaceCapabilities &capabilities,
+                                          const webgpu::Format &configuredFormat)
+{
+    const WGPUTextureFormat configuredWgpuFormat = configuredFormat.getActualWgpuTextureFormat();
+    if (IsSurfaceFormatSupported(capabilities, configuredWgpuFormat))
+    {
+        return &configuredFormat;
+    }
+
+    // Both formats are 8-bit RGBA/BGRA and can represent the window surface on platforms
+    // whose native window system exposes only one of them.
+    static constexpr WGPUTextureFormat kFallbackFormats[] = {
+        WGPUTextureFormat_RGBA8Unorm,
+        WGPUTextureFormat_BGRA8Unorm,
+    };
+    for (WGPUTextureFormat fallbackWgpuFormat : kFallbackFormats)
+    {
+        if (fallbackWgpuFormat == configuredWgpuFormat ||
+            !IsSurfaceFormatSupported(capabilities, fallbackWgpuFormat))
+        {
+            continue;
+        }
+
+        const webgpu::Format *fallbackFormat =
+            displayWgpu.getFormatForWgpuTextureFormat(fallbackWgpuFormat);
+        if (fallbackFormat != nullptr)
+        {
+            WARN() << "WebGPU surface does not support configured format "
+                   << gl::FmtHex(static_cast<uint32_t>(configuredWgpuFormat))
+                   << "; using fallback format "
+                   << gl::FmtHex(static_cast<uint32_t>(fallbackWgpuFormat));
+            return fallbackFormat;
+        }
+    }
+    return nullptr;
+}
+}  // namespace
+
 SurfaceWgpu::SurfaceWgpu(const egl::SurfaceState &surfaceState) : SurfaceImpl(surfaceState) {}
 
 SurfaceWgpu::~SurfaceWgpu() {}
@@ -329,16 +383,27 @@ angle::Result WindowSurfaceWgpu::initializeImpl(const egl::Display *display)
 
     const egl::Config *config = mState.config;
     ASSERT(config->renderTargetFormat != GL_NONE);
-    mSurfaceTextureFormat = &displayWgpu->getFormat(config->renderTargetFormat);
-    ANGLE_UNSAFE_TODO(
-        ASSERT(std::find(surfaceCapabilities.formats,
-                         surfaceCapabilities.formats + surfaceCapabilities.formatCount,
-                         mSurfaceTextureFormat->getActualWgpuTextureFormat()) !=
-               (surfaceCapabilities.formats + surfaceCapabilities.formatCount)));
+    const webgpu::Format &configuredFormat = displayWgpu->getFormat(config->renderTargetFormat);
+    mSurfaceTextureFormat =
+        SelectSurfaceFormat(*displayWgpu, surfaceCapabilities, configuredFormat);
+    if (mSurfaceTextureFormat == nullptr)
+    {
+        ERR() << "WebGPU surface does not support configured format "
+              << gl::FmtHex(
+                     static_cast<uint32_t>(configuredFormat.getActualWgpuTextureFormat()))
+              << " or a compatible RGBA8/BGRA8 fallback.";
+        return angle::Result::Stop;
+    }
 
     mSurfaceTextureUsage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |
                            WGPUTextureUsage_CopyDst | WGPUTextureUsage_TextureBinding;
-    ASSERT((surfaceCapabilities.usages & mSurfaceTextureUsage) == mSurfaceTextureUsage);
+    if ((surfaceCapabilities.usages & mSurfaceTextureUsage) != mSurfaceTextureUsage)
+    {
+        ERR() << "WebGPU surface does not support required usages: requested "
+              << gl::FmtHex(static_cast<uint32_t>(mSurfaceTextureUsage)) << ", supported "
+              << gl::FmtHex(static_cast<uint32_t>(surfaceCapabilities.usages));
+        return angle::Result::Stop;
+    }
 
     // Default to the always supported Fifo present mode. Use Mailbox if it's available.
     mPresentMode = WGPUPresentMode_Fifo;
@@ -394,7 +459,11 @@ angle::Result WindowSurfaceWgpu::configureSurface(const egl::Display *display,
     const DawnProcTable *wgpu   = displayWgpu->getProcs();
     webgpu::DeviceHandle device = displayWgpu->getDevice();
 
-    ASSERT(mSurfaceTextureFormat != nullptr);
+    if (mSurfaceTextureFormat == nullptr)
+    {
+        ERR() << "WebGPU surface format is not initialized.";
+        return angle::Result::Stop;
+    }
 
     WGPUSurfaceConfiguration surfaceConfig   = WGPU_SURFACE_CONFIGURATION_INIT;
     surfaceConfig.device                     = device.get();
