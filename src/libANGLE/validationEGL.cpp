@@ -24,6 +24,7 @@
 #include "libANGLE/Thread.h"
 #include "libANGLE/formatutils.h"
 #include "libANGLE/renderer/DisplayImpl.h"
+#include "libANGLE/validationES.h"
 
 #include <EGL/eglext.h>
 
@@ -5563,6 +5564,15 @@ bool ValidateBindTexImage(const ValidationContext *val,
             val->setError(EGL_BAD_MATCH, "Target texture is immutable");
             return false;
         }
+
+        if (!ValidateNotAttachmentWithActivePLS(context, angle::EntryPoint::EGLBindTexImage,
+                                                textureObject->id()))
+        {
+            val->setError(EGL_BAD_PARAMETER,
+                          "Pixel local storage is active and the texture is attached to the draw "
+                          "framebuffer.");
+            return false;
+        }
     }
 
     return true;
@@ -7016,7 +7026,7 @@ bool ValidateQueryDeviceStringEXT(const ValidationContext *val, const Device *de
 }
 
 bool ValidateReleaseHighPowerGPUANGLE(const ValidationContext *val,
-                                      const Display *display,
+                                      const ThreadSafeDisplay *display,
                                       const gl::Context *context)
 {
     ANGLE_VALIDATION_TRY(ValidateContext(val, display, context));
@@ -7024,21 +7034,21 @@ bool ValidateReleaseHighPowerGPUANGLE(const ValidationContext *val,
 }
 
 bool ValidateReacquireHighPowerGPUANGLE(const ValidationContext *val,
-                                        const Display *display,
+                                        const ThreadSafeDisplay *display,
                                         const gl::Context *context)
 {
     ANGLE_VALIDATION_TRY(ValidateContext(val, display, context));
     return true;
 }
 
-bool ValidateHandleGPUSwitchANGLE(const ValidationContext *val, const Display *display)
+bool ValidateHandleGPUSwitchANGLE(const ValidationContext *val, const ThreadSafeDisplay *display)
 {
     ANGLE_VALIDATION_TRY(ValidateDisplay(val, display));
     return true;
 }
 
 bool ValidateForceGPUSwitchANGLE(const ValidationContext *val,
-                                 const Display *display,
+                                 const ThreadSafeDisplay *display,
                                  EGLint gpuIDHigh,
                                  EGLint gpuIDLow)
 {
@@ -7046,7 +7056,8 @@ bool ValidateForceGPUSwitchANGLE(const ValidationContext *val,
     return true;
 }
 
-bool ValidateWaitUntilWorkScheduledANGLE(const ValidationContext *val, const Display *display)
+bool ValidateWaitUntilWorkScheduledANGLE(const ValidationContext *val,
+                                         const ThreadSafeDisplay *display)
 {
     ANGLE_VALIDATION_TRY(ValidateDisplay(val, display));
     return true;
@@ -7341,7 +7352,7 @@ bool ValidateUnlockSurfaceKHR(const ValidationContext *val,
 }
 
 bool ValidateExportVkImageANGLE(const ValidationContext *val,
-                                const Display *dpy,
+                                const ThreadSafeDisplay *dpy,
                                 const Image *image,
                                 const void *vkImage,
                                 const void *vkImageCreateInfo)

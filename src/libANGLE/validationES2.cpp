@@ -1717,6 +1717,7 @@ bool ValidateES2TexImageParameters(const Context *context,
             // GetSizedFormatInternal (which resolves to the canonical sized format) and
             // GetInternalFormatInfo (which might return GL_BGRA_EXT itself) to handle all cases.
             bool isSizedFormatSpecialCase = textureSizedInternalFormat == GL_RGBX8_ANGLE ||
+                                            textureSizedInternalFormat == GL_BGRX8_ANGLEX ||
                                             textureSizedInternalFormat == GL_BGRA8_EXT;
             if (!isSizedFormatSpecialCase &&
                 textureSizedInternalFormat !=
@@ -3774,6 +3775,12 @@ bool ValidateCopyTextureCHROMIUM(const Context *context,
         return false;
     }
 
+    if (ANGLE_UNLIKELY(!ValidateNotAttachmentWithActivePLS(context, entryPoint, dest->id())))
+    {
+        // Error already generated.
+        return false;
+    }
+
     if (context->isHardenedContext() && !ValidateHardenedContextTextureLevelRedefine(
                                             context, entryPoint, dest, destLevel, sourceWidth,
                                             sourceHeight, 1, destInternalFormatInfo))
@@ -3938,6 +3945,12 @@ bool ValidateCopySubTextureCHROMIUM(const Context *context,
         return false;
     }
 
+    if (context->getState().isTextureBoundToActivePLS(dest->id()))
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kPLSActiveBackingTextureModification);
+        return false;
+    }
+
     return true;
 }
 
@@ -3996,6 +4009,12 @@ bool ValidateCompressedCopyTextureCHROMIUM(const Context *context,
     if (source == dest)
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kInvalidSourceTextureSameAsDestTexture);
+        return false;
+    }
+
+    if (ANGLE_UNLIKELY(!ValidateNotAttachmentWithActivePLS(context, entryPoint, dest->id())))
+    {
+        // Error already generated.
         return false;
     }
 

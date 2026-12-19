@@ -1259,6 +1259,21 @@ impl Builder {
         self.ir.meta.mark_texel_fetch_use(variable_id, fields);
     }
 
+    pub fn prepend_zero_init_to_main(&mut self, variable_id: VariableId, index_zero: bool) {
+        let mut init_block = Block::new();
+        {
+            let mut builder = instruction::Builder::<&mut Block>::new(&mut init_block);
+            let mut target = TypedId::from_variable_id(&self.ir.meta, variable_id);
+            if index_zero {
+                target = builder.index(&mut self.ir.meta, target, TYPED_CONSTANT_ID_INT_ZERO);
+            }
+            let type_id = self.ir.meta.get_pointee_type(target.type_id);
+            let null_value = self.ir.meta.get_constant_null_typed(type_id, target.precision);
+            builder.store(&mut self.ir.meta, target, null_value);
+        }
+        self.ir.prepend_to_main(init_block);
+    }
+
     // When a function prototype is encountered, the following functions are called:
     //
     //     return_type function (...) @new_function;
@@ -3484,6 +3499,7 @@ pub mod ffi {
         fn set_gs_primitive_out(self: &mut BuilderWrapper, value: ASTLayoutPrimitiveType);
         fn set_gs_invocations(self: &mut BuilderWrapper, value: u32);
         fn set_gs_max_vertices(self: &mut BuilderWrapper, value: u32);
+        fn set_compute_local_size(self: &mut BuilderWrapper, x: u32, y: u32, z: u32);
 
         fn declare_interface_variable(
             self: &mut BuilderWrapper,
@@ -3525,6 +3541,7 @@ pub mod ffi {
         fn end_function(self: &mut BuilderWrapper);
         fn store(self: &mut BuilderWrapper);
         fn initialize(self: &mut BuilderWrapper, id: VariableId);
+        fn prepend_zero_init_to_main(self: &mut BuilderWrapper, id: VariableId, index_zero: bool);
         fn begin_if_true_block(self: &mut BuilderWrapper);
         fn end_if_true_block(self: &mut BuilderWrapper);
         fn begin_if_false_block(self: &mut BuilderWrapper);
@@ -4766,6 +4783,9 @@ impl BuilderWrapper {
     fn set_gs_max_vertices(&mut self, value: u32) {
         self.builder.ir().meta.set_gs_max_vertices(value);
     }
+    fn set_compute_local_size(&mut self, x: u32, y: u32, z: u32) {
+        self.builder.ir().meta.set_compute_local_size(x, y, z);
+    }
 
     // `is_declaration_internal` is used to know if a built-in is redeclared or not, which matters
     // for some backends when generating output.
@@ -4847,6 +4867,10 @@ impl BuilderWrapper {
 
     fn mark_texel_fetch_use(&mut self, variable_id: ffi::VariableId, fields: &[u32]) {
         self.builder.mark_texel_fetch_use(variable_id.into(), fields);
+    }
+
+    fn prepend_zero_init_to_main(&mut self, variable_id: ffi::VariableId, index_zero: bool) {
+        self.builder.prepend_zero_init_to_main(variable_id.into(), index_zero);
     }
 
     fn function_param_direction(qualifier: ffi::ASTQualifier) -> FunctionParamDirection {

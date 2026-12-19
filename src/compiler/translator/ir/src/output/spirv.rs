@@ -37,7 +37,11 @@ pub fn generate(ir: &mut IR, options: &compile::Options) {
     let stats = util::gather_interface_variable_statistics(&ir.meta);
 
     if stats.has_struct_uniform {
-        transform::run!(rewrite_struct_samplers, ir);
+        transform::run!(
+            rewrite_struct_samplers,
+            ir,
+            &transform::rewrite_struct_samplers::Options { name_by_path: false }
+        );
     }
     transform::run!(rewrite_array_of_array_of_opaque_uniforms, ir);
 
@@ -68,9 +72,23 @@ pub fn generate(ir: &mut IR, options: &compile::Options) {
         );
     }
 
-    if ir.meta.get_shader_type() == ShaderType::Vertex {
-        let transform_options =
-            transform::spirv::vertex_pass1::Options { driver_uniforms: &driver_uniforms };
-        transform::run!(spirv::vertex_pass1, ir, &transform_options);
+    match ir.meta.get_shader_type() {
+        ShaderType::Vertex => {
+            let transform_options =
+                transform::spirv::vertex_pass1::Options { driver_uniforms: &driver_uniforms };
+            transform::run!(spirv::vertex_pass1, ir, &transform_options);
+            transform::run!(spirv::rewrite_depth_range, ir, &driver_uniforms);
+        }
+        ShaderType::TessellationControl
+        | ShaderType::TessellationEvaluation
+        | ShaderType::Geometry
+        | ShaderType::Fragment => {
+            transform::run!(spirv::rewrite_depth_range, ir, &driver_uniforms);
+        }
+        ShaderType::Compute => {}
+    }
+
+    if stats.has_r32f_image_uniform && options.emulate_r32f_image_atomic_exchange {
+        transform::run!(spirv::rewrite_r32f_images, ir);
     }
 }

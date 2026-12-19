@@ -692,6 +692,7 @@ class TParseContext : angle::NonCopyable
                          GeomTessArray sized,
                          TVariable **variable);
     void addAndCheckVaryings(const TVariable &variable, const TSourceLoc &line);
+    void addAndCheckVertexAttributes(const TVariable &variable, const TSourceLoc &line);
 
     void checkNestingLevel(const TSourceLoc &line);
     void checkControlFlowMergeBranches(TOperator branchOp, const TSourceLoc &line);
@@ -863,6 +864,7 @@ class TParseContext : angle::NonCopyable
     void checkFragmentOutputLocations(const TSourceLoc &line, const TVariable *variable);
     void checkVariableLocations(const TSourceLoc &line, const TVariable *variable);
     void postParseValidateFragmentOutputLocations();
+    void postParseSynthesizePrimaryDualSourceFragmentOutput();
 
     void prependPendingStructDeclarations();
 
@@ -1001,6 +1003,9 @@ class TParseContext : angle::NonCopyable
 
     // Current count of declared varying components (vertex outputs or fragment inputs).
     unsigned int mNumVaryingComponents;
+    // Current count of declared vertex attribute locations. Only tracked when
+    // mCompileOptions.limitVertexAttributesAtCompileTime is enabled.
+    unsigned int mNumVertexAttributeLocations;
 
     // Keeps track of whether any of the built-ins that can be redeclared (see
     // IsRedeclarableBuiltIn()) has been marked as invariant/precise before the possible

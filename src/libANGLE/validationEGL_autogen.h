@@ -271,14 +271,15 @@ bool ValidateSetValidationEnabledANGLE(const ValidationContext *val, EGLBoolean 
 
 // EGL_ANGLE_power_preference
 bool ValidateReleaseHighPowerGPUANGLE(const ValidationContext *val,
-                                      const egl::Display *dpyPacked,
+                                      const egl::ThreadSafeDisplay *dpyPacked,
                                       const gl::Context *ctxPackedObject);
 bool ValidateReacquireHighPowerGPUANGLE(const ValidationContext *val,
-                                        const egl::Display *dpyPacked,
+                                        const egl::ThreadSafeDisplay *dpyPacked,
                                         const gl::Context *ctxPackedObject);
-bool ValidateHandleGPUSwitchANGLE(const ValidationContext *val, const egl::Display *dpyPacked);
+bool ValidateHandleGPUSwitchANGLE(const ValidationContext *val,
+                                  const egl::ThreadSafeDisplay *dpyPacked);
 bool ValidateForceGPUSwitchANGLE(const ValidationContext *val,
-                                 const egl::Display *dpyPacked,
+                                 const egl::ThreadSafeDisplay *dpyPacked,
                                  EGLint gpuIDHigh,
                                  EGLint gpuIDLow);
 
@@ -336,14 +337,14 @@ bool ValidateGetMscRateANGLE(const ValidationContext *val,
 
 // EGL_ANGLE_vulkan_image
 bool ValidateExportVkImageANGLE(const ValidationContext *val,
-                                const egl::Display *dpyPacked,
+                                const egl::ThreadSafeDisplay *dpyPacked,
                                 const egl::Image *imagePacked,
                                 const void *vk_image,
                                 const void *vk_image_create_info);
 
 // EGL_ANGLE_wait_until_work_scheduled
 bool ValidateWaitUntilWorkScheduledANGLE(const ValidationContext *val,
-                                         const egl::Display *dpyPacked);
+                                         const egl::ThreadSafeDisplay *dpyPacked);
 
 // EGL_CHROMIUM_sync_control
 bool ValidateGetSyncValuesCHROMIUM(const ValidationContext *val,

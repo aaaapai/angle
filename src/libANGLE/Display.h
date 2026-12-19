@@ -254,9 +254,9 @@ class DisplayInitOnly final : angle::NonCopyable
 class DisplayDynamicStringKey;
 
 // Wrapper for ThreadSafeDisplay string members that are initialized in Display::initialize() and
-// may be updated under mDisplayMutex (e.g., on GPU switch) while read locklessly via
-// ThreadSafeDisplay.  All previously published strings remain alive in mStrings until destruction,
-// so const char * pointers returned by eglQueryString() never dangle across updates.
+// may be updated concurrently (e.g., on GPU switch) while read locklessly via ThreadSafeDisplay.
+// All previously published strings remain alive in mStrings until destruction, so const char *
+// pointers returned by eglQueryString() never dangle across updates.
 class DisplayDynamicString final : angle::NonCopyable
 {
   public:
@@ -272,11 +272,13 @@ class DisplayDynamicString final : angle::NonCopyable
 
     void set(const DisplayDynamicStringKey &, std::string value)
     {
+        std::lock_guard<angle::SimpleMutex> lock(mWriteMutex);
         const auto it = mStrings.insert(std::move(value)).first;
         mCurrent.store(&*it, std::memory_order_release);
     }
 
   private:
+    angle::SimpleMutex mWriteMutex;
     std::set<std::string> mStrings;
     std::atomic<const std::string *> mCurrent{nullptr};
 };
@@ -406,9 +408,14 @@ class ThreadSafeDisplay : public LabeledObject, public angle::NonCopyable
     // points that take a context handle hold one until they return, and pass the context on
     // instead of its handle.  eglDestroyContext() hands its reference over to destroyContext().
     ScopedContextRef getContextRef(gl::ContextID contextID) const;
+    std::vector<ScopedContextRef> getContextRefs() const;
     // Drops a reference to a context, see ~ScopedContextRef().  If it was the last one to a
     // destroyed context, this frees the context on the calling thread (see destroyContextImpl()).
     Error releaseContextRef(gl::Context *context);
+
+    Error handleGPUSwitch();
+    Error forceGPUSwitch(EGLint gpuIDHigh, EGLint gpuIDLow);
+    Error waitUntilWorkScheduled();
 
     angle::ScratchBuffer requestScratchBuffer() { return mScratchBuffers.requestScratchBuffer(); }
     void returnScratchBuffer(angle::ScratchBuffer scratchBuffer)
@@ -686,11 +693,6 @@ class Display final : public angle::ObserverInterface, public ThreadSafeDisplay
     const DisplayState &getState() const { return mState; }
 
     const angle::FeatureList &getFeatures() const { return mFeatures.get(); }
-
-    egl::Error handleGPUSwitch();
-    egl::Error forceGPUSwitch(EGLint gpuIDHigh, EGLint gpuIDLow);
-
-    egl::Error waitUntilWorkScheduled();
 
     void lockVulkanQueue();
     void unlockVulkanQueue();

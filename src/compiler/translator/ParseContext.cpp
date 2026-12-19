@@ -31,6 +31,7 @@
 #include "compiler/translator/ValidateGlobalInitializer.h"
 #include "compiler/translator/glslang.h"
 #include "compiler/translator/tree_util/BuiltIn.h"
+#include "compiler/translator/tree_util/FindMain.h"
 #include "compiler/translator/tree_util/IntermNode_util.h"
 #include "compiler/translator/util.h"
 
@@ -64,6 +65,10 @@ constexpr size_t kMaxTotalShaderVariableFields = 32768;
 
 // The 1024 character identifier limit, `-2` for the `_u`
 constexpr size_t kMaxAvailableIdentifierLength = 1022;
+
+// Experimental limit for proposed WebGL identifier length.
+// See https://github.com/KhronosGroup/WebGL/issues/3811
+constexpr size_t kExperimentalIdentifierLengthLimit = 1000;
 
 bool ShouldEnforceESSL100LoopAndIndexingLimitations(ShShaderSpec spec, int shaderVersion)
 {
@@ -954,6 +959,7 @@ TParseContext::TParseContext(TSymbolTable &symt,
       mMaxUniformBlocks(GetMaxUniformBlocksForShaderType(mShaderType, options, resources)),
       mNumUniformBlocks(0),
       mNumVaryingComponents(0),
+      mNumVertexAttributeLocations(0),
       mDeclaringFunction(false),
       mDeclaringMain(false),
       mMainFunction(nullptr),
@@ -1790,6 +1796,16 @@ bool TParseContext::checkIsNotReserved(const TSourceLoc &line, const ImmutableSt
             return false;
         }
         mLongNames.insert(identifierStr);
+    }
+
+    if (mCompileOptions.limitIdentifierLength &&
+        identifier.length() > kExperimentalIdentifierLengthLimit)
+    {
+        // This message is intentionally both generic, and easily identifiable.  It is intended for
+        // Chrome to intercept.
+        error(line, "WebGL experiment https://github.com/KhronosGroup/WebGL/issues/3811",
+              kEmptyImmutableString);
+        return false;
     }
 
     return true;
@@ -2877,6 +2893,7 @@ bool TParseContext::declareVariable(const TSourceLoc &line,
         return false;
     }
     addAndCheckVaryings(**variable, line);
+    addAndCheckVertexAttributes(**variable, line);
 
     if (!checkIsNonVoid(line, identifier, type->getBasicType()))
     {
@@ -6535,6 +6552,8 @@ void TParseContext::parseGlobalLayoutQualifier(const TTypeQualifierBuilder &type
         }
 
         mComputeShaderLocalSizeDeclared = true;
+        const sh::WorkGroupSize localSize = getComputeShaderLocalSize();
+        mIRBuilder.setComputeLocalSize(localSize[0], localSize[1], localSize[2]);
     }
     else if (typeQualifier.qualifier == EvqGeometryIn)
     {
@@ -8026,7 +8045,8 @@ TIntermTyped *TParseContext::addIndexExpression(TIntermTyped *baseExpression,
         }
         else if (effectivelyIndexedExpression->isArray())
         {
-            TBasicType elementType = effectivelyIndexedExpression->getType().getBasicType();
+            const TType &baseType  = effectivelyIndexedExpression->getType();
+            TBasicType elementType = baseType.getBasicType();
 
             // Note: In Section 12.30 of the ESSL 3.00 spec on p143-144:
             //
@@ -8038,7 +8058,8 @@ TIntermTyped *TParseContext::addIndexExpression(TIntermTyped *baseExpression,
             //
             //   RESOLUTION: No. Arrays of samplers may only be indexed by constant-
             //   integral-expressions.
-            if (IsSampler(elementType) && !allowUniformIndices && mShaderVersion > 100)
+            if ((IsSampler(elementType) || baseType.isStructureContainingSamplers()) &&
+                !allowUniformIndices && mShaderVersion > 100)
             {
                 warning(location, "array index for samplers must be constant integral expressions",
                       "[");
@@ -10590,6 +10611,13 @@ void TParseContext::checkTexelFetch(TIntermAggregate *functionCall)
         return;
     }
 
+    // A global initializer has no enclosing function.  Only uniform samplers can be declared at
+    // global scope, and those return above, so the shader is already erroneous here.
+    if (mCurrentFunction == nullptr)
+    {
+        return;
+    }
+
     // Otherwise, it must be a function parameter that's passed to texelFetch, find out which one it
     // is.
     for (size_t paramIndex = 0; paramIndex < mCurrentFunction->getParamCount(); ++paramIndex)
@@ -11681,6 +11709,52 @@ void TParseContext::postParseValidateFragmentOutputLocations()
     }
 }
 
+void TParseContext::postParseSynthesizePrimaryDualSourceFragmentOutput()
+{
+    if (!mCompileOptions.initOutputVariables || mShaderType != GL_FRAGMENT_SHADER ||
+        mShaderVersion != 100)
+    {
+        return;
+    }
+
+    const bool usesSecondaryFragColor =
+        symbolTable.isStaticallyUsed(*BuiltInVariable::gl_SecondaryFragColorEXT());
+    const bool usesSecondaryFragData = symbolTable.isSecondaryFragDataUsed();
+
+    if (!usesSecondaryFragColor && !usesSecondaryFragData)
+    {
+        return;
+    }
+
+    ASSERT(!(usesSecondaryFragColor && usesSecondaryFragData));
+
+    const TVariable *primaryVar =
+        usesSecondaryFragColor ? BuiltInVariable::gl_FragColor() : symbolTable.gl_FragData();
+    ASSERT(primaryVar != nullptr);
+
+    // Prepend `gl_FragColor = vec4(0.0);` or `gl_FragData[0] = vec4(0.0);` to main() without
+    // marking `primaryVar` statically used.  Doing this unconditionally when a secondary output is
+    // statically used covers shaders that omit the primary output as well as shaders whose only
+    // primary writes are dead or unreachable and later pruned (https://crbug.com/585790240).
+    // Leaving `staticUse` untouched preserves WebGL missing-output draw validation and
+    // GL_ANGLE_robust_fragment_shader_output.
+    if (mTreeRoot != nullptr)
+    {
+        TIntermTyped *lhs = new TIntermSymbol(primaryVar);
+        if (usesSecondaryFragData)
+        {
+            lhs = new TIntermBinary(EOpIndexDirect, lhs, CreateIndexNode(0));
+        }
+        TIntermTyped *zero        = CreateZeroNode(lhs->getType());
+        TIntermBinary *assign     = new TIntermBinary(EOpAssign, lhs, zero);
+        TIntermSequence *mainBody = FindMainBody(mTreeRoot)->getSequence();
+        mainBody->insert(mainBody->begin(), assign);
+    }
+
+    const ir::VariableId primaryId = declareBuiltInOnFirstUse(primaryVar);
+    mIRBuilder.prependZeroInitToMain(primaryId, usesSecondaryFragData);
+}
+
 bool TParseContext::postParseChecks()
 {
 #ifndef ANGLE_IR
@@ -11852,6 +11926,7 @@ bool TParseContext::postParseChecks()
         // texelFetch static use is determined at the end of parse, so that samplers passed via
         // functions can be followed.
         postParseTrackSamplersPassedToFunction();
+        postParseSynthesizePrimaryDualSourceFragmentOutput();
     }
 
     return numErrors() == 0;
@@ -11896,6 +11971,46 @@ void TParseContext::addAndCheckVaryings(const TVariable &variable, const TSource
                 ? "Too many declared shader output varying components for this device"
                 : "Too many declared shader input varying components for this device";
         error(line, errorMessage, variable.name());
+    }
+}
+
+void TParseContext::addAndCheckVertexAttributes(const TVariable &variable, const TSourceLoc &line)
+{
+    if (mShaderType != GL_VERTEX_SHADER || !mCompileOptions.limitVertexAttributesAtCompileTime ||
+        variable.symbolType() == SymbolType::BuiltIn)
+    {
+        return;
+    }
+
+    const TType &type          = variable.getType();
+    const TQualifier qualifier = type.getQualifier();
+    if (qualifier != EvqAttribute && qualifier != EvqVertexIn)
+    {
+        return;
+    }
+
+    // Structs, interface blocks, and arrays are disallowed as vertex shader inputs by separate
+    // parse checks.
+    if (type.getStruct() != nullptr || type.isInterfaceBlock() || type.isArray())
+    {
+        return;
+    }
+
+    const unsigned int locations = type.isMatrix() ? static_cast<unsigned int>(type.getCols()) : 1u;
+    angle::CheckedNumeric<unsigned int> checkedNum = mNumVertexAttributeLocations;
+    checkedNum += locations;
+    mNumVertexAttributeLocations =
+        checkedNum.ValueOrDefault(std::numeric_limits<unsigned int>::max());
+
+    // Cap declared vertex attribute locations at a fixed limit of 32 (twice ANGLE's
+    // gl::MAX_VERTEX_ATTRIBS = 16, regardless of mResources.MaxVertexAttribs) so shaders
+    // declaring inactive attributes or ESSL 1.00 aliased attributes within 32 locations
+    // continue to pass compilation and defer standard checks to link time, while staying well below
+    // driver compiler vertex-input table limits.
+    constexpr unsigned int kMaxVertexAttributeLocations = 32;
+    if (mNumVertexAttributeLocations > kMaxVertexAttributeLocations)
+    {
+        error(line, "Too many declared vertex shader inputs for this device", variable.name());
     }
 }
 

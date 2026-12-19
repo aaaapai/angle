@@ -8,6 +8,7 @@
 #ifndef COMMON_VECTOR_UTILS_H_
 #define COMMON_VECTOR_UTILS_H_
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <ostream>
@@ -50,8 +51,8 @@ class VectorBase
     constexpr VectorBase(const Arg1 &arg1, const Arg2 &arg2, const Args &...args);
 
     // Access the vector backing storage directly
-    constexpr const Type *data() const { return mData; }
-    constexpr Type *data() { return mData; }
+    constexpr const Type *data() const { return mData.data(); }
+    constexpr Type *data() { return mData.data(); }
     constexpr size_t size() const { return Dimension; }
 
     // Load or store the pointer from / to raw data
@@ -59,8 +60,8 @@ class VectorBase
     static void Store(const VectorN &source, Type *destination);
 
     // Index the vector
-    constexpr Type &operator[](size_t i) { return ANGLE_UNSAFE_TODO(mData[i]); }
-    constexpr const Type &operator[](size_t i) const { return ANGLE_UNSAFE_TODO(mData[i]); }
+    constexpr Type &operator[](size_t i) { return mData[i]; }
+    constexpr const Type &operator[](size_t i) const { return mData[i]; }
 
     // Basic arithmetic operations
     constexpr VectorN operator+() const;
@@ -106,7 +107,7 @@ class VectorBase
     template <size_t Dimension2, typename Type2>
     friend class VectorBase;
 
-    Type mData[Dimension];
+    std::array<Type, Dimension> mData;
 };
 
 template <size_t Dimension, typename Type>
@@ -192,10 +193,7 @@ std::ostream &operator<<(std::ostream &ostream, const Vector<4, Type> &vector);
 template <size_t Dimension, typename Type>
 constexpr VectorBase<Dimension, Type>::VectorBase(Type element)
 {
-    for (size_t i = 0; i < Dimension; ++i)
-    {
-        ANGLE_UNSAFE_TODO(mData[i]) = element;
-    }
+    mData.fill(element);
 }
 
 template <size_t Dimension, typename Type>
@@ -226,8 +224,7 @@ constexpr void VectorBase<Dimension, Type>::initWithList(
                   "Too much data in the vector constructor.");
     for (size_t i = 0; i < OtherDimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(mData[CurrentIndex + i]) =
-            static_cast<Type>(ANGLE_UNSAFE_TODO(arg1.mData[i]));
+        mData[CurrentIndex + i] = static_cast<Type>(arg1.mData[i]);
     }
     initWithList<CurrentIndex + OtherDimension>(args...);
 }
@@ -255,7 +252,7 @@ Vector<Dimension, Type> VectorBase<Dimension, Type>::Load(const Type *source)
     Vector<Dimension, Type> result;
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(result.mData[i] = source[i]);
+        result.mData[i] = ANGLE_UNSAFE_TODO(source[i]);
     }
     return result;
 }
@@ -265,7 +262,7 @@ void VectorBase<Dimension, Type>::Store(const Vector<Dimension, Type> &source, T
 {
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(destination[i] = source.mData[i]);
+        ANGLE_UNSAFE_TODO(destination[i]) = source.mData[i];
     }
 }
 
@@ -276,7 +273,7 @@ constexpr Vector<Dimension, Type> VectorBase<Dimension, Type>::operator+() const
     Vector<Dimension, Type> result;
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(result.mData[i] = +mData[i]);
+        result.mData[i] = +mData[i];
     }
     return result;
 }
@@ -287,7 +284,7 @@ constexpr Vector<Dimension, Type> VectorBase<Dimension, Type>::operator-() const
     Vector<Dimension, Type> result;
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(result.mData[i] = -mData[i]);
+        result.mData[i] = -mData[i];
     }
     return result;
 }
@@ -299,7 +296,7 @@ constexpr Vector<Dimension, Type> VectorBase<Dimension, Type>::operator+(
     Vector<Dimension, Type> result;
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(result.mData[i] = mData[i] + other.mData[i]);
+        result.mData[i] = mData[i] + other.mData[i];
     }
     return result;
 }
@@ -311,7 +308,7 @@ constexpr Vector<Dimension, Type> VectorBase<Dimension, Type>::operator-(
     Vector<Dimension, Type> result;
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(result.mData[i] = mData[i] - other.mData[i]);
+        result.mData[i] = mData[i] - other.mData[i];
     }
     return result;
 }
@@ -323,7 +320,7 @@ constexpr Vector<Dimension, Type> VectorBase<Dimension, Type>::operator*(
     Vector<Dimension, Type> result;
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(result.mData[i] = mData[i] * other.mData[i]);
+        result.mData[i] = mData[i] * other.mData[i];
     }
     return result;
 }
@@ -335,7 +332,7 @@ constexpr Vector<Dimension, Type> VectorBase<Dimension, Type>::operator/(
     Vector<Dimension, Type> result;
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(result.mData[i] = mData[i] / other.mData[i]);
+        result.mData[i] = mData[i] / other.mData[i];
     }
     return result;
 }
@@ -346,7 +343,7 @@ constexpr Vector<Dimension, Type> VectorBase<Dimension, Type>::operator*(Type ot
     Vector<Dimension, Type> result;
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(result.mData[i] = mData[i] * other);
+        result.mData[i] = mData[i] * other;
     }
     return result;
 }
@@ -357,7 +354,7 @@ constexpr Vector<Dimension, Type> VectorBase<Dimension, Type>::operator/(Type ot
     Vector<Dimension, Type> result;
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(result.mData[i] = mData[i] / other);
+        result.mData[i] = mData[i] / other;
     }
     return result;
 }
@@ -369,7 +366,7 @@ constexpr Vector<Dimension, Type> &VectorBase<Dimension, Type>::operator+=(
 {
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(mData[i] += other.mData[i]);
+        mData[i] += other.mData[i];
     }
     return *static_cast<Vector<Dimension, Type> *>(this);
 }
@@ -380,7 +377,7 @@ constexpr Vector<Dimension, Type> &VectorBase<Dimension, Type>::operator-=(
 {
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(mData[i] -= other.mData[i]);
+        mData[i] -= other.mData[i];
     }
     return *static_cast<Vector<Dimension, Type> *>(this);
 }
@@ -391,7 +388,7 @@ constexpr Vector<Dimension, Type> &VectorBase<Dimension, Type>::operator*=(
 {
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(mData[i] *= other.mData[i]);
+        mData[i] *= other.mData[i];
     }
     return *static_cast<Vector<Dimension, Type> *>(this);
 }
@@ -402,7 +399,7 @@ constexpr Vector<Dimension, Type> &VectorBase<Dimension, Type>::operator/=(
 {
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(mData[i] /= other.mData[i]);
+        mData[i] /= other.mData[i];
     }
     return *static_cast<Vector<Dimension, Type> *>(this);
 }
@@ -410,9 +407,9 @@ constexpr Vector<Dimension, Type> &VectorBase<Dimension, Type>::operator/=(
 template <size_t Dimension, typename Type>
 constexpr Vector<Dimension, Type> &VectorBase<Dimension, Type>::operator*=(Type other)
 {
-    for (size_t i = 0; i < Dimension; ++i)
+    for (Type &element : mData)
     {
-        ANGLE_UNSAFE_TODO(mData[i]) *= other;
+        element *= other;
     }
     return *static_cast<Vector<Dimension, Type> *>(this);
 }
@@ -420,9 +417,9 @@ constexpr Vector<Dimension, Type> &VectorBase<Dimension, Type>::operator*=(Type 
 template <size_t Dimension, typename Type>
 constexpr Vector<Dimension, Type> &VectorBase<Dimension, Type>::operator/=(Type other)
 {
-    for (size_t i = 0; i < Dimension; ++i)
+    for (Type &element : mData)
     {
-        ANGLE_UNSAFE_TODO(mData[i]) /= other;
+        element /= other;
     }
     return *static_cast<Vector<Dimension, Type> *>(this);
 }
@@ -432,14 +429,7 @@ template <size_t Dimension, typename Type>
 constexpr bool VectorBase<Dimension, Type>::operator==(
     const VectorBase<Dimension, Type> &other) const
 {
-    for (size_t i = 0; i < Dimension; ++i)
-    {
-        if (ANGLE_UNSAFE_TODO(mData[i] != other.mData[i]))
-        {
-            return false;
-        }
-    }
-    return true;
+    return mData == other.mData;
 }
 
 template <size_t Dimension, typename Type>
@@ -470,7 +460,7 @@ Type VectorBase<Dimension, Type>::dot(const VectorBase<Dimension, Type> &other) 
     Type sum = Type();
     for (size_t i = 0; i < Dimension; ++i)
     {
-        ANGLE_UNSAFE_TODO(sum += mData[i] * other.mData[i]);
+        sum += mData[i] * other.mData[i];
     }
     return sum;
 }
@@ -485,7 +475,7 @@ std::ostream &operator<<(std::ostream &ostream, const VectorBase<Dimension, Type
         {
             ostream << ", ";
         }
-        ostream << ANGLE_UNSAFE_TODO(vector.data()[elementIdx]);
+        ostream << vector[elementIdx];
     }
     ostream << " ]";
     return ostream;

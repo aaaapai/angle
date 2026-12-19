@@ -362,6 +362,13 @@ config("constructor_and_destructor_warnings") {
   }
 }
 
+config("no_lifetime_safety_warnings") {
+  if (is_clang && angle_has_build) {
+    cflags_cc = [ "-Wno-lifetime-safety" ]
+    cflags_objcc = [ "-Wno-lifetime-safety" ]
+  }
+}
+
 config("no_thread_safety_warnings") {
   if (is_clang) {
     cflags_cc = [ "-Wno-thread-safety" ]
@@ -682,6 +689,17 @@ angle_source_set("angle_capture_common") {
   public_deps = [
     ":angle_frame_capture_shared",
     ":angle_gl_enum_utils",
+  ]
+}
+
+angle_source_set("angle_capture_validation_expression") {
+  sources = [
+    "src/libANGLE/capture/validation_expression.cpp",
+    "src/libANGLE/capture/validation_expression.h",
+  ]
+  deps = [
+    ":angle_common",
+    ":preprocessor",
   ]
 }
 
@@ -1430,6 +1448,7 @@ template("libANGLE_template") {
                     ]
       deps = [
         ":angle_capture_common",
+        ":angle_capture_validation_expression",
         ":angle_compression",
       ]
       public_configs = [ ":angle_frame_capture_enabled" ]
@@ -1554,6 +1573,12 @@ template("angle_libGLESv2") {
       sources += [ "src/libGLESv2/${invoker.output_name}_autogen.def" ]
       sources += [ "src/libGLESv2/libGLESv2.rc" ]
       deps += [ ":angle_version" ]
+    } else if (angle_ir &&
+               (is_android || is_linux || is_chromeos || is_fuchsia)) {
+      _version_script = "src/libGLESv2/hide_cxx_symbols.map"
+      inputs = [ _version_script ]
+      ldflags = [ "-Wl,--version-script=" +
+                  rebase_path(_version_script, root_build_dir) ]
     }
   }
 }

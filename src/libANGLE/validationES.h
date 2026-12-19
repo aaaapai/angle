@@ -393,6 +393,22 @@ bool ValidateHardenedContextTextureLevelRedefine(const Context *context,
 void RecordDrawModeError(const Context *context, angle::EntryPoint entryPoint, PrimitiveMode mode);
 const char *ValidateDrawElementsStates(const Context *context);
 
+// Validates <mode> for draw commands.  Kept separate from ValidateDrawBase() because entry points
+// that generate INVALID_ENUM for <mode> unconditionally must be able to validate it without
+// requiring the rest of the draw state to be valid.
+ANGLE_INLINE bool ValidateDrawMode(const Context *context,
+                                   angle::EntryPoint entryPoint,
+                                   PrimitiveMode mode)
+{
+    if (ANGLE_UNLIKELY(!context->getStateCache().isValidDrawMode(mode)))
+    {
+        RecordDrawModeError(context, entryPoint, mode);
+        return false;
+    }
+
+    return true;
+}
+
 ANGLE_INLINE bool ValidateDrawBase(const Context *context,
                                    angle::EntryPoint entryPoint,
                                    PrimitiveMode mode)
@@ -407,13 +423,7 @@ ANGLE_INLINE bool ValidateDrawBase(const Context *context,
         return false;
     }
 
-    if (ANGLE_UNLIKELY(!context->getStateCache().isValidDrawMode(mode)))
-    {
-        RecordDrawModeError(context, entryPoint, mode);
-        return false;
-    }
-
-    return true;
+    return ValidateDrawMode(context, entryPoint, mode);
 }
 
 bool ValidateDrawArraysInstancedBase(const Context *context,
@@ -1012,21 +1022,36 @@ ANGLE_INLINE bool ValidateDrawArraysCommon(const Context *context,
     return ValidateDrawArraysAttribs(context, entryPoint, first, count);
 }
 
+// Validates <type> for indexed draw commands.  Kept separate from ValidateDrawElementsBase() for
+// the same reason ValidateDrawMode() is kept separate from ValidateDrawBase(): entry points that
+// generate INVALID_ENUM for <type> unconditionally must not depend on the element array binding.
+ANGLE_INLINE bool ValidateDrawElementsType(const Context *context,
+                                           angle::EntryPoint entryPoint,
+                                           DrawElementsType type)
+{
+    if (ANGLE_LIKELY(context->getStateCache().isValidDrawElementsType(type)))
+    {
+        return true;
+    }
+
+    if (type == DrawElementsType::UnsignedInt)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, err::kTypeNotUnsignedShortByte);
+        return false;
+    }
+
+    ASSERT(type == DrawElementsType::InvalidEnum);
+    ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, err::kEnumInvalid);
+    return false;
+}
+
 ANGLE_INLINE bool ValidateDrawElementsBase(const Context *context,
                                            angle::EntryPoint entryPoint,
                                            PrimitiveMode mode,
                                            DrawElementsType type)
 {
-    if (ANGLE_UNLIKELY(!context->getStateCache().isValidDrawElementsType(type)))
+    if (ANGLE_UNLIKELY(!ValidateDrawElementsType(context, entryPoint, type)))
     {
-        if (type == DrawElementsType::UnsignedInt)
-        {
-            ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, err::kTypeNotUnsignedShortByte);
-            return false;
-        }
-
-        ASSERT(type == DrawElementsType::InvalidEnum);
-        ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, err::kEnumInvalid);
         return false;
     }
 

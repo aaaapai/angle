@@ -485,6 +485,7 @@ void GetPerfMonitorString(const std::string &name,
                           GLsizei *length,
                           GLchar *stringOut)
 {
+    ASSERT(bufSize >= 0);
     GLsizei numCharsWritten = std::min(bufSize, static_cast<GLsizei>(name.size()));
 
     if (length)
@@ -1086,7 +1087,7 @@ egl::Error Context::makeCurrent(egl::ThreadSafeDisplay *display,
                                 egl::Surface *drawSurface,
                                 egl::Surface *readSurface)
 {
-    mDisplay = static_cast<egl::Display *>(display);
+    ASSERT(mDisplay == static_cast<egl::Display *>(display));
 
     EGLint width  = 0;
     EGLint height = 0;
@@ -3240,7 +3241,17 @@ void Context::flush()
 
 void Context::finish()
 {
-    ANGLE_CONTEXT_TRY(mImplementation->finish(this));
+    // When frame capture is enabled, ANGLE_CAPTURE_GL(Finish, ...) runs before the unlocked tail
+    // call and may synchronize coherent buffer shadow memory, so GPU completion must happen before
+    // finish() returns.
+    if (getShareGroup()->getFrameCaptureShared()->enabled())
+    {
+        ANGLE_CONTEXT_TRY(mImplementation->finishImmutable(this));
+    }
+    else
+    {
+        ANGLE_CONTEXT_TRY(mImplementation->finish(this));
+    }
 }
 
 void Context::insertEventMarker(GLsizei length, const char *marker)
@@ -6286,6 +6297,11 @@ angle::Result Context::syncStateForClear()
     return syncState(kClearDirtyBits, kClearExtendedDirtyBits, mClearDirtyObjects, Command::Clear);
 }
 
+state::DirtyBits Context::getClearDirtyBits() const
+{
+    return kClearDirtyBits;
+}
+
 angle::Result Context::syncTextureForCopy(Texture *texture)
 {
     ASSERT(texture);
@@ -6984,6 +7000,7 @@ void Context::multiDrawArrays(PrimitiveMode mode,
 
     ANGLE_CONTEXT_TRY(prepareForDraw(mode));
     ANGLE_CONTEXT_TRY(mImplementation->multiDrawArrays(this, mode, firsts, counts, drawcount));
+    MarkShaderStorageUsage(this);
 }
 
 void Context::multiDrawArraysInstanced(PrimitiveMode mode,
@@ -7001,6 +7018,7 @@ void Context::multiDrawArraysInstanced(PrimitiveMode mode,
     ANGLE_CONTEXT_TRY(prepareForDraw(mode));
     ANGLE_CONTEXT_TRY(mImplementation->multiDrawArraysInstanced(this, mode, firsts, counts,
                                                                 instanceCounts, drawcount));
+    MarkShaderStorageUsage(this);
 }
 
 void Context::multiDrawArraysIndirect(PrimitiveMode mode,
@@ -7035,6 +7053,7 @@ void Context::multiDrawElements(PrimitiveMode mode,
     ANGLE_CONTEXT_TRY(prepareForDraw(mode));
     ANGLE_CONTEXT_TRY(
         mImplementation->multiDrawElements(this, mode, counts, type, indices, drawcount));
+    MarkShaderStorageUsage(this);
 }
 
 void Context::multiDrawElementsInstanced(PrimitiveMode mode,
@@ -7053,6 +7072,7 @@ void Context::multiDrawElementsInstanced(PrimitiveMode mode,
     ANGLE_CONTEXT_TRY(prepareForDraw(mode));
     ANGLE_CONTEXT_TRY(mImplementation->multiDrawElementsInstanced(this, mode, counts, type, indices,
                                                                   instanceCounts, drawcount));
+    MarkShaderStorageUsage(this);
 }
 
 void Context::multiDrawElementsIndirect(PrimitiveMode mode,
@@ -7102,6 +7122,7 @@ void Context::drawArraysInstancedBaseInstance(PrimitiveMode mode,
     ANGLE_CONTEXT_TRY(mImplementation->drawArraysInstancedBaseInstance(
         this, mode, first, count, instanceCount, baseInstance));
     MarkTransformFeedbackBufferUsage(this, count, 1);
+    MarkShaderStorageUsage(this);
 }
 
 void Context::drawElementsInstancedBaseInstance(PrimitiveMode mode,
@@ -7149,6 +7170,7 @@ void Context::drawElementsInstancedBaseVertexBaseInstance(PrimitiveMode mode,
 
     ANGLE_CONTEXT_TRY(mImplementation->drawElementsInstancedBaseVertexBaseInstance(
         this, mode, count, type, indices, instanceCount, baseVertex, baseInstance));
+    MarkShaderStorageUsage(this);
 }
 
 void Context::multiDrawArraysInstancedBaseInstance(PrimitiveMode mode,
@@ -7167,6 +7189,7 @@ void Context::multiDrawArraysInstancedBaseInstance(PrimitiveMode mode,
     ANGLE_CONTEXT_TRY(prepareForDraw(mode));
     ANGLE_CONTEXT_TRY(mImplementation->multiDrawArraysInstancedBaseInstance(
         this, mode, firsts, counts, instanceCounts, baseInstances, drawcount));
+    MarkShaderStorageUsage(this);
 }
 
 void Context::multiDrawElementsBaseVertex(PrimitiveMode mode,
@@ -7207,6 +7230,7 @@ void Context::multiDrawElementsInstancedBaseVertexBaseInstance(PrimitiveMode mod
     ANGLE_CONTEXT_TRY(prepareForDraw(mode));
     ANGLE_CONTEXT_TRY(mImplementation->multiDrawElementsInstancedBaseVertexBaseInstance(
         this, mode, counts, type, indices, instanceCounts, baseVertices, baseInstances, drawcount));
+    MarkShaderStorageUsage(this);
 }
 
 GLenum Context::checkFramebufferStatus(GLenum target)
@@ -9902,7 +9926,7 @@ void Context::dirtyAllState()
 
 void Context::finishImmutable() const
 {
-    ANGLE_CONTEXT_TRY(mImplementation->finish(this));
+    ANGLE_CONTEXT_TRY(mImplementation->finishImmutable(this));
 }
 
 void Context::beginPerfMonitor(GLuint monitor)
@@ -11129,4 +11153,5 @@ void PrivateStateCache::updateVertexAttribTypesValidation(const Context *context
         }};
     }
 }
+
 }  // namespace gl

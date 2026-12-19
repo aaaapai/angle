@@ -584,8 +584,9 @@ bool ValidateMultiDrawElementsBaseVertexEXT(const Context *context,
                                             GLsizei drawcount,
                                             const GLint *basevertex)
 {
-    if (!context->getExtensions().drawElementsBaseVertexEXT &&
-        !context->getExtensions().drawElementsBaseVertexOES)
+    // [EXT_draw_elements_base_vertex] MultiDrawElementsBaseVertexEXT is only part of the
+    // extension when EXT_multi_draw_arrays is supported.
+    if (!context->getExtensions().multiDrawArraysEXT)
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kExtensionNotEnabled);
         return false;
@@ -597,11 +598,21 @@ bool ValidateMultiDrawElementsBaseVertexEXT(const Context *context,
         return false;
     }
 
+    // [EXT_draw_elements_base_vertex] validates <mode> and <drawcount> before drawing, and then
+    // behaves like a loop of DrawElementsBaseVertexEXT calls for the entries with a positive
+    // <count>.  <type> is not validated up front: it is only consumed by those calls, so a bad
+    // value is reported only if an entry is actually drawn.
+    if (!ValidateDrawMode(context, entryPoint, mode))
+    {
+        return false;
+    }
+
     if (drawcount == 0)
     {
         return true;
     }
 
+    // Null arrays are undefined input; reject them eagerly instead of crashing.
     if (count == nullptr || indices == nullptr || basevertex == nullptr)
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kInvalidMultiDrawPointer);
@@ -610,10 +621,12 @@ bool ValidateMultiDrawElementsBaseVertexEXT(const Context *context,
 
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
-        if (count[drawID] < 0)
+        // Entries with a non-positive count are no-ops that are never passed to
+        // DrawElementsBaseVertexEXT, so they are skipped entirely, including their parameter
+        // validation.
+        if (count[drawID] <= 0)
         {
-            ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeCount);
-            return false;
+            continue;
         }
 
         // Validate each draw exactly like the corresponding DrawElementsBaseVertexEXT call.  State
@@ -636,16 +649,30 @@ bool ValidateMultiDrawArraysEXT(const Context *context,
                                 const GLsizei *count,
                                 GLsizei primcount)
 {
-    // GL_EXT_multi_draw_arrays is defined to behave as if DrawArrays was called for each
-    // (first[i], count[i]) pair with a positive count.  Validate each draw individually.
     if (ANGLE_UNLIKELY(primcount < 0))
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeDrawcount);
         return false;
     }
 
+    // [EXT_multi_draw_arrays] Errors: INVALID_ENUM is generated for an invalid <mode>
+    // unconditionally, so it is validated even when no draw is issued at all.  The loop below
+    // cannot cover that case because every draw can be skipped.
+    if (!ValidateDrawMode(context, entryPoint, modePacked))
+    {
+        return false;
+    }
+
+    // Per the extension, the function behaves as if DrawArrays was called for each (first, count)
+    // pair with a positive count.  Entries with a non-positive count are therefore skipped
+    // entirely, including their parameter validation; no draw state is validated for them either.
     for (GLsizei drawID = 0; drawID < primcount; ++drawID)
     {
+        if (count[drawID] <= 0)
+        {
+            continue;
+        }
+
         if (!ValidateDrawArraysCommon(context, entryPoint, modePacked, first[drawID], count[drawID],
                                       1))
         {
@@ -665,16 +692,29 @@ bool ValidateMultiDrawElementsEXT(const Context *context,
                                   const void *const *indices,
                                   GLsizei primcount)
 {
-    // GL_EXT_multi_draw_arrays is defined to behave as if DrawElements was called for each
-    // (count[i], indices[i]) pair with a positive count.  Validate each draw individually.
     if (ANGLE_UNLIKELY(primcount < 0))
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeDrawcount);
         return false;
     }
 
+    // [EXT_multi_draw_arrays] Errors: INVALID_ENUM is generated for an invalid <mode>, so it is
+    // validated even when primcount is zero.  <type> is only consumed by the DrawElements calls
+    // that are actually issued, so it is validated inside the loop.
+    if (!ValidateDrawMode(context, entryPoint, modePacked))
+    {
+        return false;
+    }
+
+    // See ValidateMultiDrawArraysEXT(): non-positive counts turn the draw into a no-op that is
+    // never passed to DrawElements, so the entry is skipped entirely.
     for (GLsizei drawID = 0; drawID < primcount; ++drawID)
     {
+        if (count[drawID] <= 0)
+        {
+            continue;
+        }
+
         if (!ValidateDrawElements(context, entryPoint, modePacked, count[drawID], typePacked,
                                   indices[drawID]))
         {
@@ -3933,6 +3973,12 @@ bool ValidateGetPerfMonitorCounterStringAMD(const Context *context,
         return false;
     }
 
+    if (bufSize < 0)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeBufSize);
+        return false;
+    }
+
     return true;
 }
 
@@ -3967,6 +4013,12 @@ bool ValidateGetPerfMonitorGroupStringAMD(const Context *context,
     if (group >= groups.size())
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kInvalidPerfMonitorGroup);
+        return false;
+    }
+
+    if (bufSize < 0)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeBufSize);
         return false;
     }
 

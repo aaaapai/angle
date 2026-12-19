@@ -26,7 +26,7 @@
 
 // Version number for shader translation API.
 // It is incremented every time the API changes.
-#define ANGLE_SH_VERSION 442
+#define ANGLE_SH_VERSION 447
 
 enum ShShaderSpec
 {
@@ -46,8 +46,12 @@ enum ShShaderOutput
     // NULL output for testing.
     SH_NULL_OUTPUT,
 
-    // ESSL output only supported in some configurations.
-    SH_ESSL_OUTPUT,
+    // ESSL outputs only supported in some configurations. Both the AST and IR
+    // translators keep ESSL 100 as ESSL 100 and promote ESSL 300+ to the
+    // requested output version.
+    SH_ESSL_300_OUTPUT,
+    SH_ESSL_310_OUTPUT,
+    SH_ESSL_320_OUTPUT,
 
     // GLSL output only supported in some configurations.
     SH_GLSL_150_CORE_OUTPUT,
@@ -70,6 +74,9 @@ enum ShShaderOutput
 
     // Output for WGSL
     SH_WGSL_OUTPUT,
+
+    // Temporary alias while external callers migrate to SH_ESSL_300_OUTPUT.
+    SH_ESSL_OUTPUT = SH_ESSL_300_OUTPUT,
 };
 
 struct ShCompileOptionsMetal
@@ -517,6 +524,13 @@ struct ShCompileOptions
     // name, struct name, block name, etc) that are long (> 1022 characters).
     uint64_t rejectCollidingLongNames : 1;
 
+    // Limit the number of declared vertex attribute locations in vertex shaders to work around
+    // driver bugs.
+    uint64_t limitVertexAttributesAtCompileTime : 1;
+
+    // Limit identifier lengths below the WebGL requirement of 1024
+    uint64_t limitIdentifierLength : 1;
+
     ShCompileOptionsMetal metal;
     ShPixelLocalStorageOptions pls;
 };
@@ -811,12 +825,15 @@ using BinaryBlob       = std::vector<uint32_t>;
 using ShaderBinaryBlob = std::vector<uint8_t>;
 
 //
-// Driver must call this first, once, before doing any other compiler operations.
+// Driver must call this first before doing any other compiler operations.
+// Thread-safe and reference-counted; each successful call should be matched by
+// a call to Finalize().
 // If the function succeeds, the return value is true, else false.
 //
 bool Initialize();
 //
-// Driver should call this at shutdown.
+// Driver should call this at shutdown to release its initialization reference.
+// Global state is freed when the last active reference is released.
 // If the function succeeds, the return value is true, else false.
 //
 bool Finalize();
@@ -1041,6 +1058,11 @@ enum class MetadataFlags
 // If samplers are extracted from structs, their names will be <prefix><N>, where <N> is a
 // zero-based index assigned in DFS-order of declaration.
 extern const char kExtractedSamplerNamePrefix[];
+
+// In GLSL and ESSL output, samplers extracted from structs are instead named after a hash of the
+// path to the sampler, given as the uniform and field names separated by '.' (such as
+// "uniformName.fieldName.samplerFieldName", without array subscripts).  Returns that name.
+std::string GetExtractedSamplerNameFromPath(const std::string &samplerPath);
 
 namespace vk
 {

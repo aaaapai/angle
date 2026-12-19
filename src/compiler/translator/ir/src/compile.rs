@@ -26,7 +26,9 @@ mod ffi {
     #[repr(u32)]
     enum OutputLanguage {
         Null,
-        Essl,
+        Essl300,
+        Essl310,
+        Essl320,
         Glsl150Core,
         Glsl330Core,
         Glsl400Core,
@@ -222,6 +224,8 @@ mod ffi {
         add_vulkan_xfb_emulation_support_code: bool,
         // Add texelFetchOffset offsets to coordinates before fetching.
         rewrite_texel_fetch_offset: bool,
+        // Emulate imageAtomicExchange on r32f images using r32ui images and bit casts.
+        emulate_r32f_image_atomic_exchange: bool,
 
         // Whether the ANGLE_pixel_local_storage extension has been used and there are PLS uniforms
         // to rewrite.
@@ -352,7 +356,7 @@ mod ffi {
         // text source directly from IR (e.g. WGSL), `ast` is null and `output_source` is
         // populated; otherwise `ast` is non-null and `output_source` is empty.
         ast: *mut TIntermBlock,
-        output_source: String,
+        output_source: Vec<u8>,
 
         // Reflection info
         inputs: Vec<ShaderVariable>,
@@ -382,8 +386,8 @@ mod ffi {
         type IR = crate::ir::IR;
 
         include!("compiler/translator/ir/src/pool_alloc.h");
-        fn initialize_global_pool_index();
-        fn free_global_pool_index();
+        fn initialize_global_pool_index(caller_id: usize) -> bool;
+        fn free_global_pool_index(caller_id: usize);
         // SAFETY: Pointer must be obtained from C++ and passed back unmodified.
         unsafe fn set_global_pool_allocator(allocator: *mut PoolAllocator);
     }
@@ -396,8 +400,8 @@ mod ffi {
             options: &CompileOptions,
         ) -> Output;
 
-        fn initialize_global_pool_index_workaround();
-        fn free_global_pool_index_workaround();
+        fn initialize_global_pool_index_workaround(caller_id: usize) -> bool;
+        fn free_global_pool_index_workaround(caller_id: usize);
     }
 }
 
@@ -426,7 +430,7 @@ unsafe fn generate_ast(
     // while other backends currently run IR transformations and use the common IR->AST generator.
     match options.output {
         OutputLanguage::Null => generate_null(ir, compiler, options),
-        OutputLanguage::Essl => {
+        OutputLanguage::Essl300 | OutputLanguage::Essl310 | OutputLanguage::Essl320 => {
             #[cfg(angle_enable_essl)]
             {
                 generate_essl(ir, compiler, options)
@@ -537,7 +541,7 @@ fn generate_wgsl(mut ir: Box<IR>, options: &Options) -> ffi::Output {
 
     let mut wgsl_gen = output::wgsl::Generator::new();
     let (output_source, reflection_info) = generate_from_ast_target(ir, options, &mut wgsl_gen);
-    build_output(reflection_info, std::ptr::null_mut(), output_source)
+    build_output(reflection_info, std::ptr::null_mut(), output_source.into_bytes())
 }
 
 fn pre_codegen_transforms(ir: &mut IR, options: &Options) {
@@ -576,13 +580,13 @@ fn generate_legacy_ast(
 ) -> ffi::Output {
     let mut ast_gen = output::legacy::Generator::new(compiler, options);
     let (ast, reflection_info) = generate_from_ast_target(ir, options, &mut ast_gen);
-    build_output(reflection_info, ast, String::new())
+    build_output(reflection_info, ast, IrString::new())
 }
 
 fn build_output(
     reflection_info: reflection::Info,
     ast: *mut ffi::TIntermBlock,
-    output_source: String,
+    output_source: IrString,
 ) -> ffi::Output {
     ffi::Output {
         ast,
@@ -777,9 +781,9 @@ fn common_post_variable_collection_transforms(ir: &mut IR, options: &Options) {
     }
 }
 
-fn initialize_global_pool_index_workaround() {
-    ffi::initialize_global_pool_index();
+fn initialize_global_pool_index_workaround(caller_id: usize) -> bool {
+    ffi::initialize_global_pool_index(caller_id)
 }
-fn free_global_pool_index_workaround() {
-    ffi::free_global_pool_index();
+fn free_global_pool_index_workaround(caller_id: usize) {
+    ffi::free_global_pool_index(caller_id);
 }
