@@ -261,12 +261,12 @@ declare_args() {
   # Enables the OpenCL pass-through back end
   angle_enable_cl_passthrough = angle_enable_cl
 
-  # Disable WGPU backend by default on Android, Fuchsia, WinUWP, and Win MSVC.
-  # X11 or Wayland is required on Linux. Android builds can opt in explicitly
-  # with angle_enable_wgpu = true (requires checkout_angle_dawn_deps).
+  # Disable WGPU backend on Fuchsia, WinUWP, and Win MSVC. X11 or Wayland is
+  # required on Linux. Android requires checkout_angle_dawn_deps and is enabled
+  # by default when Dawn is available.
   # anglebug.com/42266968
   angle_enable_wgpu =
-      !is_official_build && !(is_android || is_fuchsia || angle_is_winuwp) &&
+      !is_official_build && !(is_fuchsia || angle_is_winuwp) &&
       (!is_win || is_clang) &&
       (!is_linux || angle_use_x11 || angle_use_wayland) &&
       defined(angle_dawn_dir) && checkout_angle_dawn_deps
