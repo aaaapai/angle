@@ -96,8 +96,15 @@ Compiler::Compiler(rx::GLImplFactory *implFactory, const State &state)
     mResources.NV_shader_noperspective_interpolation =
         extensions.shaderNoperspectiveInterpolationNV;
     mResources.ARB_texture_rectangle = extensions.textureRectangleANGLE;
-    mResources.EXT_gpu_shader5       = extensions.gpuShader5EXT;
-    mResources.OES_gpu_shader5       = extensions.gpuShader5OES;
+    // GL_EXT_gpu_shader5 / GL_OES_gpu_shader5
+    //
+    // The extension can be exposed to applications even when the backend does not support every
+    // SPIR-V capability it requires.  The shader translator must not be told that the extension
+    // is available in that case: it would generate SPIR-V the driver cannot execute.  With the
+    // resource flag cleared, shaders that use the extension fail to compile with a clear
+    // "extension is not supported" error instead.
+    mResources.EXT_gpu_shader5 = extensions.gpuShader5EXT && caps.supportsGPUShader5;
+    mResources.OES_gpu_shader5 = extensions.gpuShader5OES && caps.supportsGPUShader5;
     mResources.OES_shader_io_blocks  = extensions.shaderIoBlocksOES;
     mResources.EXT_shader_io_blocks  = extensions.shaderIoBlocksEXT;
     mResources.OES_texture_storage_multisample_2d_array =
@@ -110,7 +117,12 @@ Compiler::Compiler(rx::GLImplFactory *implFactory, const State &state)
     mResources.ANGLE_texture_multisample        = extensions.textureMultisampleANGLE;
     mResources.APPLE_clip_distance              = extensions.clipDistanceAPPLE;
     // OES_shader_multisample_interpolation
-    mResources.OES_shader_multisample_interpolation = extensions.shaderMultisampleInterpolationOES;
+    //
+    // As with GL_EXT_gpu_shader5 above, the extension may be exposed without the backend being
+    // able to execute it.  Sample-rate shading requires the sampleRateShading feature; without
+    // it the translator would emit sample-rate built-ins the driver cannot handle.
+    mResources.OES_shader_multisample_interpolation =
+        extensions.shaderMultisampleInterpolationOES && caps.supportsSampleRateShading;
     mResources.OES_shader_image_atomic              = extensions.shaderImageAtomicOES;
     mResources.EXT_frag_depth        = extensions.fragDepthEXT;
 
@@ -127,6 +139,9 @@ Compiler::Compiler(rx::GLImplFactory *implFactory, const State &state)
     mResources.EXT_multisampled_render_to_texture2 = extensions.multisampledRenderToTexture2EXT;
 
     // OES_texture_cube_map_array
+    //
+    // Sampling from a cube map array is a core Vulkan capability (the imageCubeArray feature
+    // only governs storage cube array images), so no capability gate is needed here.
     mResources.OES_texture_cube_map_array = extensions.textureCubeMapArrayOES;
     mResources.EXT_texture_cube_map_array = extensions.textureCubeMapArrayEXT;
 
@@ -182,7 +197,25 @@ Compiler::Compiler(rx::GLImplFactory *implFactory, const State &state)
     mResources.MaxVertexUniformBlocks   = caps.maxShaderUniformBlocks[gl::ShaderType::Vertex];
 
     // EXT_blend_func_extended
-    mResources.EXT_blend_func_extended  = extensions.blendFuncExtendedEXT;
+    //
+    // The extension is exposed to applications even when the backend cannot execute dual-source
+    // blending natively: the per-draw-buffer blend function part is emulated with per-attachment
+    // blend state, and the SRC1_* blend factors are approximated with their non-secondary
+    // counterparts.
+    //
+    // The shader translator must not be told that dual-source fragment outputs are available when
+    // the backend cannot execute them: it would emit dual-source fragment outputs (SPIR-V Index 1
+    // decorations) that the backend cannot execute.  The translator also refuses to initialize
+    // when the extension is enabled with a zero dual-source limit, which would break every shader
+    // compile (see TCompiler::initBuiltInSymbolTable).
+    //
+    // When the backend cannot execute dual-source fragment outputs natively, they are emulated by
+    // evaluating the blend equation in the fragment shader (see EmulateDualSourceBlending).  The
+    // translator is told about the extension in that case as well, so that shaders using it
+    // compile.
+    mResources.EXT_blend_func_extended =
+        extensions.blendFuncExtendedEXT &&
+        (caps.supportsDualSourceFragmentOutputs || caps.supportsDualSourceBlendingEmulation);
     mResources.MaxDualSourceDrawBuffers = caps.maxDualSourceDrawBuffers;
 
     // EXT_conservative_depth
@@ -203,14 +236,25 @@ Compiler::Compiler(rx::GLImplFactory *implFactory, const State &state)
     mResources.EXT_fragment_shading_rate_primitive = extensions.fragmentShadingRatePrimitiveEXT;
 
     // OES_sample_variables
-    mResources.OES_sample_variables = extensions.sampleVariablesOES;
+    //
+    // The sample variables built-ins require the sampleRateShading feature and a large enough
+    // maximum sample count.  The extension can still be exposed to applications, but the shader
+    // translator must not be told that the built-ins exist when the backend cannot execute them.
+    mResources.OES_sample_variables = extensions.sampleVariablesOES && caps.supportsSampleVariables;
     mResources.MaxSamples           = caps.maxSamples;
 
     // ANDROID_extension_pack_es31a
     mResources.ANDROID_extension_pack_es31a = extensions.extensionPackEs31aANDROID;
 
     // KHR_blend_equation_advanced
-    mResources.KHR_blend_equation_advanced = extensions.blendEquationAdvancedKHR;
+    //
+    // The extension is executed natively when the backend supports the Vulkan extension, and
+    // emulated with framebuffer fetch otherwise.  When neither is available the extension is
+    // still exposed, but the shader translator is told that advanced blend equations are
+    // unavailable so that shaders using them fail to compile instead of silently blending with
+    // the wrong equation.
+    mResources.KHR_blend_equation_advanced =
+        extensions.blendEquationAdvancedKHR && caps.supportsBlendOperationAdvanced;
 
     // GLSL ES 3.1 constants
     mResources.MaxProgramTextureGatherOffset    = caps.maxProgramTextureGatherOffset;

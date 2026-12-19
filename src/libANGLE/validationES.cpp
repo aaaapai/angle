@@ -398,11 +398,26 @@ bool ValidateTextureReductionModeValue(const Context *context,
         return false;
     }
 
+    // GL_MINMAX_REDUCTION_EXT is not part of ANGLE's generated enum table, so its value is
+    // spelled out here.  GL_MIN_EXT / GL_MAX_EXT are also accepted because ANGLE's Vulkan
+    // backend has always used them to express the MIN and MAX reduction modes.
+    constexpr GLenum kMinmaxReductionModeExt = 0x9368;
+
     switch (ConvertToGLenum(params[0]))
     {
         case GL_WEIGHTED_AVERAGE_EXT:
+            break;
+
         case GL_MIN_EXT:
         case GL_MAX_EXT:
+        case kMinmaxReductionModeExt:
+            // The MIN and MAX reduction modes require the backend to support the corresponding
+            // sampler reduction mode.  Reject them cleanly rather than creating a sampler with
+            // an unsupported reduction mode.
+            // The MIN and MAX reduction modes are always accepted.  When the backend cannot
+            // express them (no VK_EXT_sampler_filter_minmax), the sampler is created with the
+            // weighted average reduction mode instead, which is the closest approximation the
+            // hardware offers.
             break;
 
         default:

@@ -144,9 +144,9 @@ VkBlendOp UnpackBlendOp(uint8_t packedBlendOp)
     return static_cast<VkBlendOp>(packedBlendOp + VK_BLEND_OP_ZERO_EXT);
 }
 
-uint8_t PackGLBlendFactor(gl::BlendFactorType blendFactor)
+uint8_t PackGLBlendFactor(gl::BlendFactorType blendFactor, bool supportsDualSourceBlending)
 {
-    return static_cast<uint8_t>(gl_vk::GetBlendFactor(blendFactor));
+    return static_cast<uint8_t>(gl_vk::GetBlendFactor(blendFactor, supportsDualSourceBlending));
 }
 
 // A struct that contains render pass information derived from RenderPassDesc.  It contains dynamic
@@ -4317,40 +4317,58 @@ void GraphicsPipelineDesc::setBlendEnabled(gl::DrawBufferMask blendEnabledMask)
 }
 
 void GraphicsPipelineDesc::setBlendEquations(const gl::BlendStateExt &blendStateExt,
-                                             gl::DrawBufferMask attachmentMask)
+                                             gl::DrawBufferMask attachmentMask,
+                                             bool supportsIndependentBlend)
 {
     for (size_t attachmentIndex : attachmentMask)
     {
+        // Without the independentBlend feature the Vulkan specification allows the implementation
+        // to apply a single blend state to all color attachments.  The per-draw-buffer blend
+        // equations (GL_OES_draw_buffers_indexed) are emulated by unifying every attachment onto
+        // the blend state of draw buffer 0.
+        const size_t sourceIndex = supportsIndependentBlend ? attachmentIndex : 0;
+
         PackedColorBlendAttachmentState &blendAttachmentState =
             mFragmentOutput.blend.attachments[attachmentIndex];
         blendAttachmentState.colorBlendOp =
-            PackGLBlendOp(blendStateExt.getEquationColorIndexed(attachmentIndex));
+            PackGLBlendOp(blendStateExt.getEquationColorIndexed(sourceIndex));
         blendAttachmentState.alphaBlendOp =
-            PackGLBlendOp(blendStateExt.getEquationAlphaIndexed(attachmentIndex));
+            PackGLBlendOp(blendStateExt.getEquationAlphaIndexed(sourceIndex));
     }
 }
 
 void GraphicsPipelineDesc::setBlendFuncs(const gl::BlendStateExt &blendStateExt,
-                                         gl::DrawBufferMask attachmentMask)
+                                         gl::DrawBufferMask attachmentMask,
+                                         bool supportsIndependentBlend,
+                                         bool supportsDualSourceBlending)
 {
     for (size_t attachmentIndex : attachmentMask)
     {
+        // See the comment in setBlendEquations.
+        const size_t sourceIndex = supportsIndependentBlend ? attachmentIndex : 0;
+
         PackedColorBlendAttachmentState &blendAttachmentState =
             mFragmentOutput.blend.attachments[attachmentIndex];
         blendAttachmentState.srcColorBlendFactor =
-            PackGLBlendFactor(blendStateExt.getSrcColorIndexed(attachmentIndex));
+            PackGLBlendFactor(blendStateExt.getSrcColorIndexed(sourceIndex),
+                              supportsDualSourceBlending);
         blendAttachmentState.dstColorBlendFactor =
-            PackGLBlendFactor(blendStateExt.getDstColorIndexed(attachmentIndex));
+            PackGLBlendFactor(blendStateExt.getDstColorIndexed(sourceIndex),
+                              supportsDualSourceBlending);
         blendAttachmentState.srcAlphaBlendFactor =
-            PackGLBlendFactor(blendStateExt.getSrcAlphaIndexed(attachmentIndex));
+            PackGLBlendFactor(blendStateExt.getSrcAlphaIndexed(sourceIndex),
+                              supportsDualSourceBlending);
         blendAttachmentState.dstAlphaBlendFactor =
-            PackGLBlendFactor(blendStateExt.getDstAlphaIndexed(attachmentIndex));
+            PackGLBlendFactor(blendStateExt.getDstAlphaIndexed(sourceIndex),
+                              supportsDualSourceBlending);
     }
 }
 
 void GraphicsPipelineDesc::resetBlendFuncsAndEquations(const gl::BlendStateExt &blendStateExt,
                                                        gl::DrawBufferMask previousAttachmentsMask,
-                                                       gl::DrawBufferMask newAttachmentsMask)
+                                                       gl::DrawBufferMask newAttachmentsMask,
+                                                       bool supportsIndependentBlend,
+                                                       bool supportsDualSourceBlending)
 {
     // A framebuffer with attachments in P was bound, and now one with attachments in N is bound.
     // We need to clear blend funcs and equations for attachments in P that are not in N.  That is
@@ -4374,8 +4392,9 @@ void GraphicsPipelineDesc::resetBlendFuncsAndEquations(const gl::BlendStateExt &
 
     if (attachmentsToAdd.any())
     {
-        setBlendFuncs(blendStateExt, attachmentsToAdd);
-        setBlendEquations(blendStateExt, attachmentsToAdd);
+        setBlendFuncs(blendStateExt, attachmentsToAdd, supportsIndependentBlend,
+                      supportsDualSourceBlending);
+        setBlendEquations(blendStateExt, attachmentsToAdd, supportsIndependentBlend);
     }
 }
 
@@ -5414,12 +5433,18 @@ void SamplerDesc::update(Renderer *renderer,
 
     // Reduction mode is only forwarded to Vulkan when the device supports
     // VK_EXT_sampler_filter_minmax; otherwise weighted average is used as a fallback.
+    //
+    // GL_MINMAX_REDUCTION_EXT is not part of ANGLE's generated enum table, so its value is
+    // spelled out here.  GL_MIN_EXT / GL_MAX_EXT are also accepted for backwards compatibility
+    // with the values ANGLE has historically used for the MIN and MAX reduction modes.
+    constexpr GLenum kMinmaxReductionModeExt = 0x9368;
     uint16_t reductionMode = 0;
     if (featuresVk.supportsSamplerFilterMinmax.enabled)
     {
         switch (samplerState.getReductionMode())
         {
             case GL_MIN_EXT:
+            case kMinmaxReductionModeExt:
                 reductionMode = static_cast<uint16_t>(VK_SAMPLER_REDUCTION_MODE_MIN_EXT);
                 break;
             case GL_MAX_EXT:

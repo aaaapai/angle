@@ -183,7 +183,8 @@ bool ColorNeedsInputAttachmentUsage(const angle::FeaturesVk &features)
 {
     return features.supportsShaderFramebufferFetch.enabled ||
            features.supportsShaderFramebufferFetchNonCoherent.enabled ||
-           features.emulateAdvancedBlendEquations.enabled;
+           features.emulateAdvancedBlendEquations.enabled ||
+           features.emulateDualSourceBlending.enabled;
 }
 
 bool DepthStencilNeedsInputAttachmentUsage(const angle::FeaturesVk &features)

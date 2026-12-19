@@ -3746,8 +3746,15 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicColorBlendEnable(
         const bool isEmulatedAdvancedBlend =
             advancedBlendMask[colorIndexGL] && getFeatures().emulateAdvancedBlendEquations.enabled;
 
-        const VkBool32 colorBlendEnable =
-            enabledBlend[colorIndexGL] && !isInt && !isEmulatedAdvancedBlend;
+        // Dual-source blending is emulated in the shader as well.  In that case the fixed-function
+        // blending must be disabled for the attachment that receives the blended result, which is
+        // always the first color attachment.
+        const bool isEmulatedDualSourceBlend =
+            colorIndexGL == 0 && mDualSourceBlendingActive &&
+            getFeatures().emulateDualSourceBlending.enabled;
+
+        const VkBool32 colorBlendEnable = enabledBlend[colorIndexGL] && !isInt &&
+                                          !isEmulatedAdvancedBlend && !isEmulatedDualSourceBlend;
         mRenderPassCommandBuffer->setColorBlendEnable(static_cast<uint32_t>(colorIndexGL), 1,
                                                       &colorBlendEnable);
     }
@@ -3825,14 +3832,18 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicColorBlendEquation(
         {
             VkColorBlendEquationEXT blendEquation = {};
             blendEquation.srcColorBlendFactor =
-                gl_vk::GetBlendFactor(blendStateExt.getSrcColorIndexed(colorIndexGL));
+                gl_vk::GetBlendFactor(blendStateExt.getSrcColorIndexed(colorIndexGL),
+                                      getNativeCaps().supportsDualSourceFragmentOutputs);
             blendEquation.dstColorBlendFactor =
-                gl_vk::GetBlendFactor(blendStateExt.getDstColorIndexed(colorIndexGL));
+                gl_vk::GetBlendFactor(blendStateExt.getDstColorIndexed(colorIndexGL),
+                                      getNativeCaps().supportsDualSourceFragmentOutputs);
             blendEquation.colorBlendOp = isAdvancedBlend ? VK_BLEND_OP_ADD : colorBlendOp;
             blendEquation.srcAlphaBlendFactor =
-                gl_vk::GetBlendFactor(blendStateExt.getSrcAlphaIndexed(colorIndexGL));
+                gl_vk::GetBlendFactor(blendStateExt.getSrcAlphaIndexed(colorIndexGL),
+                                      getNativeCaps().supportsDualSourceFragmentOutputs);
             blendEquation.dstAlphaBlendFactor =
-                gl_vk::GetBlendFactor(blendStateExt.getDstAlphaIndexed(colorIndexGL));
+                gl_vk::GetBlendFactor(blendStateExt.getDstAlphaIndexed(colorIndexGL),
+                                      getNativeCaps().supportsDualSourceFragmentOutputs);
             blendEquation.alphaBlendOp =
                 isAdvancedBlend
                     ? VK_BLEND_OP_ADD
@@ -5817,7 +5828,16 @@ void ContextVk::updateBlendEnabled()
         // Filter out blend for disabled attachments.  If advanced blend is enabled, Vulkan
         // forbids blend from being specified on the other attachments (same as GL, but GL
         // ignores blend on disabled attachments).
-        mGraphicsPipelineDesc->setBlendEnabled(enabledBlend & framebufferMask);
+        gl::DrawBufferMask blendEnabled = enabledBlend & framebufferMask;
+
+        // When dual-source blending is emulated in the shader, the fixed-function blending must be
+        // disabled for the first color attachment.
+        if (mDualSourceBlendingActive)
+        {
+            blendEnabled.reset(0);
+        }
+
+        mGraphicsPipelineDesc->setBlendEnabled(blendEnabled);
     }
 }
 
@@ -5843,8 +5863,10 @@ void ContextVk::updateBlendFuncsAndEquationsOnFramebufferChange()
     }
     else
     {
-        mGraphicsPipelineDesc->resetBlendFuncsAndEquations(
-            mState.getBlendStateExt(), previousAttachmentsMask, newAttachmentsMask);
+        mGraphicsPipelineDesc->resetBlendFuncsAndEquations(mState.getBlendStateExt(),
+                                                      previousAttachmentsMask, newAttachmentsMask,
+                                                      getNativeCaps().supportsIndependentBlend,
+                                                      getNativeCaps().supportsDualSourceFragmentOutputs);
 
         // This function may be called outside of ContextVk::syncState, and so invalidates the
         // graphics pipeline.
@@ -6235,8 +6257,10 @@ void ContextVk::updateBlendFuncs()
     }
     else
     {
-        mGraphicsPipelineDesc->setBlendFuncs(
-            mState.getBlendStateExt(), getDrawFramebuffer()->getState().getColorAttachmentsMask());
+        mGraphicsPipelineDesc->setBlendFuncs(mState.getBlendStateExt(),
+                                           getDrawFramebuffer()->getState().getColorAttachmentsMask(),
+                                           getNativeCaps().supportsIndependentBlend,
+                                           getNativeCaps().supportsDualSourceFragmentOutputs);
     }
 }
 
@@ -6252,7 +6276,8 @@ void ContextVk::updateBlendEquations(const gl::ProgramExecutable *executable)
     else
     {
         mGraphicsPipelineDesc->setBlendEquations(
-            mState.getBlendStateExt(), getDrawFramebuffer()->getState().getColorAttachmentsMask());
+            mState.getBlendStateExt(), getDrawFramebuffer()->getState().getColorAttachmentsMask(),
+            getNativeCaps().supportsIndependentBlend);
     }
     updateAdvancedBlendEquations(executable);
 }
@@ -6290,6 +6315,68 @@ void ContextVk::updateAdvancedBlendEquations(const gl::ProgramExecutable *execut
             // Set all for simplicity.
             mDirtyColorBlendEnables.set();
         }
+    }
+}
+
+void ContextVk::updateDualSourceBlending(const gl::ProgramExecutable *executable)
+{
+    if (!getFeatures().emulateDualSourceBlending.enabled)
+    {
+        return;
+    }
+
+    const gl::BlendStateExt &blendStateExt = mState.getBlendStateExt();
+
+    // Dual-source blending is only supported on color attachment zero, and it requires the
+    // fragment shader to have a secondary color output.
+    const bool hasSecondaryOutput =
+        executable != nullptr && executable->getActiveSecondaryOutputVariablesMask().test(0);
+
+    // The emulated blend equation only supports the core blend equations.  When an advanced
+    // equation is used, dual-source blending is not emulated and the SRC1_* factors are
+    // approximated instead.
+    const bool supportedEquation = !blendStateExt.getUsesAdvancedBlendEquationMask().test(0);
+
+    // If the program itself uses advanced blend equations, ANGLE's advanced blend emulation is in
+    // charge of the blending and it has no knowledge of the secondary color, so dual-source
+    // blending cannot be emulated either.
+    const bool programUsesAdvancedBlend =
+        executable != nullptr && executable->getAdvancedBlendEquations().any();
+
+    const bool dualSourceActive = hasSecondaryOutput && mState.isBlendEnabled() &&
+                                  blendStateExt.getUsesExtendedBlendFactorMask().test(0) &&
+                                  supportedEquation && !programUsesAdvancedBlend;
+
+    if (dualSourceActive != mDualSourceBlendingActive)
+    {
+        mDualSourceBlendingActive = dualSourceActive;
+
+        // The blend is performed by the fragment shader, so the fixed-function blending must be
+        // disabled for color attachment zero.
+        updateBlendEnabled();
+
+        if (!getFeatures().supportsColorBlendEnableDynamicState.enabled)
+        {
+            // The blend enable is part of the pipeline state, so the pipeline must be recreated.
+            invalidateCurrentGraphicsPipeline();
+        }
+    }
+
+    // Communicate the blend state to the shader.  The shader only performs the blend when the
+    // state says so, so that a single compiled shader can be used with and without dual-source
+    // blending.
+    if (mGraphicsDriverUniforms.updateDualSourceBlend(
+            gl_vk::GetDualSourceBlendState(blendStateExt, dualSourceActive)))
+    {
+        mGraphicsDirtyBits.set(DIRTY_BIT_DRIVER_UNIFORMS);
+    }
+
+    // The constant color is used by the GL_CONSTANT_COLOR blend factors.
+    const angle::ColorF &blendColor = mState.getBlendColor();
+    if (mGraphicsDriverUniforms.updateBlendColor(
+            {blendColor.red, blendColor.green, blendColor.blue, blendColor.alpha}))
+    {
+        mGraphicsDirtyBits.set(DIRTY_BIT_DRIVER_UNIFORMS);
     }
 }
 
@@ -6567,15 +6654,19 @@ angle::Result ContextVk::syncState(const gl::Context *context,
                 updateBlendEnabled();
                 updateDither();
                 updateAdvancedBlendEquations(programExecutable);
+                updateDualSourceBlending(programExecutable);
                 break;
             case gl::state::DIRTY_BIT_BLEND_COLOR:
                 mGraphicsDirtyBits.set(DIRTY_BIT_DYNAMIC_BLEND_CONSTANTS);
+                updateDualSourceBlending(programExecutable);
                 break;
             case gl::state::DIRTY_BIT_BLEND_FUNCS:
                 updateBlendFuncs();
+                updateDualSourceBlending(programExecutable);
                 break;
             case gl::state::DIRTY_BIT_BLEND_EQUATIONS:
                 updateBlendEquations(programExecutable);
+                updateDualSourceBlending(programExecutable);
                 break;
             case gl::state::DIRTY_BIT_COLOR_MASK:
                 updateColorMasks();
@@ -6904,6 +6995,7 @@ angle::Result ContextVk::syncState(const gl::Context *context,
                 ASSERT(programExecutable);
                 invalidateCurrentDefaultUniforms();
                 updateAdvancedBlendEquations(programExecutable);
+                updateDualSourceBlending(programExecutable);
                 vk::GetImpl(programExecutable)->onProgramBind();
                 static_assert(gl::state::DIRTY_BIT_UNIFORM_BUFFER_BINDINGS >
                                   gl::state::DIRTY_BIT_PROGRAM_EXECUTABLE,
@@ -7998,9 +8090,10 @@ void ContextVk::framebufferFetchBarrier()
 
 void ContextVk::blendBarrier()
 {
-    if (getFeatures().emulateAdvancedBlendEquations.enabled)
+    if (getFeatures().emulateAdvancedBlendEquations.enabled ||
+        getFeatures().emulateDualSourceBlending.enabled)
     {
-        // When emulated, advanced blend is implemented through framebuffer fetch.
+        // When emulated, blending is implemented through framebuffer fetch.
         framebufferFetchBarrier();
     }
     else

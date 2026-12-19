@@ -2087,7 +2087,7 @@ VkBlendOp GetBlendOp(const gl::BlendEquationType blendOp)
     }
 }
 
-VkBlendFactor GetBlendFactor(const gl::BlendFactorType blendFactor)
+VkBlendFactor GetBlendFactor(const gl::BlendFactorType blendFactor, bool supportsDualSourceBlending)
 {
     switch (blendFactor)
     {
@@ -2122,17 +2122,60 @@ VkBlendFactor GetBlendFactor(const gl::BlendFactorType blendFactor)
         case gl::BlendFactorType::OneMinusConstantAlpha:
             return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
         case gl::BlendFactorType::Src1Color:
-            return VK_BLEND_FACTOR_SRC1_COLOR;
+            // The secondary color blend factors are only valid when the device supports the
+            // dualSrcBlend feature.  Without it there is no secondary color, and the closest
+            // approximation is the primary color.
+            return supportsDualSourceBlending ? VK_BLEND_FACTOR_SRC1_COLOR
+                                              : VK_BLEND_FACTOR_SRC_COLOR;
         case gl::BlendFactorType::Src1Alpha:
-            return VK_BLEND_FACTOR_SRC1_ALPHA;
+            return supportsDualSourceBlending ? VK_BLEND_FACTOR_SRC1_ALPHA
+                                              : VK_BLEND_FACTOR_SRC_ALPHA;
         case gl::BlendFactorType::OneMinusSrc1Color:
-            return VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR;
+            return supportsDualSourceBlending ? VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR
+                                              : VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
         case gl::BlendFactorType::OneMinusSrc1Alpha:
-            return VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA;
+            return supportsDualSourceBlending ? VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA
+                                              : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
         default:
             UNREACHABLE();
             return VK_BLEND_FACTOR_ZERO;
     }
+}
+
+uint32_t GetDualSourceBlendState(const gl::BlendStateExt &blendStateExt, bool enabled)
+{
+    uint32_t state = 0;
+    if (!enabled)
+    {
+        return state;
+    }
+
+    auto setField = [&state](uint32_t value, uint32_t offset, uint32_t mask) {
+        state = (state & ~(mask << offset)) | ((value & mask) << offset);
+    };
+
+    setField(static_cast<uint32_t>(blendStateExt.getSrcColorIndexed(0)),
+             sh::vk::kDriverUniformsDualSourceSrcColorFactorOffset,
+             sh::vk::kDriverUniformsDualSourceSrcColorFactorMask);
+    setField(static_cast<uint32_t>(blendStateExt.getDstColorIndexed(0)),
+             sh::vk::kDriverUniformsDualSourceDstColorFactorOffset,
+             sh::vk::kDriverUniformsDualSourceDstColorFactorMask);
+    setField(static_cast<uint32_t>(blendStateExt.getSrcAlphaIndexed(0)),
+             sh::vk::kDriverUniformsDualSourceSrcAlphaFactorOffset,
+             sh::vk::kDriverUniformsDualSourceSrcAlphaFactorMask);
+    setField(static_cast<uint32_t>(blendStateExt.getDstAlphaIndexed(0)),
+             sh::vk::kDriverUniformsDualSourceDstAlphaFactorOffset,
+             sh::vk::kDriverUniformsDualSourceDstAlphaFactorMask);
+    setField(static_cast<uint32_t>(blendStateExt.getEquationColorIndexed(0)),
+             sh::vk::kDriverUniformsDualSourceColorEquationOffset,
+             sh::vk::kDriverUniformsDualSourceColorEquationMask);
+    setField(static_cast<uint32_t>(blendStateExt.getEquationAlphaIndexed(0)),
+             sh::vk::kDriverUniformsDualSourceAlphaEquationOffset,
+             sh::vk::kDriverUniformsDualSourceAlphaEquationMask);
+
+    state |= sh::vk::kDriverUniformsDualSourceEnabledBit;
+
+    return state;
 }
 
 void GetOffset(const gl::Offset &glOffset, VkOffset3D *vkOffset)

@@ -376,6 +376,71 @@ struct Caps
 
     // GL_EXT_blend_func_extended
     GLuint maxDualSourceDrawBuffers = 8;
+    // Whether the backend can actually execute dual-source blending, i.e. dual-source fragment
+    // outputs (SPIR-V Index 1) and SRC1_* blend factors.
+    //
+    // This stays true even on devices that cannot execute dual-source blending natively: the
+    // per-draw-buffer blend functions are emulated with per-attachment blend state and the
+    // SRC1_* blend factors are approximated with their non-secondary counterparts, so refusing
+    // the requests would be worse than approximating them.  See
+    // supportsDualSourceFragmentOutputs for the narrower capability that is required to compile
+    // a shader with a dual-source fragment output.
+    bool supportsDualSourceBlending = true;
+
+    // Whether the backend can natively execute dual-source fragment outputs, i.e. SPIR-V
+    // Index 1 decorations and the VK_BLEND_FACTOR_SRC1_* blend factors.  This is separate from
+    // the capability above: GL_EXT_blend_func_extended and the per-draw-buffer blend functions
+    // stay available either way, but a shader that declares a dual-source fragment output can
+    // only be compiled when the backend can execute it, either natively or through the
+    // framebuffer-fetch based emulation.
+    bool supportsDualSourceFragmentOutputs = true;
+
+    // Whether the backend can emulate dual-source blending by evaluating the blend equation in
+    // the fragment shader and reading back the destination color with framebuffer fetch.  This is
+    // used when the backend cannot execute dual-source fragment outputs natively.
+    bool supportsDualSourceBlendingEmulation = false;
+
+    // Backend capability flags.
+    //
+    // An extension may be exposed to applications even when the backend cannot execute the
+    // corresponding feature natively.  In that case the frontend either emulates the feature or
+    // rejects the request with a clean GL error / shader compile error, rather than issuing
+    // commands the driver cannot execute.  These flags describe what the backend can *actually*
+    // do; the frontend and the shader translator use them to decide which features are safe to
+    // expose and which must be refused.  They are all "true" by default so that backends which do
+    // not need to opt out keep their existing behaviour.
+    //
+    // GL_OES_draw_buffers_indexed / GL_EXT_draw_buffers_indexed
+    // Whether the backend can execute per-attachment (independent) blend state.
+    bool supportsIndependentBlend = true;
+    // GL_EXT_texture_filter_minmax
+    // Whether the backend can express the MIN/MAX texture reduction modes.
+    bool supportsSamplerFilterMinmax = true;
+    // GL_EXT_gpu_shader5 / GL_OES_gpu_shader5
+    // Whether the backend supports the SPIR-V capabilities required by the extension.
+    bool supportsGPUShader5 = true;
+    // GL_OES_texture_cube_map_array / GL_EXT_texture_cube_map_array
+    // Whether the backend can sample cube map array textures.
+    bool supportsImageCubeArray = true;
+    // GL_OES_sample_shading
+    // Whether the backend supports sample-rate shading.
+    bool supportsSampleRateShading = true;
+    // GL_OES_sample_variables
+    // Whether the backend supports the sample variables built-ins.
+    bool supportsSampleVariables = true;
+    // GL_KHR_blend_equation_advanced
+    // Whether the backend can execute the advanced blend equations (natively or emulated).
+    bool supportsBlendOperationAdvanced = true;
+    // GL_OES_shader_atomic / GL_EXT_shader_atomic
+    // Whether the backend can execute atomic operations on buffers and images.
+    bool supportsShaderAtomics = true;
+    // GL_EXT_texture_norm16
+    // Whether the 16-bit normalized formats can also be used as buffer textures.  They can always
+    // be used as regular textures and renderbuffers.
+    bool supportsNorm16BufferTexture = true;
+    // GL_ANGLE_yuv_internal_format
+    // Whether the backend can sample YUV internal formats.
+    bool supportsYUVConversion = true;
 
     // GL_EXT_texture_filter_anisotropic
     GLfloat maxTextureAnisotropy = 0.0f;

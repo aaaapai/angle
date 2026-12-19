@@ -5596,6 +5596,12 @@ gl::Version Renderer::getMaxSupportedESVersion() const
     // Historically missing optional Vulkan features would downgrade the reported GLES version.
     // Instead, emulate the missing behavior in software where possible and keep reporting
     // ES 3.2; only warn once about any unmet requirement so release builds still surface it.
+    //
+    // The extensions required by ES 3.2 are exposed unconditionally.  When the backend cannot
+    // execute some of them natively the missing functionality is emulated (per-attachment blend
+    // state, framebuffer-fetch advanced blend, atomic counters through SSBOs, ...) or the shader
+    // translator rejects the affected shaders.  The reported ES version is never capped: the
+    // version has to stay at 3.2 for applications that gate features on it.
     if (!CanSupportGLES32(mNativeExtensions))
     {
         ALWAYS_WARN_ONCE(
@@ -5647,13 +5653,9 @@ gl::Version Renderer::getMaxSupportedESVersion() const
             "software sample locations");
     }
 
-    // If independentBlend is not supported, ANGLE emulates per-attachment blend state.
-    if (!mPhysicalDeviceFeatures.independentBlend)
-    {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: independentBlend feature unavailable; emulating independent blending and "
-            "continuing with ES 3.2");
-    }
+    // If independentBlend is not supported, ANGLE emulates per-attachment blend state by
+    // unifying every attachment onto draw buffer 0.  The capability is reported in
+    // gl::Caps::supportsIndependentBlend and the warning is issued where it is determined.
 
     // If the Vulkan transform feedback extension is not present, ANGLE uses an emulation path
     // that requires vertexPipelineStoresAndAtomics (or a software fallback in this fork).
@@ -6742,6 +6744,14 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     ANGLE_FEATURE_CONDITION(
         &mFeatures, emulateAdvancedBlendEquations,
         !mFeatures.supportsBlendOperationAdvanced.enabled && supportsFramebufferFetchInSurface);
+
+    // GL_EXT_blend_func_extended dual-source blending is emulated when the Vulkan dualSrcBlend
+    // feature is not available.  The emulation reads back the destination color with framebuffer
+    // fetch and evaluates the blend equation in the fragment shader, so it requires the same
+    // functionality as the advanced blend emulation.
+    ANGLE_FEATURE_CONDITION(
+        &mFeatures, emulateDualSourceBlending,
+        !mPhysicalDeviceFeatures.dualSrcBlend && supportsFramebufferFetchInSurface);
 
     // GL_KHR_blend_equation_advanced_coherent ensures that the blending operations are performed in
     // API primitive order.

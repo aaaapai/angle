@@ -1559,6 +1559,7 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     void updateBlendFuncs();
     void updateBlendEquations(const gl::ProgramExecutable *executable);
     void updateAdvancedBlendEquations(const gl::ProgramExecutable *executable);
+    void updateDualSourceBlending(const gl::ProgramExecutable *executable);
 
     void updateDither();
 
@@ -1605,6 +1606,11 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     gl::DrawBufferMask mDirtyColorBlendEnables;
     gl::DrawBufferMask mDirtyColorBlendEquations;
     gl::DrawBufferMask mDirtyColorWriteMasks;
+
+    // Whether GL_EXT_blend_func_extended dual-source blending is currently performed by the
+    // fragment shader instead of the fixed-function blender.  Only color attachment zero can use
+    // dual-source blending.
+    bool mDualSourceBlendingActive = false;
 
     WindowSurfaceVk *mCurrentWindowSurface;
     // Records the current rotation of the surface (draw/read) framebuffer, derived from

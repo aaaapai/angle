@@ -722,6 +722,12 @@ struct FeaturesVk : FeatureSetBase
         &members,
     };
 
+    FeatureInfo emulateDualSourceBlending = {
+        "emulateDualSourceBlending",
+        FeatureCategory::VulkanFeatures,
+        &members,
+    };
+
     FeatureInfo doubleDepthBiasConstantFactor = {
         "doubleDepthBiasConstantFactor",
         FeatureCategory::VulkanWorkarounds,

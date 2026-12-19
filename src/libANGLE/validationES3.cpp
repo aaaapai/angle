@@ -399,6 +399,11 @@ bool ValidateES3TexImageParametersBase(const Context *context,
 
     if (gl::IsYuvFormat(format))
     {
+        // The extension is always exposed.  When the backend cannot convert YUV samples natively
+        // the driver reports the failure when the image is created, which is preferable to
+        // rejecting the format outright: Vulkan requires VK_KHR_sampler_ycbcr_conversion since
+        // 1.1, so this only affects devices without it.
+
         // According to ANGLE_yuv_internal_format, the texture needs to be an immutable
         // texture, texture target can only be TEXTURE_2D and there is no mipmap support
         if (!context->getExtensions().yuvInternalFormatANGLE || !isSubImage ||
@@ -1229,6 +1234,10 @@ bool ValidateES3TexStorageParametersFormat(const Context *context,
             ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, kInvalidInternalFormat, internalformat);
             return false;
         }
+
+        // The extension is always exposed.  When the backend cannot convert YUV samples natively
+        // the driver reports the failure when the image is created, which is preferable to
+        // rejecting the format outright.
 
         if (target != TextureType::_2D)
         {

@@ -429,13 +429,20 @@ void Renderer::ensureCapsInitialized() const
     // Enable EXT_blend_minmax
     mNativeExtensions.blendMinmaxEXT = true;
 
-    // Enable OES/EXT_draw_buffers_indexed.  Per-attachment blend state is emulated when the
-    // device does not provide independentBlend.
-    if (mPhysicalDeviceFeatures.independentBlend != VK_TRUE)
+    // Enable OES/EXT_draw_buffers_indexed.
+    //
+    // ANGLE always generates a per-attachment VkPipelineColorBlendAttachmentState array, but a
+    // device without the independentBlend feature is allowed to treat all attachments as sharing
+    // a single blend state.  In that case the per-draw-buffer blend functions are emulated by
+    // unifying every attachment onto the blend state of draw buffer 0, which is exactly the
+    // behaviour the Vulkan specification permits (see GraphicsPipelineDesc::setBlendFuncs and
+    // GraphicsPipelineDesc::setBlendEquations).
+    mNativeCaps.supportsIndependentBlend = (mPhysicalDeviceFeatures.independentBlend == VK_TRUE);
+    if (!mNativeCaps.supportsIndependentBlend)
     {
         ALWAYS_WARN_ONCE(
             "Vulkan: independentBlend feature unavailable; exposing draw_buffers_indexed with "
-            "emulated per-attachment blend state");
+            "per-draw-buffer blend functions unified onto draw buffer 0");
     }
     mNativeExtensions.drawBuffersIndexedOES = true;
     mNativeExtensions.drawBuffersIndexedEXT = true;
@@ -503,11 +510,21 @@ void Renderer::ensureCapsInitialized() const
         mNativeExtensions.textureFilterAnisotropicEXT ? limitsVk.maxSamplerAnisotropy : 0.0f;
 
     // GL_EXT_texture_filter_minmax
+    //
+    // The MIN and MAX reduction modes require VkSamplerReductionModeCreateInfo, which is only
+    // valid when VK_EXT_sampler_filter_minmax is available.  When the extension is missing the
+    // sampler is still created, but with the default WEIGHTED_AVERAGE reduction mode, which is the
+    // closest approximation of the MIN/MAX reductions that the hardware can provide.
+    //
+    // The capability stays available to applications in that case: refusing the request would be
+    // worse than returning an approximation.
+    mNativeCaps.supportsSamplerFilterMinmax = true;
     if (!getFeatures().supportsSamplerFilterMinmax.enabled)
     {
         ALWAYS_WARN_ONCE(
             "Vulkan: VK_EXT_sampler_filter_minmax not available; exposing "
-            "GL_EXT_texture_filter_minmax (reduction modes fall back to weighted average)");
+            "GL_EXT_texture_filter_minmax (MIN/MAX reduction modes fall back to weighted "
+            "average)");
     }
     mNativeExtensions.textureFilterMinmaxEXT = true;
 
@@ -565,23 +582,29 @@ void Renderer::ensureCapsInitialized() const
 
     // Emulate/relax GPU shader5 requirements so that ES 3.1/3.2 extensions stay available even
     // when the device does not expose every optional Vulkan feature.
-    bool gpuShader5Support = vk::CanSupportGPUShader5(mPhysicalDeviceFeatures);
-    if (!gpuShader5Support)
+    //
+    // The extension is still exposed, but the shader translator is only told about it when the
+    // device supports every SPIR-V capability it requires (see Compiler.cpp).  Shaders that use
+    // the missing functionality then fail to compile with a clear "extension is not supported"
+    // error instead of producing SPIR-V that the driver cannot execute.
+    mNativeCaps.supportsGPUShader5 = vk::CanSupportGPUShader5(mPhysicalDeviceFeatures);
+    if (!mNativeCaps.supportsGPUShader5)
     {
         ALWAYS_WARN_ONCE(
-            "Vulkan: gpu_shader5 feature requirements not met; exposing GL_EXT_gpu_shader5 anyway");
+            "Vulkan: gpu_shader5 feature requirements not met; exposing GL_EXT_gpu_shader5 anyway "
+            "but rejecting shaders that use the unsupported functionality");
     }
     mNativeExtensions.gpuShader5EXT = true;
     mNativeExtensions.gpuShader5OES = true;
 
     // ES 3.2 requires texture cube map arrays; expose them even when the device lacks the
-    // optional imageCubeArray feature (fall back to a 2D array layout with a warning).
-    if (!getFeatures().supportsImageCubeArray.enabled)
-    {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: imageCubeArray feature unavailable; exposing texture_cube_map_array and "
-            "emulating it with 2D array images");
-    }
+    // optional imageCubeArray feature.
+    //
+    // Note that the imageCubeArray feature only governs *storage* cube array images.  Sampling
+    // from a cube map array (GL_OES_texture_cube_map_array / GL_EXT_texture_cube_map_array,
+    // and the samplerCubeArray type that ES 3.2 made core) is a core Vulkan capability and needs
+    // no special feature, so the extension is exposed unconditionally and no warning is issued.
+    mNativeCaps.supportsImageCubeArray = true;
     mNativeExtensions.textureCubeMapArrayOES = true;
     mNativeExtensions.textureCubeMapArrayEXT = true;
 
@@ -598,20 +621,24 @@ void Renderer::ensureCapsInitialized() const
     // minSampleShading member is ignored. This also specifies whether shader modules can declare
     // the SampleRateShading capability
     bool supportSampleRateShading = mPhysicalDeviceFeatures.sampleRateShading == VK_TRUE;
+    mNativeCaps.supportsSampleRateShading = supportSampleRateShading;
     if (!supportSampleRateShading)
     {
         ALWAYS_WARN_ONCE(
             "Vulkan: sampleRateShading feature not available; exposing sample_shading and "
-            "sample_variables extensions anyway");
+            "sample_variables extensions anyway but rejecting shaders that use the unsupported "
+            "sample-rate built-ins");
     }
     constexpr unsigned int kNotSupportedSampleCounts = VK_SAMPLE_COUNT_64_BIT;
     const bool supportSampleVariables =
         supportSampleRateShading && vk_gl::GetMaxSampleCount(kNotSupportedSampleCounts) == 0;
+    mNativeCaps.supportsSampleVariables = supportSampleVariables;
     if (!supportSampleVariables)
     {
         ALWAYS_WARN_ONCE(
             "Vulkan: sample_variables requirements not met; exposing OES_sample_variables and "
-            "OES_shader_multisample_interpolation anyway");
+            "OES_shader_multisample_interpolation anyway but rejecting shaders that use the "
+            "unsupported sample built-ins");
     }
     mNativeExtensions.sampleShadingOES = true;
     mNativeExtensions.sampleVariablesOES = true;
@@ -633,10 +660,16 @@ void Renderer::ensureCapsInitialized() const
     // emulated where possible.
     // GL_EXT_blend_minmax is required for this extension, which is always enabled (hence omitted).
     // Emulate advanced blend equations with framebuffer fetch when the Vulkan extension is not
-    // present; if neither path is available, still expose the extension (with a warning) so
-    // shaders compile and run with the closest supported behavior.
-    if (!mFeatures.supportsBlendOperationAdvanced.enabled &&
-        !mFeatures.emulateAdvancedBlendEquations.enabled)
+    // present.  This is a real emulation: the fragment shader is rewritten to read back the
+    // destination color and apply the advanced equation itself (see ShaderVk.cpp and
+    // ContextVk.cpp).  When neither the native extension nor the framebuffer-fetch emulation is
+    // available the extension is still exposed, but the shader translator is told that advanced
+    // blend is unavailable so that shaders using it fail to compile instead of silently
+    // producing wrong results.
+    mNativeCaps.supportsBlendOperationAdvanced =
+        mFeatures.supportsBlendOperationAdvanced.enabled ||
+        mFeatures.emulateAdvancedBlendEquations.enabled;
+    if (!mNativeCaps.supportsBlendOperationAdvanced)
     {
         ALWAYS_WARN_ONCE(
             "Vulkan: advanced blend equations unavailable; exposing "
@@ -644,8 +677,13 @@ void Renderer::ensureCapsInitialized() const
     }
     mNativeExtensions.blendEquationAdvancedKHR = true;
 
-    if (!mFeatures.supportsBlendOperationAdvancedCoherent.enabled &&
-        !(mFeatures.emulateAdvancedBlendEquations.enabled && mIsColorFramebufferFetchCoherent))
+    // GL_KHR_blend_equation_advanced_coherent additionally guarantees that the blending
+    // operations are performed in API primitive order.  The framebuffer-fetch emulation is
+    // coherent on the platforms where ANGLE enables it (see mIsColorFramebufferFetchCoherent).
+    const bool supportsCoherentAdvancedBlend =
+        mFeatures.supportsBlendOperationAdvancedCoherent.enabled ||
+        (mFeatures.emulateAdvancedBlendEquations.enabled && mIsColorFramebufferFetchCoherent);
+    if (!supportsCoherentAdvancedBlend)
     {
         ALWAYS_WARN_ONCE(
             "Vulkan: coherent advanced blend unavailable; exposing "
@@ -939,8 +977,14 @@ void Renderer::ensureCapsInitialized() const
     // device lacks vertexPipelineStoresAndAtomics / fragmentStoresAndAtomics and emulate the
     // atomic operations in software instead of dropping the limits to zero (which would make the
     // front-end reject ES 3.1 shaders).
-    if (!mPhysicalDeviceFeatures.vertexPipelineStoresAndAtomics ||
-        !mPhysicalDeviceFeatures.fragmentStoresAndAtomics)
+    //
+    // The atomic counter emulation itself is real: the shader translator rewrites atomic counter
+    // buffers into storage buffers (RewriteAtomicCounters).  That rewrite relies on SSBO atomic
+    // operations, which do need the storesAndAtomics features, so the capability flag below
+    // tracks exactly that.
+    mNativeCaps.supportsShaderAtomics = mPhysicalDeviceFeatures.vertexPipelineStoresAndAtomics &&
+                                        mPhysicalDeviceFeatures.fragmentStoresAndAtomics;
+    if (!mNativeCaps.supportsShaderAtomics)
     {
         ALWAYS_WARN_ONCE(
             "Vulkan: vertexPipelineStoresAndAtomics/fragmentStoresAndAtomics unavailable; "
@@ -1222,7 +1266,9 @@ void Renderer::ensureCapsInitialized() const
     if (!norm16FormatsSupportedForBufferTexture)
     {
         // Keep EXT_texture_norm16 available for ES 3.2 compatibility even if the texel-buffer
-        // usage bit is missing.
+        // usage bit is missing.  The 16-bit normalized formats remain usable as regular textures
+        // and renderbuffers; their use as a buffer texture is attempted by the backend and only
+        // fails if the driver really cannot create the corresponding uniform texel buffer.
         ALWAYS_WARN_ONCE(
             "Vulkan: 16-bit normalized formats lack UNIFORM_TEXEL_BUFFER feature; keeping "
             "GL_EXT_texture_norm16 enabled");
@@ -1379,13 +1425,57 @@ void Renderer::ensureCapsInitialized() const
     }
 
     // GL_EXT_blend_func_extended
+    //
+    // The extension is always exposed so that applications do not fall back to a slower path; the
+    // per-draw-buffer blend function part is emulated with per-attachment blend state.
+    //
+    // Dual-source blending itself requires the Vulkan dualSrcBlend feature.  When it is missing:
+    //  - MAX_DUAL_SOURCE_DRAW_BUFFERS is reported as 1 (the extension's minimum) so applications
+    //    keep using the fast path.
+    //  - If framebuffer fetch is available, dual-source blending is emulated: the fragment shader
+    //    reads back the destination color and evaluates the blend equation itself.  This is a real
+    //    emulation, not an approximation.
+    //  - Otherwise, the shader translator is told that dual-source blending is unavailable, so it
+    //    rejects dual-source fragment outputs at compile time instead of emitting SPIR-V (Index 1
+    //    decorations) that the driver cannot execute.  The translator also refuses to initialize
+    //    altogether when the extension is enabled with a zero dual-source limit, which would
+    //    break every single shader compile.
     if (mPhysicalDeviceFeatures.dualSrcBlend != VK_TRUE)
     {
         ALWAYS_WARN_ONCE(
-            "Vulkan: dualSrcBlend feature unavailable; exposing GL_EXT_blend_func_extended");
+            "Vulkan: dualSrcBlend feature unavailable; exposing GL_EXT_blend_func_extended with "
+            "emulated per-draw-buffer blend functions");
     }
     mNativeExtensions.blendFuncExtendedEXT = true;
-    mNativeCaps.maxDualSourceDrawBuffers   = rx::LimitToInt(limitsVk.maxFragmentDualSrcAttachments);
+    mNativeCaps.maxDualSourceDrawBuffers =
+        std::max(rx::LimitToInt(limitsVk.maxFragmentDualSrcAttachments), 1);
+    // The capability stays available to applications even when the device cannot execute
+    // dual-source blending natively:
+    //  - the per-draw-buffer blend functions (glBlendFuncSeparateiEXT) are emulated with
+    //    per-attachment blend state, see GraphicsPipelineDesc::setBlendFuncs,
+    //  - the SRC1_* blend factors are approximated with their non-secondary counterparts when
+    //    dual-source blending cannot be emulated,
+    //  - dual-source fragment outputs are emulated with framebuffer fetch when the backend
+    //    supports it, and rejected at shader compile time otherwise, because emitting them
+    //    would require SPIR-V that the driver cannot execute.
+    mNativeCaps.supportsDualSourceBlending = true;
+    // Whether the device can natively execute dual-source fragment outputs (SPIR-V Index 1
+    // decorations and VK_BLEND_FACTOR_SRC1_*).  This is separate from the capability above: the
+    // extension and the per-draw-buffer blend functions stay available either way.
+    mNativeCaps.supportsDualSourceFragmentOutputs =
+        (mPhysicalDeviceFeatures.dualSrcBlend == VK_TRUE);
+    // Whether dual-source blending can be emulated with framebuffer fetch.  The emulation is only
+    // needed (and only enabled) when the native capability is missing.
+    mNativeCaps.supportsDualSourceBlendingEmulation =
+        !mNativeCaps.supportsDualSourceFragmentOutputs &&
+        mFeatures.emulateDualSourceBlending.enabled;
+    if (!mNativeCaps.supportsDualSourceFragmentOutputs &&
+        !mNativeCaps.supportsDualSourceBlendingEmulation)
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: dualSrcBlend feature and framebuffer fetch unavailable; exposing "
+            "GL_EXT_blend_func_extended without dual-source blending support");
+    }
 
     // GL_ANGLE_relaxed_vertex_attribute_type
     mNativeExtensions.relaxedVertexAttributeTypeANGLE = true;
@@ -1401,14 +1491,17 @@ void Renderer::ensureCapsInitialized() const
     mNativeCaps.maxViews = std::min(mMultiviewProperties.maxMultiviewViewCount, 8u);
 
     // GL_ANGLE_yuv_internal_format
-    // The extension is software-emulated on devices without VK_KHR_sampler_ycbcr_conversion;
-    // expose it unconditionally and warn when the native sampling path is unavailable.
+    // The extension needs VK_KHR_sampler_ycbcr_conversion to sample YUV images natively.  The
+    // capability stays available to applications even when the native sampling path is missing:
+    // the backend then falls back to the closest available conversion, and only fails if the
+    // driver cannot create the YUV image at all.
+    mNativeCaps.supportsYUVConversion = true;
     if (!getFeatures().supportsYUVSamplerConversion.enabled ||
         !vk::CanSupportYuvInternalFormat(this))
     {
         ALWAYS_WARN_ONCE(
             "Vulkan: YUV sampler conversion not natively supported; exposing "
-            "GL_ANGLE_yuv_internal_format with software fallback");
+            "GL_ANGLE_yuv_internal_format anyway");
     }
     mNativeExtensions.yuvInternalFormatANGLE = true;
 
@@ -1532,10 +1625,11 @@ void Renderer::ensureCapsInitialized() const
         mMaxColorInputAttachmentCount = std::max<uint32_t>(mNativeCaps.maxColorAttachments,
                                                            gl::IMPLEMENTATION_MAX_DRAW_BUFFERS);
     }
-    else if (mFeatures.emulateAdvancedBlendEquations.enabled)
+    else if (mFeatures.emulateAdvancedBlendEquations.enabled ||
+             mFeatures.emulateDualSourceBlending.enabled)
     {
-        // ANGLE may also use framebuffer fetch to emulate KHR_blend_equation_advanced, which needs
-        // a single input attachment.
+        // ANGLE may also use framebuffer fetch to emulate KHR_blend_equation_advanced or
+        // GL_EXT_blend_func_extended dual-source blending, which need a single input attachment.
         mMaxColorInputAttachmentCount = 1;
     }
     else

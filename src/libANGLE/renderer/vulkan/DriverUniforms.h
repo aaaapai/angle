@@ -87,7 +87,8 @@ class GraphicsDriverUniforms
     GraphicsDriverUniforms(vk::Renderer *renderer)
         : mAllDirtyBits({DIRTY_BIT_ATOMIC_COUNTER_BUFFER, DIRTY_BIT_DEPTH_RANGE,
                          DIRTY_BIT_RENDER_AREA, DIRTY_BIT_FLIP_XY, DIRTY_BIT_MISC,
-                         DIRTY_BIT_BASE_INSTANCE}),
+                         DIRTY_BIT_BASE_INSTANCE, DIRTY_BIT_DUAL_SOURCE_BLEND,
+                         DIRTY_BIT_BLEND_COLOR}),
           mPreferPrecomputedVertexTransform(
               renderer->getFeatures().preferPrecomputedVertexTransform.enabled)
     {
@@ -98,6 +99,8 @@ class GraphicsDriverUniforms
         mUniformData.baseInstance = 0;
         std::fill(mUniformData.acbBufferOffsets.begin(), mUniformData.acbBufferOffsets.end(), 0);
         std::fill(mUniformData.transformXY.begin(), mUniformData.transformXY.end(), 0.0f);
+        mUniformData.dualSourceBlend = 0;
+        std::fill(mUniformData.blendColor.begin(), mUniformData.blendColor.end(), 0.0f);
 
         if (mPreferPrecomputedVertexTransform)
         {
@@ -258,6 +261,30 @@ class GraphicsDriverUniforms
         mDirtyBits.set(DIRTY_BIT_MISC);
     }
 
+    // Updates the packed state of the emulated GL_EXT_blend_func_extended dual-source blending.
+    bool updateDualSourceBlend(uint32_t dualSourceBlend)
+    {
+        if (mUniformData.dualSourceBlend != dualSourceBlend)
+        {
+            mUniformData.dualSourceBlend = dualSourceBlend;
+            mDirtyBits.set(DIRTY_BIT_DUAL_SOURCE_BLEND);
+            return true;
+        }
+        return false;
+    }
+
+    // Updates the constant color used by the GL_CONSTANT_COLOR blend factors.
+    bool updateBlendColor(const std::array<float, 4> &blendColor)
+    {
+        if (mUniformData.blendColor != blendColor)
+        {
+            mUniformData.blendColor = blendColor;
+            mDirtyBits.set(DIRTY_BIT_BLEND_COLOR);
+            return true;
+        }
+        return false;
+    }
+
     void updateEnabledClipDistances(uint32_t enabledClipDistances)
     {
         SetBitField(mUniformData.misc.clipDistancesEnabledMask, enabledClipDistances);
@@ -334,6 +361,8 @@ class GraphicsDriverUniforms
         DIRTY_BIT_BASE_INSTANCE,
         DIRTY_BIT_ATOMIC_COUNTER_BUFFER,
         DIRTY_BIT_TRANSFORM_XY,
+        DIRTY_BIT_DUAL_SOURCE_BLEND,
+        DIRTY_BIT_BLEND_COLOR,
         DIRTY_BIT_EMULATED_TRANSFORM_FEEDBACK,
 
         EnumCount
@@ -415,6 +444,17 @@ class GraphicsDriverUniforms
         // Pre-computed 2x2 XY transformation matrix (swap + flip combined).
         std::array<float, 4> transformXY;
 
+        // Packed state of the emulated GL_EXT_blend_func_extended dual-source blending.  The
+        // layout is documented in GLSLANG/ShaderLang.h.
+        uint32_t dualSourceBlend;
+
+        // Padding to match the std140 layout of the driver uniform block, where the constant color
+        // is 16-byte aligned.
+        uint32_t dualSourceBlendPadding[3];
+
+        // The constant color, used by the GL_CONSTANT_COLOR blend factors.
+        std::array<float, 4> blendColor;
+
         // Only used when transform feedback is emulated.
         std::array<int32_t, 4> xfbBufferOffsets;
         int32_t xfbVerticesPerInstance;
@@ -442,6 +482,8 @@ class GraphicsDriverUniforms
         offsetof(struct UniformData, baseInstance),
         offsetof(struct UniformData, acbBufferOffsets),
         offsetof(struct UniformData, transformXY),
+        offsetof(struct UniformData, dualSourceBlend),
+        offsetof(struct UniformData, blendColor),
         offsetof(struct UniformData, xfbBufferOffsets),
         sizeof(struct UniformData)};
 

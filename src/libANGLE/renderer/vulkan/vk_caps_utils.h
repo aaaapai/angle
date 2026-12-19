@@ -73,6 +73,11 @@ namespace vk
 {
 // Checks support for extensions required for GLES 3.2. If any of those extensions is missing, the
 // context version should be capped to GLES 3.1 by default.
+//
+// Note: several of those extensions may be exposed to applications even when the backend cannot
+// execute the corresponding functionality natively (see the "Backend capability flags" in
+// gl::Caps).  The missing functionality is emulated in software in that case, so the ES version
+// is not capped and the extensions remain advertised.
 bool CanSupportGLES32(const gl::Extensions &nativeExtensions);
 
 // Functions that determine support for a feature or extension, used both to advertise support for

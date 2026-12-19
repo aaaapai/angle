@@ -340,6 +340,10 @@ struct ShCompileOptions
     // implemented for the Vulkan backend.
     uint64_t addAdvancedBlendEquationsEmulation : 1;
 
+    // This flag indicates whether GL_EXT_blend_func_extended dual-source blending should be
+    // emulated.  Currently only implemented for the Vulkan backend.
+    uint64_t addDualSourceBlendingEmulation : 1;
+
     // Don't use loops to initialize uninitialized variables. Only has an effect if some kind of
     // variable initialization is turned on.
     uint64_t dontUseLoopsToInitializeVariables : 1;
@@ -1243,6 +1247,36 @@ constexpr uint32_t kDriverUniformsMiscLayeredFramebufferOffset    = 22;
 constexpr uint32_t kDriverUniformsMiscLayeredFramebufferMask      = 0x1;
 constexpr uint32_t kDriverUniformsMiscLastPreRasterizationStageOffset = 23;
 constexpr uint32_t kDriverUniformsMiscLastPreRasterizationStageMask   = 0x3;
+
+// Packing information for the driver uniform's dual-source blending field.  The field is used to
+// emulate GL_EXT_blend_func_extended dual-source blending when the backend does not support the
+// Vulkan dualSrcBlend feature:
+// - 5 bits for the source RGB blend factor
+// - 5 bits for the destination RGB blend factor
+// - 5 bits for the source alpha blend factor
+// - 5 bits for the destination alpha blend factor
+// - 3 bits for the RGB blend equation
+// - 3 bits for the alpha blend equation
+// - 1 bit for whether dual-source blending is enabled
+//
+// The blend factors are encoded with the values of gl::BlendFactorType and the blend equations
+// with the values of gl::BlendEquationType.
+constexpr uint32_t kDriverUniformsDualSourceSrcColorFactorOffset  = 0;
+constexpr uint32_t kDriverUniformsDualSourceSrcColorFactorMask    = 0x1F;
+constexpr uint32_t kDriverUniformsDualSourceDstColorFactorOffset  = 5;
+constexpr uint32_t kDriverUniformsDualSourceDstColorFactorMask    = 0x1F;
+constexpr uint32_t kDriverUniformsDualSourceSrcAlphaFactorOffset  = 10;
+constexpr uint32_t kDriverUniformsDualSourceSrcAlphaFactorMask    = 0x1F;
+constexpr uint32_t kDriverUniformsDualSourceDstAlphaFactorOffset  = 15;
+constexpr uint32_t kDriverUniformsDualSourceDstAlphaFactorMask    = 0x1F;
+constexpr uint32_t kDriverUniformsDualSourceColorEquationOffset   = 20;
+constexpr uint32_t kDriverUniformsDualSourceColorEquationMask     = 0x7;
+constexpr uint32_t kDriverUniformsDualSourceAlphaEquationOffset   = 23;
+constexpr uint32_t kDriverUniformsDualSourceAlphaEquationMask     = 0x7;
+constexpr uint32_t kDriverUniformsDualSourceEnabledOffset         = 26;
+constexpr uint32_t kDriverUniformsDualSourceEnabledMask           = 0x1;
+constexpr uint32_t kDriverUniformsDualSourceEnabledBit =
+    0x1u << kDriverUniformsDualSourceEnabledOffset;
 
 // Values of the last pre-rasterization stage field of the driver uniform's misc field.  Only the
 // gl_ClipDistance output of the last pre-rasterization stage is clipped against; the values written

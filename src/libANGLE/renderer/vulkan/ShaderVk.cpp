@@ -70,6 +70,11 @@ std::shared_ptr<ShaderTranslateTask> ShaderVk::compile(const gl::Context *contex
         options->addAdvancedBlendEquationsEmulation = true;
     }
 
+    if (contextVk->getFeatures().emulateDualSourceBlending.enabled)
+    {
+        options->addDualSourceBlendingEmulation = true;
+    }
+
     if (!contextVk->getFeatures().enablePrecisionQualifiers.enabled)
     {
         options->ignorePrecisionQualifiers = true;

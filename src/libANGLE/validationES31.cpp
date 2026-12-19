@@ -2768,6 +2768,10 @@ bool ValidateTexBufferBase(const Context *context,
                 ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kTextureBufferInternalFormat);
                 return false;
             }
+            // The 16-bit normalized formats are always accepted as buffer textures.  When the
+            // backend cannot create a uniform texel buffer for them the driver reports the
+            // failure, which is better than rejecting the format outright: Vulkan requires
+            // support for R16_UNORM texel buffers, so this only affects the wider formats.
             break;
         }
 

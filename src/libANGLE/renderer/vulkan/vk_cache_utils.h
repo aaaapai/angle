@@ -990,12 +990,18 @@ class GraphicsPipelineDesc final
 
     // Blend states
     void setBlendEnabled(gl::DrawBufferMask blendEnabledMask);
-    void setBlendFuncs(const gl::BlendStateExt &blendStateExt, gl::DrawBufferMask attachmentMask);
+    void setBlendFuncs(const gl::BlendStateExt &blendStateExt,
+                       gl::DrawBufferMask attachmentMask,
+                       bool supportsIndependentBlend = true,
+                       bool supportsDualSourceBlending = true);
     void setBlendEquations(const gl::BlendStateExt &blendStateExt,
-                           gl::DrawBufferMask attachmentMask);
+                           gl::DrawBufferMask attachmentMask,
+                           bool supportsIndependentBlend = true);
     void resetBlendFuncsAndEquations(const gl::BlendStateExt &blendStateExt,
                                      gl::DrawBufferMask previousAttachmentsMask,
-                                     gl::DrawBufferMask newAttachmentsMask);
+                                     gl::DrawBufferMask newAttachmentsMask,
+                                     bool supportsIndependentBlend = true,
+                                     bool supportsDualSourceBlending = true);
     void setColorWriteMasks(gl::BlendStateExt::ColorMaskStorage::Type colorMasks,
                             const gl::DrawBufferMask &alphaMask,
                             const gl::DrawBufferMask &enabledDrawBuffers);

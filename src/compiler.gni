@@ -331,6 +331,8 @@ angle_translator_lib_spirv_sources = [
   "src/compiler/translator/tree_ops/spirv/ClampGLLayer.h",
   "src/compiler/translator/tree_ops/spirv/EmulateAdvancedBlendEquations.cpp",
   "src/compiler/translator/tree_ops/spirv/EmulateAdvancedBlendEquations.h",
+  "src/compiler/translator/tree_ops/spirv/EmulateDualSourceBlending.cpp",
+  "src/compiler/translator/tree_ops/spirv/EmulateDualSourceBlending.h",
   "src/compiler/translator/tree_ops/spirv/EmulateFragColorData.cpp",
   "src/compiler/translator/tree_ops/spirv/EmulateFragColorData.h",
   "src/compiler/translator/tree_ops/spirv/EmulateFramebufferFetch.cpp",

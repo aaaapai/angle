@@ -1606,7 +1606,17 @@ VkCompareOp GetCompareOp(const GLenum compareFunc);
 VkStencilOp GetStencilOp(const GLenum compareOp);
 VkLogicOp GetLogicOp(const GLenum logicOp);
 VkBlendOp GetBlendOp(const gl::BlendEquationType blendOp);
-VkBlendFactor GetBlendFactor(const gl::BlendFactorType blendFactor);
+// The secondary color blend factors (GL_SRC1_COLOR_EXT and friends) require the dualSrcBlend
+// feature.  When the device does not support it, |supportsDualSourceBlending| is false and the
+// factors are approximated with their non-secondary counterparts, so that no invalid
+// VkBlendFactor ever reaches the driver.
+VkBlendFactor GetBlendFactor(const gl::BlendFactorType blendFactor,
+                              bool supportsDualSourceBlending = true);
+
+// Packs the dual-source blending state into the format expected by the shader translator, which
+// evaluates the blend equation in the fragment shader when the backend cannot execute dual-source
+// blending natively.  See sh::vk::kDriverUniformsDualSource* for the layout of the packed value.
+uint32_t GetDualSourceBlendState(const gl::BlendStateExt &blendStateExt, bool enabled);
 
 constexpr gl::ShaderMap<VkShaderStageFlagBits> kShaderStageMap = {
     {gl::ShaderType::Vertex, VK_SHADER_STAGE_VERTEX_BIT},

@@ -1,0 +1,149 @@
+name: 'Build ANGLE (CMake)'
+description: '用 CMake 快速构建 ANGLE —— 不依赖 gclient / depot_tools / GN'
+
+inputs:
+  platform:
+    description: 'android | linux | ios'
+    required: true
+  arch:
+    description: 'Target architecture (arm64, arm32, x86, x86_64, arm64-fastdebug, x86_64-debug)'
+    required: true
+  out-dir:
+    description: 'Output directory name'
+    required: true
+  upload-path:
+    description: 'Glob of files/directories to upload, relative to the out-dir'
+    required: false
+    default: '*.so'
+
+runs:
+  using: 'composite'
+  steps:
+
+    - name: Parse arch
+      id: parse-arch
+      shell: bash
+      run: |
+        ARCH_IN="${{ inputs.arch }}"
+        MODE=release
+        ARCH="$ARCH_IN"
+        if [[ "$ARCH_IN" == *-fastdebug ]]; then
+          ARCH="${ARCH_IN%-fastdebug}"
+          MODE=fastdebug
+        elif [[ "$ARCH_IN" == *-debug ]]; then
+          ARCH="${ARCH_IN%-debug}"
+          MODE=debug
+        fi
+        echo "arch=$ARCH" >> "$GITHUB_OUTPUT"
+        echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+
+    - name: Cache dependencies
+      uses: actions/cache@main
+      with:
+        path: |
+          third_party
+        key: angle-cmake-deps-${{ runner.os }}-${{ inputs.platform }}-${{ inputs.arch }}-v1
+        restore-keys: |
+          angle-cmake-deps-${{ runner.os }}-${{ inputs.platform }}-
+
+    - name: Fetch dependencies (GitHub mirrors)
+      shell: bash
+      run: |
+        python3 tools/fetch_deps.py \
+          --platform "${{ inputs.platform }}" \
+          --arch "${{ steps.parse-arch.outputs.arch }}" \
+          --mode "${{ steps.parse-arch.outputs.mode }}"
+
+    - name: Generate CMakeLists.txt
+      shell: bash
+      run: |
+        python3 tools/gen_cmake.py \
+          --platform "${{ inputs.platform }}" \
+          --arch "${{ steps.parse-arch.outputs.arch }}" \
+          --mode "${{ steps.parse-arch.outputs.mode }}" \
+          --out "${{ inputs.out-dir }}/CMakeLists.txt"
+
+    - name: Build ANGLE
+      shell: bash
+      env:
+        CCACHE_COMPRESS: 'true'
+        CCACHE_COMPRESSLEVEL: '6'
+        CCACHE_MAXSIZE: '3G'
+        CCACHE_NOHASHDIR: 'true'
+        CCACHE_SLOPPINESS: 'time_macros,include_file_ctime,include_file_mtime,file_stat_matches'
+        CCACHE_BASEDIR: ${{ github.workspace }}
+        CCACHE_NODEBUG: 'true'
+      run: |
+        set -euo pipefail
+        NCPU=$(getconf _NPROCESSORS_ONLN)
+        OUT="${{ inputs.out-dir }}"
+        ARCH="${{ steps.parse-arch.outputs.arch }}"
+        MODE="${{ steps.parse-arch.outputs.mode }}"
+        mkdir -p "$OUT/obj"
+        cd "$OUT/obj"
+
+        BUILD_TYPE=Release
+        if [ "$MODE" != "release" ]; then
+          BUILD_TYPE=Debug
+        fi
+
+        case "${{ inputs.platform }}" in
+          android)
+            case "$ARCH" in
+              arm64)  ABI=arm64-v8a ;;
+              arm32)  ABI=armeabi-v7a ;;
+              x86)    ABI=x86 ;;
+              x86_64) ABI=x86_64 ;;
+            esac
+            NDK_ROOT="${ANDROID_NDK_ROOT:-${ANDROID_HOME}/ndk/26.3.11579264}"
+            cmake \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK_ROOT/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$ABI" \
+              -DANDROID_PLATFORM=android-26 \
+              -DANDROID_STL=c++_static \
+              -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+              -G Ninja ..
+            ;;
+          ios)
+            # iOS 走 Xcode 工具链：Metal 后端 + MoltenVK
+            SYSROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+            if [ "$ARCH" = "x86_64" ]; then
+              SDK_NAME=iphonesimulator
+              SYSROOT="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+            else
+              SDK_NAME=iphoneos
+            fi
+            cmake \
+              -DCMAKE_SYSTEM_NAME=iOS \
+              -DCMAKE_OSX_SYSROOT="$SYSROOT" \
+              -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+              -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
+              -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO \
+              -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+              -G Ninja ..
+            ;;
+          linux)
+            cmake \
+              -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+              -G Ninja ..
+            ;;
+        esac
+
+        ccache -z
+        cmake --build . -j "$(( NCPU * 2 ))"
+
+    - name: List build outputs
+      if: success()
+      shell: bash
+      run: |
+        echo "=== Top-level ==="
+        ls -la "${{ inputs.out-dir }}/obj/" || true
+        echo "=== .so / .dylib / .a ==="
+        find "${{ inputs.out-dir }}/obj" \( -name "*.so" -o -name "*.dylib" -o -name "*.a" \) || true
+
+    - name: Upload angle
+      uses: actions/upload-artifact@main
+      with:
+        name: angle-cmake-${{ inputs.platform }}-${{ inputs.arch }}-${{ github.run_number }}
+        path: ${{ inputs.out-dir }}/obj/${{ inputs.upload-path }}
+        if-no-files-found: warn

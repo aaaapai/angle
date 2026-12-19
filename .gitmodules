@@ -4,7 +4,7 @@
 	gclient-condition = not build_with_chromium
 [submodule "buildtools"]
 	path = buildtools
-	url = https://chromium.googlesource.com/chromium/src/buildtools
+	url = https://github.com/chromium-full-mirror/chromium_src_buildtools.git
 	gclient-condition = not build_with_chromium
 [submodule "third_party/clang-format/script"]
 	path = third_party/clang-format/script
@@ -152,7 +152,7 @@
 	gclient-condition = checkout_angle_cl_deps and not build_with_chromium
 [submodule "third_party/OpenGL-Registry/src"]
 	path = third_party/OpenGL-Registry/src
-	url = https://chromium.googlesource.com/external/github.com/KhronosGroup/OpenGL-Registry
+	url = https://github.com/KhronosGroup/OpenGL-Registry.git
 	gclient-condition = not build_with_chromium
 [submodule "third_party/perfetto"]
 	path = third_party/perfetto
@@ -242,7 +242,7 @@
 	gclient-condition = not build_with_chromium
 [submodule "third_party/vulkan_memory_allocator"]
 	path = third_party/vulkan_memory_allocator
-	url = https://chromium.googlesource.com/external/github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
+	url = https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
 	gclient-condition = not build_with_chromium
 [submodule "third_party/wayland/src"]
 	path = third_party/wayland/src

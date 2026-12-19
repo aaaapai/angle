@@ -163,6 +163,7 @@ enum class Feature
     EmulatedPrerotation180,
     EmulatedPrerotation270,
     EmulatedPrerotation90,
+    EmulateDualSourceBlending,
     EmulateImmutableCompressedTexture3D,
     EmulateIsnanFloat,
     EmulateMaxVertexAttribStride,

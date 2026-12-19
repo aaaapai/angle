@@ -1,154 +1,173 @@
 #!/usr/bin/env bash
 #
-# ANGLE 本地/交叉构建（交互式）
-# 平台：android / ios / linux
+# ANGLE 本地构建（CMake 版，替代 gclient + GN）
+#
+# 平台：android / linux
 # 架构：arm64 / arm32 / x86 / x86_64
-# 模式：release / debug / fastdebug（fastdebug 仅 android-arm64）
+# 模式：release / debug / fastdebug
+#
+# 与旧版 local_build.bash 的区别：
+#   * 不再使用 gclient / depot_tools / GN；
+#   * 依赖由 tools/fetch_deps.py 从 GitHub 镜像按需拉取（googlesource 不可达时
+#     仍可构建）；
+#   * 构建文件由 tools/gen_cmake.py 从 ANGLE 的 GN 定义自动生成；
+#   * 产物输出到 <repo>/../build/<platform>-<arch>[-<mode>]。
+#
+# 用法：
+#   ./local_build.bash                       # 交互式
+#   ./local_build.bash android arm64 release # 参数式
 #
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-echo "======================================"
-echo "     ANGLE 本地构建脚本"
-echo "======================================"
-echo ""
+# ---------- 可配置项 ----------
+NDK_ROOT="${NDK_ROOT:-/home/aaaapai/项目/OpenJDK-Builder/android-ndk}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)/build}"
+JOBS="${JOBS:-$(nproc)}"
+SKIP_DEPS="${SKIP_DEPS:-0}"
 
-# ---------- 平台 ----------
-echo "选择平台:"
-echo "  1) android"
-echo "  2) ios  (需要 macOS + Xcode)"
-echo "  3) linux"
-read -rp "输入编号 [1]: " PLATFORM_NUM
-PLATFORM_NUM="${PLATFORM_NUM:-1}"
-case "$PLATFORM_NUM" in
-  1) PLATFORM=android ;;
-  2) PLATFORM=ios ;;
-  3) PLATFORM=linux ;;
-  *) echo "无效选项"; exit 1 ;;
-esac
-
-# ---------- 架构 ----------
-case "$PLATFORM" in
-  android)
-    echo ""
-    echo "选择 Android 架构:"
-    echo "  1) arm64"
-    echo "  2) arm32"
-    echo "  3) x86"
-    echo "  4) x86_64"
-    read -rp "输入编号 [1]: " ARCH_NUM
-    ARCH_NUM="${ARCH_NUM:-1}"
-    case "$ARCH_NUM" in
-      1) ARCH=arm64 ;;
-      2) ARCH=arm32 ;;
-      3) ARCH=x86 ;;
-      4) ARCH=x86_64 ;;
-      *) echo "无效选项"; exit 1 ;;
-    esac
-    ;;
-  ios)
-    ARCH=arm64
-    echo ""
-    echo "iOS 架构固定为 arm64"
-    ;;
-  linux)
-    ARCH=x86_64
-    echo ""
-    echo "Linux 架构固定为 x86_64"
-    ;;
-esac
-
-# ---------- 模式 ----------
-echo ""
-echo "选择构建模式:"
-echo "  1) release"
-echo "  2) debug"
-if [ "$PLATFORM" = "android" ] && [ "$ARCH" = "arm64" ]; then
-  echo "  3) fastdebug  (仅 android-arm64)"
-  read -rp "输入编号 [1]: " MODE_NUM
-  MODE_NUM="${MODE_NUM:-1}"
-  case "$MODE_NUM" in
-    1) MODE=release ;;
-    2) MODE=debug ;;
-    3) MODE=fastdebug ;;
-    *) echo "无效选项"; exit 1 ;;
-  esac
+# ---------- 参数 ----------
+if [ $# -ge 1 ]; then
+  PLATFORM="$1"; shift
 else
-  read -rp "输入编号 [1]: " MODE_NUM
-  MODE_NUM="${MODE_NUM:-1}"
-  case "$MODE_NUM" in
-    1) MODE=release ;;
-    2) MODE=debug ;;
+  echo "======================================"
+  echo "     ANGLE 本地构建脚本 (CMake)"
+  echo "======================================"
+  echo ""
+  echo "选择平台:"
+  echo "  1) android"
+  echo "  2) linux"
+  read -rp "输入编号 [1]: " _n
+  PLATFORM="${_n:-1}"
+  case "$PLATFORM" in
+    1) PLATFORM=android ;;
+    2) PLATFORM=linux ;;
     *) echo "无效选项"; exit 1 ;;
   esac
 fi
 
-# ---------- out-dir ----------
-OUT_DIR="${PLATFORM}-${ARCH}"
-if [ "$MODE" != "release" ]; then
-  OUT_DIR="${OUT_DIR}-${MODE}"
+if [ $# -ge 1 ]; then
+  ARCH="$1"; shift
+else
+  echo ""
+  case "$PLATFORM" in
+    android)
+      echo "选择 Android 架构:"
+      echo "  1) arm64   2) arm32   3) x86   4) x86_64"
+      read -rp "输入编号 [1]: " _n
+      ARCH="${_n:-1}"
+      case "$ARCH" in
+        1) ARCH=arm64 ;; 2) ARCH=arm32 ;; 3) ARCH=x86 ;; 4) ARCH=x86_64 ;;
+        *) echo "无效选项"; exit 1 ;;
+      esac
+      ;;
+    linux) ARCH=x86_64; echo "Linux 架构固定为 x86_64" ;;
+    *) echo "无效平台"; exit 1 ;;
+  esac
 fi
+
+if [ $# -ge 1 ]; then
+  MODE="$1"; shift
+else
+  echo ""
+  echo "选择构建模式:"
+  echo "  1) release   2) debug   3) fastdebug"
+  read -rp "输入编号 [1]: " _n
+  MODE="${_n:-1}"
+  case "$MODE" in
+    1) MODE=release ;; 2) MODE=debug ;; 3) MODE=fastdebug ;;
+    *) echo "无效选项"; exit 1 ;;
+  esac
+fi
+
+OUT_DIR="${OUTPUT_ROOT}/${PLATFORM}-${ARCH}"
+[ "$MODE" != "release" ] && OUT_DIR="${OUT_DIR}-${MODE}"
 
 echo ""
 echo "构建配置:"
 echo "  平台:   $PLATFORM"
 echo "  架构:   $ARCH"
 echo "  模式:   $MODE"
-echo "  输出:   out/$OUT_DIR"
+echo "  输出:   $OUT_DIR"
 echo ""
-read -rp "是否继续? [Y/n]: " CONFIRM
-if [[ "$CONFIRM" =~ ^[Nn] ]]; then
-  echo "已取消"
-  exit 0
+
+# ---------- 工具检查 ----------
+command -v cmake >/dev/null || { echo "缺少 cmake"; exit 1; }
+command -v ninja >/dev/null || { echo "缺少 ninja"; exit 1; }
+command -v python3 >/dev/null || { echo "缺少 python3"; exit 1; }
+if [ "$PLATFORM" = "android" ] && [ ! -f "$NDK_ROOT/build/cmake/android.toolchain.cmake" ]; then
+  echo "找不到 NDK: $NDK_ROOT"
+  echo "可用 NDK_ROOT=<path> 指定"
+  exit 1
 fi
 
-# ---------- 环境 ----------
-export PATH="$SCRIPT_DIR/depot_tools:$PATH"
-
-if [ ! -d "$SCRIPT_DIR/depot_tools" ]; then
-  echo ">>> 未找到 depot_tools，正在克隆..."
-  git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git
-fi
-
-if [ ! -f "$SCRIPT_DIR/.gclient" ]; then
-  echo ">>> 初始化 gclient..."
-  python3 scripts/bootstrap.py
-fi
-
-echo ">>> gclient sync ..."
-gclient sync --no-history --shallow --reset --force
-
-if [ -f angle-patches.diff ]; then
-  echo ">>> 应用补丁 ..."
-  git apply --verbose angle-patches.diff || true
-fi
-
-# ---------- 生成 args.gn ----------
-echo ">>> 生成 args.gn ..."
-bash scripts/gen_args.sh "$PLATFORM" "$ARCH" "$MODE" "$OUT_DIR"
-
-# ---------- GN ----------
-cp .gn .gn.bak 2>/dev/null || true
-if grep -q 'expand_directory_allowlist' .gn 2>/dev/null; then
-  sed -i 's|]|,\n  "//build/modules/BUILD.gn"\n]|' .gn
+# ---------- 依赖 ----------
+if [ "$SKIP_DEPS" != "1" ]; then
+  echo ">>> 拉取依赖 (GitHub 镜像，跳过 googlesource)..."
+  # 依赖拉取失败不中断构建：部分依赖（如 vma、buildtools）对当前配置不是必需的，
+  # 真正缺什么会在编译阶段报出来。
+  if ! python3 tools/fetch_deps.py \
+      --platform "$PLATFORM" --arch "$ARCH" --mode "$MODE"; then
+    echo ""
+    echo "[warn] 部分依赖拉取失败，继续构建（缺失项会在编译阶段报错）"
+  fi
 else
-  echo 'expand_directory_allowlist = [ "//build/modules/BUILD.gn" ]' >> .gn
+  echo ">>> 跳过依赖拉取 (SKIP_DEPS=1)"
 fi
 
-echo ">>> gn gen ..."
-gn gen "out/$OUT_DIR" --threads=16
-gn args "out/$OUT_DIR" --list --short
+# ---------- 生成 CMakeLists ----------
+echo ">>> 生成 CMakeLists.txt..."
+mkdir -p "$OUT_DIR"
+python3 tools/gen_cmake.py \
+  --platform "$PLATFORM" --arch "$ARCH" --mode "$MODE" \
+  --out "$OUT_DIR/CMakeLists.txt"
+
+# ---------- 配置 ----------
+echo ">>> CMake 配置..."
+OBJ_DIR="$OUT_DIR/obj"
+mkdir -p "$OBJ_DIR"
+cd "$OBJ_DIR"
+
+CMAKE_BUILD_TYPE=Release
+if [ "$MODE" != "release" ]; then
+  CMAKE_BUILD_TYPE=Debug
+fi
+
+if [ "$PLATFORM" = "android" ]; then
+  case "$ARCH" in
+    arm64)  ABI=arm64-v8a ;;
+    arm32)  ABI=armeabi-v7a ;;
+    x86)    ABI=x86 ;;
+    x86_64) ABI=x86_64 ;;
+  esac
+  cmake \
+    -DCMAKE_TOOLCHAIN_FILE="$NDK_ROOT/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI="$ABI" \
+    -DANDROID_PLATFORM=android-26 \
+    -DANDROID_STL=c++_static \
+    -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
+    -DANGLE_SRC_DIR="$SCRIPT_DIR" \
+    -G Ninja ..
+else
+  cmake \
+    -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
+    -DANGLE_SRC_DIR="$SCRIPT_DIR" \
+    -G Ninja ..
+fi
 
 # ---------- 编译 ----------
-echo ">>> 开始编译 ..."
-autoninja -C "out/$OUT_DIR" -j 16
+echo ">>> 编译 (-j$JOBS)..."
+t0=$SECONDS
+cmake --build . -j "$JOBS"
+echo ">>> 编译耗时: $((SECONDS-t0))s"
 
+# ---------- 产物 ----------
 echo ""
 echo "======================================"
-echo "  构建完成: out/$OUT_DIR"
+echo "  构建完成: $OUT_DIR"
 echo "======================================"
-find "out/$OUT_DIR" -maxdepth 3 \
-  \( -name "*.so" -o -name "*.framework" -o -name "*.dylib" \) \
-  2>/dev/null || true
+find "$OUT_DIR" -maxdepth 3 \( -name "*.so" -o -name "*.a" \) 2>/dev/null | while read -r f; do
+  printf "  %-70s %s\n" "$f" "$(du -h "$f" | cut -f1)"
+done

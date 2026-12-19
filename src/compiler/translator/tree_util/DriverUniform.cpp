@@ -29,6 +29,8 @@ constexpr const char kMisc[]             = "misc";
 constexpr const char kBaseInstance[]     = "baseInstance";
 constexpr const char kAcbBufferOffsets[] = "acbBufferOffsets";
 constexpr const char kTransformXY[]      = "transformXY";
+constexpr const char kBlendColor[]       = "blendColor";
+constexpr const char kDualSourceBlend[]  = "dualSourceBlend";
 
 // Extended uniforms
 constexpr const char kXfbBufferOffsets[]       = "xfbBufferOffsets";
@@ -125,6 +127,19 @@ TFieldList *DriverUniform::createUniformFields(TSymbolTable *symbolTable)
             new TField(new TType(EbtFloat, EbpHigh, EvqGlobal, 4), ImmutableString(kTransformXY),
                        TSourceLoc(), SymbolType::AngleInternal);
         driverFieldList->push_back(transformXYField);
+
+        // The dual-source blending state and the constant color are only used by the Vulkan
+        // (SPIR-V) backend, where GL_EXT_blend_func_extended dual-source blending can be emulated.
+        // The field order must match the structure of GraphicsDriverUniforms in the Vulkan backend.
+        TField *dualSourceBlendField =
+            new TField(new TType(EbtInt, EbpHigh, EvqGlobal), ImmutableString(kDualSourceBlend),
+                       TSourceLoc(), SymbolType::AngleInternal);
+        driverFieldList->push_back(dualSourceBlendField);
+
+        TField *blendColorField =
+            new TField(new TType(EbtFloat, EbpHigh, EvqGlobal, 4), ImmutableString(kBlendColor),
+                       TSourceLoc(), SymbolType::AngleInternal);
+        driverFieldList->push_back(blendColorField);
     }
 
     return driverFieldList;
@@ -398,6 +413,16 @@ TIntermTyped *DriverUniform::getAdvancedBlendEquation() const
                                  CreateUIntNode(vk::kDriverUniformsMiscAdvancedBlendEquationMask));
 
     return equation;
+}
+
+TIntermTyped *DriverUniform::getDualSourceBlend() const
+{
+    return createDriverUniformRef(kDualSourceBlend);
+}
+
+TIntermTyped *DriverUniform::getBlendColor() const
+{
+    return createDriverUniformRef(kBlendColor);
 }
 
 TIntermTyped *DriverUniform::getNumSamples() const

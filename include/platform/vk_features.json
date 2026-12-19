@@ -934,6 +934,13 @@
             "issue": "http://anglebug.com/42262249"
         },
         {
+            "name": "emulate_dual_source_blending",
+            "category": "Features",
+            "description": [
+                "Emulate GL_EXT_blend_func_extended dual-source blending when the Vulkan dualSrcBlend feature is unavailable"
+            ]
+        },
+        {
             "name": "double_depth_bias_constant_factor",
             "category": "Workarounds",
             "description": [

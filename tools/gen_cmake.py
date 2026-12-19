@@ -1,0 +1,970 @@
+#!/usr/bin/env python3
+"""ANGLE CMakeLists.txt 生成器。
+
+ANGLE 的构建定义写在 GN 里（BUILD.gn / *.gni）。本脚本不重新实现 GN，而是用
+一个够用的 GN 子集解释器把「源文件清单 + 编译宏 + include 路径」抽出来，
+然后生成等价的 CMakeLists.txt。
+
+目标：
+  * 只构建当前配置用得上的东西（后端可裁剪，不生成测试/samples/benchmark）；
+  * 不依赖 gclient 与 chromium 的 build/ 配置；
+  * 生成的 CMakeLists.txt 可直接用 NDK 的 clang 工具链编译。
+
+用法：
+    python3 tools/gen_cmake.py --platform android --arch arm64 --mode release \
+        --out /home/aaaapai/项目/angle/build/CMakeLists.txt
+"""
+
+import argparse
+import os
+import re
+import sys
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# ---------------------------------------------------------------------------
+# GN 表达式子集解释器
+#
+# 支持：字符串/列表字面量、变量引用、+ 拼接、if/else、import（忽略）、
+#       foreach（跳过）、函数调用（内建白名单）。
+# ---------------------------------------------------------------------------
+
+_TOKEN_RE = re.compile(
+    r"""
+    (?P<string>"(?:[^"\\]|\\.)*")      # 双引号字符串
+  | (?P<blockcomment>/\*.*?\*/)       # 块注释
+  | (?P<comment>\#[^\n]*)             # 行注释
+  | (?P<lparen>\()
+  | (?P<rparen>\))
+  | (?P<lbracket>\[)
+  | (?P<rbracket>\])
+  | (?P<lbrace>\{)
+  | (?P<rbrace>\})
+  | (?P<comma>,)
+  | (?P<op>[+\-=!<>]+)
+  | (?P<ident>[A-Za-z_][A-Za-z0-9_:.]*)
+  | (?P<space>\s+)
+""",
+    re.VERBOSE | re.DOTALL,
+)
+
+
+def tokenize(text):
+    tokens = []
+    for m in _TOKEN_RE.finditer(text):
+        kind = m.lastgroup
+        if kind in ("comment", "blockcomment", "space"):
+            continue
+        tokens.append((kind, m.group()))
+    return tokens
+
+
+class GniParser:
+    """解析单个 .gni / .gn 文件，抽取顶层变量赋值。"""
+
+    def __init__(self, path):
+        self.path = path
+        with open(path, encoding="utf-8") as fh:
+            self.text = fh.read()
+        self.tokens = tokenize(self.text)
+        self.pos = 0
+        self.vars = {}
+
+    # -- token helpers ------------------------------------------------------
+    def peek(self, offset=0):
+        idx = self.pos + offset
+        return self.tokens[idx] if idx < len(self.tokens) else (None, None)
+
+    def next(self):
+        tok = self.peek()
+        self.pos += 1
+        return tok
+
+    def expect(self, value):
+        kind, tok = self.next()
+        if tok != value:
+            raise SyntaxError(f"{self.path}: 期望 {value!r}，实际 {tok!r}")
+
+    # -- 解析 ---------------------------------------------------------------
+    def parse(self):
+        """扫描顶层 `name = expr` / `name += expr`，跳过其余语句。"""
+        while self.pos < len(self.tokens):
+            kind, tok = self.peek()
+            if kind == "ident":
+                name = tok
+                nxt_kind, nxt = self.peek(1)
+                if nxt in ("=", "+="):
+                    self.next()
+                    self.next()
+                    try:
+                        value = self.parse_expr()
+                    except (SyntaxError, ValueError):
+                        value = []
+                    if nxt == "+=":
+                        prev = self.vars.get(name, [])
+                        if not isinstance(prev, list):
+                            prev = []
+                        self.vars[name] = prev + list(value or [])
+                    else:
+                        self.vars[name] = value
+                    continue
+            self.skip_statement()
+        return self.vars
+
+    def skip_statement(self):
+        """跳过一个语句：直到下一个顶层 `ident =` / `ident {` 之前。"""
+        while self.pos < len(self.tokens):
+            kind, tok = self.peek()
+            if kind == "ident":
+                # if / else / foreach / while 等控制流关键字
+                if tok in ("if", "else", "elif", "foreach", "while", "import",
+                           "assert", "config", "declare_args", "template",
+                           "group", "source_set", "action", "exec_script",
+                           "not_needed", "set_defaults", "public", "print"):
+                    nxt_kind, nxt = self.peek(1)
+                    # 先看下一个 token：'(' 表示条件表达式，'{' 表示块
+                    if nxt == "(":
+                        self.next()          # 消费关键字
+                        self.skip_parens()   # 消费 '(' 及其配对 ')'
+                        if self.peek()[1] == "{":
+                            self.skip_block()
+                        continue
+                    if nxt == "{":
+                        self.next()
+                        self.skip_block()
+                        continue
+                    self.next()
+                    continue
+                nxt_kind, nxt = self.peek(1)
+                if nxt in ("=", "+="):
+                    return
+                if nxt == "{":
+                    self.next()
+                    self.skip_block()
+                    continue
+            self.next()
+
+    def skip_parens(self):
+        """跳过 '(' 及其配对 ')'（'(' 尚未消费）。"""
+        kind, tok = self.peek()
+        if tok != "(":
+            return
+        self.next()
+        depth = 1
+        while self.pos < len(self.tokens) and depth:
+            kind, tok = self.next()
+            if kind == "lparen":
+                depth += 1
+            elif kind == "rparen":
+                depth -= 1
+
+    def skip_block(self):
+        """跳过 '{ ... }' 块（'{' 尚未消费）。"""
+        kind, tok = self.peek()
+        if tok != "{":
+            return
+        self.next()
+        depth = 1
+        while self.pos < len(self.tokens) and depth:
+            kind, tok = self.next()
+            if kind == "lbrace":
+                depth += 1
+            elif kind == "rbrace":
+                depth -= 1
+
+    def parse_expr(self):
+        """解析一个 GN 表达式：字符串 / 列表 / 变量引用 / + 拼接。"""
+        kind, tok = self.peek()
+        if tok is None:
+            return []
+        if kind == "string":
+            self.next()
+            return tok[1:-1].replace("\\\"", '"').replace("\\\\", "\\")
+        if kind == "lbracket":
+            self.next()
+            items = []
+            while True:
+                kind, tok = self.peek()
+                if tok is None:
+                    break
+                if kind == "rbracket":
+                    self.next()
+                    break
+                if kind == "comma":
+                    self.next()
+                    continue
+                items.append(self.parse_expr())
+            return items
+        if kind == "ident":
+            self.next()
+            name = tok
+            # 函数调用：跳过参数
+            nxt_kind, nxt = self.peek()
+            if nxt == "(":
+                self.skip_call_args()
+                return []
+            # 变量引用（支持 a.b.c 形式）
+            value = self.lookup(name)
+            return value if value is not None else []
+        if kind == "op":
+            self.next()
+            if tok == "+":
+                left = self.parse_expr()
+                right = self.parse_expr()
+                return self.concat(left, right)
+            if tok == "-":
+                left = self.parse_expr()
+                right = self.parse_expr()
+                if isinstance(left, list) and isinstance(right, list):
+                    return [x for x in left if x not in right]
+                return []
+            if tok == "!":
+                self.parse_expr()
+                return []
+        if kind in ("lparen",):
+            self.next()
+            value = self.parse_expr()
+            self.expect(")")
+            return value
+        self.next()
+        return []
+
+    def skip_call_args(self):
+        self.expect("(")
+        depth = 1
+        while self.pos < len(self.tokens) and depth:
+            kind, tok = self.next()
+            if kind == "lparen":
+                depth += 1
+            elif kind == "rparen":
+                depth -= 1
+
+    @staticmethod
+    def concat(left, right):
+        if isinstance(left, str):
+            left = [left]
+        if isinstance(right, str):
+            right = [right]
+        if not isinstance(left, list):
+            left = []
+        if not isinstance(right, list):
+            right = []
+        return list(left) + list(right)
+
+    def lookup(self, name):
+        """变量引用：先查本文件，再查全局。"""
+        if name in self.vars:
+            return self.vars[name]
+        return None
+
+
+class GnContext:
+    """跨文件共享的变量表。"""
+
+    def __init__(self):
+        self.vars = {}
+
+    def load(self, path, extra_vars=None):
+        parser = GniParser(path)
+        # 预注入全局变量，让本文件的引用能解析
+        parser.lookup = self._make_lookup(parser)
+        if extra_vars:
+            self.vars.update(extra_vars)
+        result = parser.parse()
+        self.vars.update(result)
+        return result
+
+    def _make_lookup(self, parser):
+        outer = self
+
+        def lookup(name):
+            if name in parser.vars:
+                return parser.vars[name]
+            if name in outer.vars:
+                return outer.vars[name]
+            return None
+
+        return lookup
+
+    def get(self, name, default=None):
+        return self.vars.get(name, default)
+
+    def list_of(self, name):
+        v = self.vars.get(name, [])
+        if isinstance(v, str):
+            return [v]
+        if not isinstance(v, list):
+            return []
+        return [x for x in v if isinstance(x, str)]
+
+
+# ---------------------------------------------------------------------------
+# ANGLE 源文件收集
+# ---------------------------------------------------------------------------
+
+
+def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
+                          enable_cl=False):
+    """按当前平台/后端收集 ANGLE 需要的源文件。
+
+    返回 dict: target -> list[str]（相对 REPO_ROOT 的路径）
+    """
+    targets = {}
+
+    # 1) 核心：src/libGLESv2.gni 定义了 libangle_sources 等
+    ctx.load(os.path.join(REPO_ROOT, "src/libGLESv2.gni"))
+    # program serialize version 的输入清单（影响 shader cache 版本号）
+    ctx.load(os.path.join(REPO_ROOT, "src/angle_program_serialize_data_version.gni"))
+    program_version_inputs = ctx.list_of("angle_code_affecting_program_serialize")
+
+    common = ctx.list_of("libangle_common_headers")
+    includes = ctx.list_of("libangle_includes")
+    sources = ctx.list_of("libangle_sources")
+    headers = ctx.list_of("libangle_headers")
+    common_sources = ctx.list_of("libangle_common_sources")
+    common_shader_state = ctx.list_of("libangle_common_shader_state_sources")
+    egl_sources = ctx.list_of("libegl_sources")
+    glesv2_sources = ctx.list_of("libglesv2_sources")
+    glesv2_entry = ctx.list_of("libglesv2_entry_point_sources")
+    gpu_info = ctx.list_of("libangle_gpu_info_util_sources")
+    image_util = ctx.list_of("libangle_image_util_sources")
+    version_info = ctx.list_of("libangle_version_info_sources")
+
+    # 2) 后端：Vulkan（Android/Linux 主力）、Metal（iOS）、GL
+    vulkan_sources = []
+    vulkan_headers = []
+    metal_sources = []
+    metal_headers = []
+    if platform in ("android", "linux"):
+        ctx.load(os.path.join(REPO_ROOT, "src/libANGLE/renderer/vulkan/BUILD.gn"))
+        vulkan_sources = ctx.list_of("vulkan_backend_sources")
+        vulkan_headers = ctx.list_of("vulkan_backend_headers")
+    elif platform == "ios":
+        ctx.load(os.path.join(REPO_ROOT, "src/libANGLE/renderer/metal/BUILD.gn"))
+        metal_sources = ctx.list_of("metal_backend_sources")
+        metal_headers = ctx.list_of("metal_backend_headers")
+
+    # GL 后端（ANGLE 的 GL->GL 透传后端，Android/Linux 都需要）
+    ctx.load(os.path.join(REPO_ROOT, "src/libANGLE/renderer/gl/BUILD.gn"))
+    gl_sources = ctx.list_of("gl_backend_sources")
+    gl_headers = ctx.list_of("gl_backend_headers")
+
+    # 3) translator / compiler（ESSL -> SPIR-V）
+    ctx.load(os.path.join(REPO_ROOT, "src/compiler.gni"))
+    translator_sources = ctx.list_of("angle_translator_sources")
+    compiler_sources = ctx.list_of("angle_compiler_sources")
+
+    # 4) common 目录下的通用源码（按目录收集 .cpp）
+    #    注意：目录遍历会把 GN 清单里受 angle_enable_cl / angle_enable_wgpu
+    #    等开关控制的文件也收进来，必须按后端开关过滤。
+    def is_backend_excluded(fname, relpath):
+        base = os.path.basename(relpath)
+        if enable_cl:
+            return False
+        # OpenCL 后端
+        if base.startswith("CL") and base.endswith(".cpp"):
+            return True
+        if base.startswith("cl_") and base.endswith(".cpp"):
+            return True
+        if "/renderer/cl/" in "/" + relpath:
+            return True
+        if "clspv" in base:
+            return True
+        if "PackedCLEnums" in base:
+            return True
+        # OpenCL 相关的捕获头
+        if "capture_cl_autogen" in base:
+            return True
+        return False
+
+    def collect_sources_in(dirpath, skip_dirs, extra_exts=()):
+        """收集目录下的 .cpp（以及指定的额外扩展名）。"""
+        out = []
+        for dp, dns, fns in os.walk(dirpath):
+            dns[:] = [d for d in dns
+                      if d not in skip_dirs and not d.endswith("_test")]
+            for fn in sorted(fns):
+                if fn.endswith("_unittest.cpp") or fn.endswith("_test.cpp"):
+                    continue
+                is_cpp = fn.endswith(".cpp")
+                is_extra = any(fn.endswith(e) for e in extra_exts)
+                if not (is_cpp or is_extra):
+                    continue
+                rel = os.path.relpath(os.path.join(dp, fn), REPO_ROOT)
+                if is_backend_excluded(fn, rel):
+                    continue
+                out.append(rel)
+        return out
+
+    skip_common = ("tests", "unittests", "third_party", "apple", "eglcontext_test")
+    common_dir = os.path.join(REPO_ROOT, "src/common")
+    common_cpp = collect_sources_in(
+        common_dir, skip_common, extra_exts=(".mm",) if platform == "ios" else ())
+
+    # libANGLE 目录下的通用源码
+    libangle_dir = os.path.join(REPO_ROOT, "src/libANGLE")
+    libangle_cpp = collect_sources_in(
+        libangle_dir, ("capture", "renderer", "tests", "unittests"),
+        extra_exts=(".mm",) if platform == "ios" else ())
+
+    # Vulkan 后端下的通用源码（renderer/vulkan 顶层，不含子目录）
+    vulkan_dir = os.path.join(REPO_ROOT, "src/libANGLE/renderer/vulkan")
+    vulkan_extra = []
+    if os.path.isdir(vulkan_dir):
+        vulkan_extra = collect_sources_in(
+            vulkan_dir, (), extra_exts=(".mm",) if platform == "ios" else ())
+        vulkan_extra = [f for f in vulkan_extra if f.count("/") == 3]
+
+    # Metal 后端（仅 iOS）
+    metal_extra = []
+    if platform == "ios":
+        metal_dir = os.path.join(REPO_ROOT, "src/libANGLE/renderer/metal")
+        if os.path.isdir(metal_dir):
+            metal_extra = collect_sources_in(metal_dir, (), extra_exts=(".mm",))
+
+    def dedup(items):
+        seen = set()
+        out = []
+        for it in items:
+            if it in seen:
+                continue
+            seen.add(it)
+            out.append(it)
+        return out
+
+    libangle = dedup(
+        common_sources
+        + common_shader_state
+        + common_cpp
+        + libangle_cpp
+        + sources
+        + headers
+        + vulkan_sources
+        + vulkan_headers
+        + vulkan_extra
+        + metal_sources
+        + metal_headers
+        + metal_extra
+        + gl_sources
+        + gl_headers
+        + translator_sources
+        + compiler_sources
+        + gpu_info
+        + image_util
+        + version_info
+    )
+    # frame capture 需要 chromium 的 zlib/compression_utils，与 ANGLE_HAS_FRAME_CAPTURE
+    # 开关联动。默认关闭（与 out/args.gn.in 的 base 段一致）。
+    if not enable_frame_capture:
+        libangle = [
+            f for f in libangle
+            if "frame_capture_binary_data" not in f
+            and "frame_capture_utils" not in f
+            and "frame_capture_shared" not in f
+        ]
+    libangle = filter_by_platform(libangle, platform)
+    targets["angle"] = libangle
+
+    libegl = dedup(egl_sources)
+    targets["angle_egl"] = libegl
+
+    libglesv2 = dedup(glesv2_sources + glesv2_entry)
+    targets["angle_glesv2"] = libglesv2
+
+    return targets, {"includes": includes, "common_headers": common,
+                     "program_version_inputs": program_version_inputs}
+
+
+# ---------------------------------------------------------------------------
+# CMakeLists.txt 生成
+# ---------------------------------------------------------------------------
+
+
+def filter_by_platform(files, platform):
+    """剔除与目标平台无关的源文件。
+
+    ANGLE 的源清单里混着各平台的实现（ios / mac / win / android / linux），
+    GN 靠条件编译挑选，CMake 侧直接按文件名的平台后缀过滤。
+    """
+    # 文件名/路径里的平台标记 -> 归属平台集合
+    markers = {
+        "_ios": {"ios", "mac"},
+        "_mac": {"ios", "mac"},
+        "_apple": {"ios", "mac"},
+        "_win": {"win"},
+        "_windows": {"win"},
+        "_win32": {"win"},
+        "_d3d": {"win"},
+        "_dxgi": {"win"},
+        "_fuchsia": {"fuchsia"},
+        "_chromeos": {"chromeos"},
+        "_android": {"android"},
+        "_linux": {"linux", "android"},
+        "_x11": {"linux"},
+        "_wayland": {"linux"},
+        "_egl_x11": {"linux"},
+        "_egl_wayland": {"linux"},
+        "_egl_platform": {"all"},
+    }
+    # 目录级排除：只保留目标平台相关的子目录
+    vulkan_subdirs = {
+        "android": {"android"},
+        "linux": {"linux", "x11", "wayland"},
+        "ios": {"mac"},
+        "mac": {"mac"},
+        "win": {"win32"},
+    }
+    keep_dirs = vulkan_subdirs.get(platform, set())
+
+    # 目录级排除：某些子目录整体只属于特定平台。
+    dir_excludes = {
+        "android": ["src/common/gl/cgl/",
+                    "src/common/vulkan/vulkan_icd.",
+                    "src/libANGLE/renderer/vulkan/linux/",
+                    "src/libANGLE/renderer/vulkan/mac/",
+                    "src/libANGLE/renderer/vulkan/win32/",
+                    "src/libANGLE/renderer/vulkan/fuchsia/",
+                    "src/libANGLE/renderer/vulkan/null/",
+                    "src/libANGLE/renderer/metal/",
+                    "src/libANGLE/renderer/d3d/"],
+        "linux": ["src/common/gl/cgl/",
+                  "src/common/vulkan/vulkan_icd.",
+                  "src/libANGLE/renderer/vulkan/android/",
+                  "src/libANGLE/renderer/vulkan/mac/",
+                  "src/libANGLE/renderer/vulkan/win32/",
+                  "src/libANGLE/renderer/vulkan/fuchsia/",
+                  "src/libANGLE/renderer/vulkan/null/",
+                  "src/libANGLE/renderer/metal/",
+                  "src/libANGLE/renderer/d3d/"],
+        "ios": ["src/common/gl/cgl/",
+                "src/common/vulkan/vulkan_icd.",
+                "src/libANGLE/renderer/vulkan/",
+                "src/libANGLE/renderer/d3d/",
+                "src/libANGLE/renderer/null/",
+                "src/libANGLE/renderer/gl/"],
+    }
+    excludes = dir_excludes.get(platform, [])
+
+    out = []
+    for f in files:
+        norm = f.replace("\\", "/")
+        # 目录级排除
+        if any(norm.startswith(p) or ("/" + p) in norm for p in excludes):
+            continue
+        # renderer/<backend>/<platform_subdir>/... 这类路径
+        parts = norm.split("/")
+        if len(parts) >= 4 and parts[0] == "src" and parts[1] == "libANGLE" \
+                and parts[2] == "renderer":
+            sub = parts[3]
+            if sub in ("android", "linux", "mac", "win32", "fuchsia", "null",
+                       "x11", "wayland", "apple"):
+                if platform != "ios" and platform != "mac" and sub not in keep_dirs:
+                    continue
+        base = os.path.basename(norm)
+        drop = False
+        for marker, owners in markers.items():
+            if marker in base:
+                if owners == {"all"}:
+                    continue
+                if platform not in owners:
+                    drop = True
+                    break
+        if not drop:
+            out.append(f)
+    return out
+
+
+def collect_include_dirs():
+    """ANGLE 需要的 include 目录。"""
+    dirs = [
+        "include",
+        "src",
+        "src/common",
+        "src/libANGLE",
+        "src/libANGLE/renderer",
+        "src/libANGLE/renderer/vulkan",
+        "src/libANGLE/renderer/gl",
+        "src/libANGLE/renderer/storage",
+        "src/compiler",
+        "src/compiler/translator",
+        "src/compiler/translator/ir",
+        "src/compiler/translator/essl",
+        "src/compiler/translator/glsl",
+        "src/compiler/translator/spirv",
+        "src/compiler/translator/glsl",
+        "src/libEGL",
+        "src/libGLESv2",
+        "src/gpu_info_util",
+        "src/image_util",
+        "src/common/base",
+        "src/common/bit",
+        "src/common/math",
+        "src/common/system",
+        "src/common/third_party/xxhash/src",
+        "src/third_party/ffx_spd",
+        "src/third_party/libxnvctrl",
+        "src/third_party/volk",
+        "src/third_party/etc_decoder",
+        "third_party/rapidjson/src/include",
+        "third_party/re2/src",
+    ]
+    return [d for d in dirs if os.path.isdir(os.path.join(REPO_ROOT, d))]
+
+
+def collect_defines(platform, arch, mode):
+    """按平台/架构/模式生成编译宏，与 out/args.gn.in 的语义保持一致。"""
+    defines = [
+        "ANGLE_ENABLE_ASSERTS=0",
+        "ANGLE_STATIC=0",
+        "ANGLE_EXPORT=",
+        "ANGLE_UTIL_EXPORT=",
+        "EGLAPI=",
+        "GL_APICALL=",
+        "GL_API=",
+        "ANGLE_EGL_LIBRARY_NAME=\"libEGL\"",
+        "ANGLE_GLESV2_LIBRARY_NAME=\"libGLESv2\"",
+        "ANGLE_VULKAN_SECONDARIES_EGL_LIBRARY_NAME=\"libEGL_vulkan_secondaries\"",
+        "ANGLE_VULKAN_SECONDARIES_GLESV2_LIBRARY_NAME=\"libGLESv2_vulkan_secondaries\"",
+        "USE_ANGLE=1",
+        "ANGLE_VULKAN_ENABLED=1",
+        "ANGLE_ENABLE_VULKAN=1",
+        "ANGLE_ENABLE_GLSL=1",
+        "ANGLE_ENABLE_ESSL=1",
+        "ANGLE_ENABLE_TRACE=0",
+        "ANGLE_ENABLE_PERF_COUNTER_OUTPUT=0",
+        "ANGLE_HAS_FRAME_CAPTURE=0",
+        "TYPEDEF_OGL_EGLIMAGE_H_",
+        "ANGLE_SOUND=0",
+        "ANGLE_EVENT_TRACKING=0",
+        "ANGLE_FEATURE_WEBGL=0",
+        "ANGLE_FEATURE_WEBGL2=0",
+        "ANGLE_FEATURE_WEBGL_COMPATIBILITY=0",
+        "ANGLE_FEATURE_WEBGPU=0",
+        "ANGLE_FEATURE_CL=0",
+        "ANGLE_FEATURE_OPENCL=0",
+        "ANGLE_FEATURE_PROGRAM_CACHE=0",
+        "ANGLE_FEATURE_GL_ANGLE_robustness=0",
+        "GL_ANGLE_no_alias_multitexture=1",
+        # 注意：不要在这里定义 GL_ANGLE_translated_shader_source，
+        # 它是 gl2ext.h 里的条件编译开关，预定义会让整个扩展宏块被跳过。
+    ]
+    if platform == "android":
+        defines += [
+            "PLATFORM_ANDROID=1",
+            "__ANDROID__=1",
+            "ANDROID=1",
+            "ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1",
+            "ANGLE_ENABLE_COMPRESSED_TEXTURE_STREAMING=1",
+            # NDK 自带的 libc++ 需要显式开启 Android 的 rune table
+            "_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE",
+            # 引入 vulkan_android.h（VK_ANDROID_external_memory_android_hardware_buffer
+            # 等扩展的函数指针类型依赖它）
+            "VK_USE_PLATFORM_ANDROID_KHR=1",
+        ]
+        if arch == "arm64":
+            defines.append("__aarch64__=1")
+        elif arch == "arm32":
+            defines += ["__arm__=1", "ARM_NEON=1"]
+        elif arch == "x86":
+            defines.append("__i386__=1")
+        elif arch == "x86_64":
+            defines.append("__x86_64__=1")
+    elif platform == "linux":
+        defines += ["PLATFORM_LINUX=1", "LINUX=1", "ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1"]
+    elif platform == "ios":
+        defines += [
+            "PLATFORM_IOS=1",
+            "TARGET_OS_IPHONE=1",
+            "IOS=1",
+            "ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1",
+            # iOS 同时开 Metal 与 Vulkan(MoltenVK)
+            "ANGLE_ENABLE_METAL=1",
+            "ANGLE_ENABLE_MSL=1",
+            "ANGLE_ENABLE_VULKAN=1",
+            "ANGLE_ENABLE_GLSL=1",
+            "ANGLE_ENABLE_ESSL=1",
+        ]
+
+    if mode == "release":
+        defines += ["NDEBUG=1"]
+    elif mode == "debug":
+        defines += ["NDEBUG=0", "ANGLE_ENABLE_ASSERTS=1"]
+    else:  # fastdebug
+        defines += ["NDEBUG=0"]
+
+    return defines
+
+
+def collect_link_libraries(platform, arch):
+    """需要链接的第三方库。"""
+    libs = []
+    if platform == "android":
+        libs += ["log", "android", "z", "EGL", "GLESv2"]
+    elif platform == "ios":
+        # Metal 后端需要 Metal/MetalKit/QuartzCore，Vulkan(MoltenVK) 走动态加载
+        libs += ["Metal", "MetalKit", "QuartzCore", "Foundation", "CoreFoundation"]
+    else:
+        libs += ["z", "pthread", "dl"]
+    return libs
+
+
+def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
+                program_version_inputs=None):
+    out = []
+    A = out.append
+
+    A("# 自动生成，请勿手工修改。")
+    A("# 生成器: tools/gen_cmake.py")
+    A(f"# 配置: platform={platform} arch={arch} mode={mode}")
+    A("")
+    A("cmake_minimum_required(VERSION 3.16)")
+    A("project(angle LANGUAGES C CXX)")
+    A("")
+    A("if(APPLE)")
+    A("  enable_language(OBJC)")
+    A("  enable_language(OBJCXX)")
+    A("endif()")
+    A("")
+    A("find_package(Python3 COMPONENTS Interpreter REQUIRED)")
+    A("set(PYTHON_EXE ${Python3_EXECUTABLE})")
+    A("set(CMAKE_C_STANDARD 17)")
+    A("set(CMAKE_CXX_STANDARD 20)")
+    A("set(CMAKE_CXX_STANDARD_REQUIRED ON)")
+    A("set(CMAKE_POSITION_INDEPENDENT_CODE ON)")
+    A("if(NOT CMAKE_BUILD_TYPE)")
+    A(f"  set(CMAKE_BUILD_TYPE {'Release' if mode == 'release' else 'Debug'})")
+    A("endif()")
+    A("")
+    A("# ---- ANGLE ----")
+    A("# ANGLE_ROOT 指向 ANGLE 源码目录。优先级：")
+    A("#   1) -DANGLE_SRC_DIR=<path>（显式指定）")
+    A("#   2) 相对当前 CMakeLists 的常见位置（build/、build/<cfg>/ 等）")
+    A("#   3) 生成时记录的绝对路径")
+    A("if(DEFINED ANGLE_SRC_DIR AND EXISTS \"${ANGLE_SRC_DIR}/src/common\")")
+    A("  set(ANGLE_ROOT \"${ANGLE_SRC_DIR}\")")
+    A("else()")
+    A("  set(_angle_root \"\")")
+    A("  foreach(_cand")
+    A("      \"${CMAKE_CURRENT_LIST_DIR}/../angle\"")
+    A("      \"${CMAKE_CURRENT_LIST_DIR}/../../angle\"")
+    A("      \"${CMAKE_CURRENT_LIST_DIR}/../../../angle\"")
+    A("      \"${CMAKE_CURRENT_LIST_DIR}/angle\")")
+    A("    if(EXISTS \"${_cand}/src/common\")")
+    A("      set(_angle_root \"${_cand}\")")
+    A("      break()")
+    A("    endif()")
+    A("  endforeach()")
+    A("  if(NOT _angle_root)")
+    A("    set(_angle_root \"%s\")" % REPO_ROOT)
+    A("  endif()")
+    A("  set(ANGLE_ROOT \"${_angle_root}\")")
+    A("endif()")
+    A("if(NOT EXISTS \"${ANGLE_ROOT}/src/common\")")
+    A("  message(FATAL_ERROR \"找不到 ANGLE 源码目录（尝试过 ${ANGLE_ROOT}），\"")
+    A("    \"请用 -DANGLE_SRC_DIR=<path> 指定\")")
+    A("endif()")
+    A("")
+    A("set(ANGLE_GEN_DIR \"${CMAKE_CURRENT_BINARY_DIR}/gen\")")
+    A("file(MAKE_DIRECTORY \"${ANGLE_GEN_DIR}\")")
+    A("")
+    A("# ---- 构建时生成的头文件 ----")
+    A("# ANGLE 用 GN action 生成这两个头文件，CMake 侧用 add_custom_command 等价实现。")
+    A("set(ANGLE_VERSION_HEADER \"${ANGLE_GEN_DIR}/ANGLEShaderProgramVersion.h\")")
+    A("set(ANGLE_COMMIT_HEADER \"${ANGLE_GEN_DIR}/angle_commit.h\")")
+    A("set(ANGLE_PROGRAM_VERSION_RESP \"${ANGLE_GEN_DIR}/program_version.rsp\")")
+    A("")
+    A("file(WRITE \"${ANGLE_PROGRAM_VERSION_RESP}\" \"\")")
+    A("set(ANGLE_PROGRAM_VERSION_INPUTS \"\")")
+    for f in (program_version_inputs or []):
+        A(f"list(APPEND ANGLE_PROGRAM_VERSION_INPUTS \"{f}\")")
+    A("foreach(f IN LISTS ANGLE_PROGRAM_VERSION_INPUTS)")
+    A("  file(APPEND \"${ANGLE_PROGRAM_VERSION_RESP}\" \"${ANGLE_ROOT}/${f}\\n\")")
+    A("endforeach()")
+    A("")
+    A("add_custom_command(")
+    A("  OUTPUT \"${ANGLE_VERSION_HEADER}\"")
+    A("  COMMAND ${PYTHON_EXE} \"${ANGLE_ROOT}/src/program_serialize_data_version.py\"")
+    A("          \"${ANGLE_VERSION_HEADER}\" \"${ANGLE_PROGRAM_VERSION_RESP}\"")
+    A("  DEPENDS \"${ANGLE_ROOT}/src/program_serialize_data_version.py\"")
+    A("  COMMENT \"Generating ANGLEShaderProgramVersion.h\"")
+    A(")")
+    A("")
+    A("add_custom_command(")
+    A("  OUTPUT \"${ANGLE_COMMIT_HEADER}\"")
+    A("  COMMAND ${PYTHON_EXE} \"${ANGLE_ROOT}/src/commit_id.py\" gen")
+    A("          \"${ANGLE_COMMIT_HEADER}\"")
+    A("  WORKING_DIRECTORY \"${ANGLE_ROOT}\"")
+    A("  COMMENT \"Generating angle_commit.h\"")
+    A(")")
+    A("")
+    A("add_custom_target(angle_generated_headers DEPENDS")
+    A("  \"${ANGLE_VERSION_HEADER}\" \"${ANGLE_COMMIT_HEADER}\")")
+    A("")
+    A("# ---- chromium zlib 的 compression_utils ----")
+    A("# ANGLE 的 frame_capture / 纹理压缩用 chromium zlib 的 compression_utils，")
+    A("# 它在 ANGLE 仓库外（third_party/zlib/google/），这里单独编成静态库。")
+    A("add_library(angle_compression STATIC")
+    A("  ${ANGLE_ROOT}/third_party/zlib/google/compression_utils_portable.cc")
+    A(")")
+    A("target_include_directories(angle_compression PRIVATE")
+    A("  ${ANGLE_ROOT}/third_party/zlib/google")
+    A("  ${ANGLE_ROOT}/third_party/zlib")
+    A("  ${ANGLE_ROOT}/third_party/rapidjson/src/include")
+    A("  ${ANGLE_ROOT}/third_party/re2/src")
+    A(")")
+    A("target_compile_definitions(angle_compression PRIVATE")
+    A("  _LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE")
+    A(")")
+    A("target_compile_options(angle_compression PRIVATE -fno-rtti -fno-exceptions -Wno-everything)")
+    A("")
+    A("# ---- 第三方库 ----")
+    A("# SPIRV-Tools / glslang 用它们自带的 CMake 构建，关掉测试与可执行文件，")
+    A("# 只保留 ANGLE 需要的静态库。")
+    A("set(SPIRV_SKIP_TESTS ON CACHE BOOL \"\" FORCE)")
+    A("set(SPIRV_SKIP_EXECUTABLES ON CACHE BOOL \"\" FORCE)")
+    A("set(SPIRV_TOOLS_BUILD_STATIC ON CACHE BOOL \"\" FORCE)")
+    A("set(SPIRV_WERROR OFF CACHE BOOL \"\" FORCE)")
+    A("set(SPIRV_ALLOW_TIMERS OFF CACHE BOOL \"\" FORCE)")
+    A("set(SKIP_SPIRV_TOOLS_INSTALL ON CACHE BOOL \"\" FORCE)")
+    A("set(ENABLE_SPIRV_TOOLS_TESTS OFF CACHE BOOL \"\" FORCE)")
+    A("set(TARGET_CPU \"$(TARGET_CPU)\" CACHE STRING \"\" FORCE)")
+    A("# SPIRV-Tools 期望 spirv-headers 在 external/ 下，ANGLE 把两者分开存放，")
+    A("# 这里用软链接接上（不复制，省磁盘）。")
+    A("if(NOT EXISTS ${ANGLE_ROOT}/third_party/spirv-tools/src/external/spirv-headers)")
+    A("  file(CREATE_LINK ${ANGLE_ROOT}/third_party/spirv-headers/src")
+    A("               ${ANGLE_ROOT}/third_party/spirv-tools/src/external/spirv-headers")
+    A("               SYMBOLIC)")
+    A("endif()")
+    A("if(NOT EXISTS ${ANGLE_ROOT}/third_party/spirv-tools/src/external/spirv-headers/include/spirv/unified1)")
+    A("  message(FATAL_ERROR \"spirv-headers 缺失，请先运行 tools/fetch_deps.py\")")
+    A("endif()")
+    A("add_subdirectory(${ANGLE_ROOT}/third_party/spirv-tools/src")
+    A("  ${CMAKE_BINARY_DIR}/spirv-tools EXCLUDE_FROM_ALL)")
+    A("")
+    A("set(GLSLANG_TESTS OFF CACHE BOOL \"\" FORCE)")
+    A("set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL \"\" FORCE)")
+    A("set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL \"\" FORCE)")
+    A("set(ENABLE_HLSL OFF CACHE BOOL \"\" FORCE)")
+    A("set(BUILD_EXTERNAL OFF CACHE BOOL \"\" FORCE)")
+    A("set(ALLOW_EXTERNAL_SPIRV_TOOLS OFF CACHE BOOL \"\" FORCE)")
+    A("set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL \"\" FORCE)")
+    A("add_subdirectory(${ANGLE_ROOT}/third_party/glslang/src")
+    A("  ${CMAKE_BINARY_DIR}/glslang EXCLUDE_FROM_ALL)")
+    A("")
+    A("add_library(angle STATIC")
+    for f in targets.get("angle", []):
+        A(f"  ${{ANGLE_ROOT}}/{f}")
+    A(")")
+    A("")
+    A("add_library(angle_egl STATIC")
+    for f in targets.get("angle_egl", []):
+        A(f"  ${{ANGLE_ROOT}}/{f}")
+    A(")")
+    A("")
+    A("add_library(angle_glesv2 STATIC")
+    for f in targets.get("angle_glesv2", []):
+        A(f"  ${{ANGLE_ROOT}}/{f}")
+    A(")")
+    A("")
+
+    for lib in ("angle", "angle_egl", "angle_glesv2"):
+        A(f"target_include_directories({lib} PRIVATE")
+        for d in includes:
+            A(f"  ${{ANGLE_ROOT}}/{d}")
+        A(")")
+        A(f"target_compile_definitions({lib} PRIVATE")
+        for d in defines:
+            A(f"  {d}")
+        A(")")
+        A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions")
+        A("  -ffunction-sections -fdata-sections -Wno-everything -Wno-unused-function)")
+        A("")
+    A("add_dependencies(angle angle_generated_headers)")
+    A("target_include_directories(angle PRIVATE \"${ANGLE_GEN_DIR}\")")
+    A("")
+    A("# ---- SPIRV-Tools / glslang 的头文件与库 ----")
+    A("target_include_directories(angle PRIVATE")
+    A("  ${ANGLE_ROOT}/third_party/spirv-headers/src/include")
+    A("  ${ANGLE_ROOT}/third_party/spirv-tools/src/include")
+    A("  ${ANGLE_ROOT}/third_party/spirv-tools/src/source")
+    A("  ${ANGLE_ROOT}/third_party/glslang/src")
+    A("  ${ANGLE_ROOT}/third_party/vulkan-headers/src/include")
+    A("  ${ANGLE_ROOT}/third_party/zlib/google")
+    A("  ${ANGLE_ROOT}/third_party/zlib")
+    A("  ${ANGLE_ROOT}/third_party/rapidjson/src/include")
+    A("  ${ANGLE_ROOT}/third_party/re2/src")
+    A(")")
+    A("target_link_libraries(angle PUBLIC SPIRV-Tools SPIRV-Tools-static glslang)")
+    A("target_link_libraries(angle PRIVATE angle_compression)")
+    A("")
+
+    # 共享库。target 名加 angle_ 前缀，避免与 CMake 变量名冲突。
+    A("add_library(angle_egl_shared SHARED")
+    A("  ${ANGLE_ROOT}/src/libEGL/egl_loader_autogen.cpp")
+    A(")")
+    A("add_library(angle_glesv2_shared SHARED")
+    A("  ${ANGLE_ROOT}/src/libGLESv2/libGLESv2_autogen.cpp")
+    A(")")
+    A("target_link_libraries(angle_egl_shared PRIVATE angle angle_egl)")
+    A("target_link_libraries(angle_glesv2_shared PRIVATE angle angle_glesv2)")
+    for lib in ("angle_egl_shared", "angle_glesv2_shared"):
+        A(f"target_include_directories({lib} PRIVATE")
+        for d in includes:
+            A(f"  ${{ANGLE_ROOT}}/{d}")
+        A(")")
+        A(f"target_compile_definitions({lib} PRIVATE")
+        for d in defines:
+            A(f"  {d}")
+        A(")")
+        A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions -Wno-everything)")
+        A(f"target_link_options({lib} PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)")
+        A("")
+    for l in libs:
+        A(f"target_link_libraries(angle_egl_shared PRIVATE {l})")
+        A(f"target_link_libraries(angle_glesv2_shared PRIVATE {l})")
+    A("")
+    A("set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME EGL)")
+    A("set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME GLESv2)")
+    A("")
+
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(out))
+    return len(out)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--platform", default="android", choices=["android", "linux", "ios"])
+    ap.add_argument("--arch", default="arm64", choices=["arm64", "arm32", "x86", "x86_64"])
+    ap.add_argument("--mode", default="release", choices=["release", "debug", "fastdebug"])
+    ap.add_argument("--out", default=os.path.join(REPO_ROOT, "build", "CMakeLists.txt"))
+    ap.add_argument("--enable-cl", action="store_true",
+                    help="启用 OpenCL 后端（默认关闭）")
+    ap.add_argument("--frame-capture", action="store_true",
+                    help="启用 frame capture（需要 chromium 的 zlib/compression_utils）")
+    ap.add_argument("--dump", action="store_true", help="打印各 target 的源文件统计")
+    args = ap.parse_args()
+
+    ctx = GnContext()
+    targets, extra = collect_angle_sources(ctx, args.platform, args.arch, args.mode,
+                                           enable_frame_capture=args.frame_capture,
+                                           enable_cl=args.enable_cl)
+    includes = collect_include_dirs()
+    defines = collect_defines(args.platform, args.arch, args.mode)
+    libs = collect_link_libraries(args.platform, args.arch)
+
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    lines = write_cmake(args.out, targets, includes, defines, libs,
+                        args.platform, args.arch, args.mode,
+                        program_version_inputs=extra.get("program_version_inputs"))
+
+    print(f"[gen_cmake] 已生成 {args.out} ({lines} 行)")
+    for name, files in targets.items():
+        print(f"  {name:16s} {len(files):5d} 个源文件")
+    print(f"  include 目录     {len(includes)}")
+    print(f"  编译宏           {len(defines)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

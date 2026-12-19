@@ -30,6 +30,7 @@
 #include "compiler/translator/tree_ops/RewriteStructSamplers.h"
 #include "compiler/translator/tree_ops/spirv/ClampGLLayer.h"
 #include "compiler/translator/tree_ops/spirv/EmulateAdvancedBlendEquations.h"
+#include "compiler/translator/tree_ops/spirv/EmulateDualSourceBlending.h"
 #include "compiler/translator/tree_ops/spirv/EmulateFragColorData.h"
 #include "compiler/translator/tree_ops/spirv/EmulateFramebufferFetch.h"
 #include "compiler/translator/tree_ops/spirv/EmulateYUVBuiltIns.h"
@@ -1140,6 +1141,17 @@ bool TranslatorSPIRV::translateImpl(TIntermBlock *root,
                 {
                     return false;
                 }
+            }
+
+            // Emulate GL_EXT_blend_func_extended dual-source blending.  This is done after
+            // EmulateFragColorData so that the ESSL 1.00 gl_SecondaryFragColorEXT and
+            // gl_SecondaryFragDataEXT built-ins have been turned into ordinary fragment outputs
+            // with an index of one.
+            if (compileOptions.addDualSourceBlendingEmulation &&
+                !EmulateDualSourceBlending(this, root, &getSymbolTable(), driverUniforms,
+                                            &inputAttachmentMap))
+            {
+                return false;
             }
 
             // This should be operated after doing ReplaceLastFragData and ReplaceInOutVariables,

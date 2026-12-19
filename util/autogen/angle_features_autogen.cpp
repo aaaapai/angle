@@ -163,6 +163,7 @@ constexpr PackedEnumMap<Feature, const char *> kFeatureNames = {{
     {Feature::EmulatedPrerotation180, "emulatedPrerotation180"},
     {Feature::EmulatedPrerotation270, "emulatedPrerotation270"},
     {Feature::EmulatedPrerotation90, "emulatedPrerotation90"},
+    {Feature::EmulateDualSourceBlending, "emulateDualSourceBlending"},
     {Feature::EmulateImmutableCompressedTexture3D, "emulateImmutableCompressedTexture3D"},
     {Feature::EmulateIsnanFloat, "emulateIsnanFloat"},
     {Feature::EmulateMaxVertexAttribStride, "emulateMaxVertexAttribStride"},
