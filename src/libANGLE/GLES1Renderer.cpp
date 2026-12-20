@@ -213,6 +213,16 @@ angle::Result GLES1Renderer::prepareForDraw(PrimitiveMode mode,
         }
     }
 
+    if (gles1State->isDirty(GLES1State::DIRTY_GLES1_TEXTURE_GEN))
+    {
+        for (int i = 0; i < kTexUnitCount; i++)
+        {
+            mShaderState.texGenEnables[i] = gles1State->isTexGenEnabled(i);
+            mShaderState.texGenModes[i] =
+                static_cast<uint16_t>(gles1State->getTexGenMode(i));
+        }
+    }
+
     bool enableClipPlanes                                  = false;
     GLES1ShaderState::BoolClipPlaneArray &clipPlaneEnables = mShaderState.clipPlaneEnables;
     for (int i = 0; i < kClipPlaneCount; i++)
@@ -240,9 +250,32 @@ angle::Result GLES1Renderer::prepareForDraw(PrimitiveMode mode,
         glState->getEnableFeature(GL_POINT_SPRITE_OES);
     mShaderState.mGLES1StateEnabled[GLES1StateEnables::ColorMaterial] =
         glState->getEnableFeature(GL_COLOR_MATERIAL);
+    mShaderState.mGLES1StateEnabled[GLES1StateEnables::MatrixPalette] =
+        gles1State->isMatrixPaletteEnabled();
 
-    // TODO (lfy@google.com): Implement two-sided lighting model (lightModel.twoSided)
-    mShaderState.mGLES1StateEnabled[GLES1StateEnables::LightModelTwoSided] = false;
+    mShaderState.mGLES1StateEnabled[GLES1StateEnables::LightModelTwoSided] =
+        gles1State->mLightModel.twoSided;
+
+    {
+        const bool matrixIndexArrayEnabled =
+            gles1State->isClientStateEnabled(ClientVertexArrayType::MatrixIndex);
+        const bool weightArrayEnabled =
+            gles1State->isClientStateEnabled(ClientVertexArrayType::Weight);
+        uint16_t skinUnitCount = 1;
+        if (matrixIndexArrayEnabled)
+        {
+            skinUnitCount = static_cast<uint16_t>(
+                gl::clamp(gles1State->getMatrixIndexSize(), 1, kMaxVertexUnitsOES));
+            if (weightArrayEnabled)
+            {
+                skinUnitCount =
+                    std::min<uint16_t>(skinUnitCount,
+                                       static_cast<uint16_t>(gl::clamp(
+                                           gles1State->getWeightSize(), 1, kMaxVertexUnitsOES)));
+            }
+        }
+        mShaderState.skinUnitCount = skinUnitCount;
+    }
 
     GLES1ShaderState::BoolTexArray &pointSpriteCoordReplaces =
         mShaderState.pointSpriteCoordReplaces;
@@ -391,6 +424,21 @@ angle::Result GLES1Renderer::prepareForDraw(PrimitiveMode mode,
                                          kPointSizeAttribIndex, pointSize);
         }
 
+        if (!gles1State->isClientStateEnabled(ClientVertexArrayType::MatrixIndex))
+        {
+            ContextPrivateVertexAttrib4f(
+                context->getMutablePrivateState(), context->getMutablePrivateStateCache(),
+                kMatrixIndexAttribIndex,
+                static_cast<GLfloat>(gles1State->getCurrentPaletteMatrix()), 0.0f, 0.0f, 0.0f);
+        }
+
+        if (!gles1State->isClientStateEnabled(ClientVertexArrayType::Weight))
+        {
+            ContextPrivateVertexAttrib4f(context->getMutablePrivateState(),
+                                         context->getMutablePrivateStateCache(),
+                                         kWeightAttribIndex, 1.0f, 0.0f, 0.0f, 0.0f);
+        }
+
         for (int i = 0; i < kTexUnitCount; i++)
         {
             if (!gles1State->mTexCoordArrayEnabled[i])
@@ -428,6 +476,34 @@ angle::Result GLES1Renderer::prepareForDraw(PrimitiveMode mode,
 
         setUniformMatrix4fv(&executable, programState.textureMatrixLoc, kTexUnitCount, GL_FALSE,
                             reinterpret_cast<float *>(uniformBuffers.textureMatrices.data()));
+
+        Mat4Uniform *paletteMatrixBuffer = uniformBuffers.paletteMatrices.data();
+        const GLES1State::MatrixStack &paletteMatrices = gles1State->getPaletteMatrices();
+        for (int i = 0; i < kMaxPaletteMatrices; i++)
+        {
+            if (static_cast<size_t>(i) < paletteMatrices.size())
+            {
+                memcpy(paletteMatrixBuffer + i, paletteMatrices[i].constData(),
+                       sizeof(Mat4Uniform));
+            }
+            else
+            {
+                angle::Mat4 identity;
+                memcpy(paletteMatrixBuffer + i, identity.constData(), sizeof(Mat4Uniform));
+            }
+        }
+        setUniformMatrix4fv(&executable, programState.paletteMatricesLoc, kMaxPaletteMatrices,
+                            GL_FALSE,
+                            reinterpret_cast<float *>(uniformBuffers.paletteMatrices.data()));
+    }
+
+    if (gles1State->isDirty(GLES1State::DIRTY_GLES1_MATRIX_PALETTE) &&
+        !gles1State->isClientStateEnabled(ClientVertexArrayType::MatrixIndex))
+    {
+        ContextPrivateVertexAttrib4f(
+            context->getMutablePrivateState(), context->getMutablePrivateStateCache(),
+            kMatrixIndexAttribIndex,
+            static_cast<GLfloat>(gles1State->getCurrentPaletteMatrix()), 0.0f, 0.0f, 0.0f);
     }
 
     if (gles1State->isDirty(GLES1State::DIRTY_GLES1_TEXTURE_ENVIRONMENT))
@@ -587,6 +663,10 @@ int GLES1Renderer::VertexArrayIndex(ClientVertexArrayType type, const GLES1State
             return kPointSizeAttribIndex;
         case ClientVertexArrayType::TextureCoord:
             return kTextureCoordAttribIndexBase + gles1.getClientTextureUnit();
+        case ClientVertexArrayType::MatrixIndex:
+            return kMatrixIndexAttribIndex;
+        case ClientVertexArrayType::Weight:
+            return kWeightAttribIndex;
         default:
             UNREACHABLE();
             return 0;
@@ -606,8 +686,13 @@ ClientVertexArrayType GLES1Renderer::VertexArrayType(int attribIndex)
             return ClientVertexArrayType::Color;
         case kPointSizeAttribIndex:
             return ClientVertexArrayType::PointSize;
+        case kMatrixIndexAttribIndex:
+            return ClientVertexArrayType::MatrixIndex;
+        case kWeightAttribIndex:
+            return ClientVertexArrayType::Weight;
         default:
-            if (attribIndex < kTextureCoordAttribIndexBase + kTexUnitCount)
+            if (attribIndex >= kTextureCoordAttribIndexBase &&
+                attribIndex < kTextureCoordAttribIndexBase + kTexUnitCount)
             {
                 return ClientVertexArrayType::TextureCoord;
             }
@@ -865,9 +950,19 @@ void GLES1Renderer::addVertexShaderDefs(std::stringstream &outStream)
     addShaderDefine(outStream, GLES1StateEnables::RescaleNormal, "enable_rescale_normal");
     addShaderDefine(outStream, GLES1StateEnables::Normalize, "enable_normalize");
     addShaderDefine(outStream, GLES1StateEnables::LightModelTwoSided, "light_model_two_sided");
+    addShaderDefine(outStream, GLES1StateEnables::MatrixPalette, "enable_matrix_palette");
 
     // bool light_enables[kMaxLights] = bool[kMaxLights](...);
     addShaderBoolLightArray(outStream, "light_enables", mShaderState.lightEnables);
+
+    // bool texgen_enables[kMaxTexUnits] = bool[kMaxTexUnits](...);
+    addShaderBoolTexArray(outStream, "texgen_enables", mShaderState.texGenEnables);
+
+    // uint texgen_modes[kMaxTexUnits] = uint[kMaxTexUnits](...);
+    addShaderUintTexArray(outStream, "texgen_modes", mShaderState.texGenModes);
+
+    // const uint skin_unit_count = ...;
+    addShaderUint(outStream, "skin_unit_count", mShaderState.skinUnitCount);
 }
 
 void GLES1Renderer::addFragmentShaderDefs(std::stringstream &outStream)
@@ -1049,10 +1144,12 @@ angle::Result GLES1Renderer::initializeRendererProgram(Context *context,
 
     angle::HashMap<GLint, std::string> attribLocs;
 
-    attribLocs[(GLint)kVertexAttribIndex]    = "pos";
-    attribLocs[(GLint)kNormalAttribIndex]    = "normal";
-    attribLocs[(GLint)kColorAttribIndex]     = "color";
-    attribLocs[(GLint)kPointSizeAttribIndex] = "pointsize";
+    attribLocs[(GLint)kVertexAttribIndex]       = "pos";
+    attribLocs[(GLint)kNormalAttribIndex]       = "normal";
+    attribLocs[(GLint)kColorAttribIndex]        = "color";
+    attribLocs[(GLint)kPointSizeAttribIndex]    = "pointsize";
+    attribLocs[(GLint)kMatrixIndexAttribIndex]  = "matrix_index";
+    attribLocs[(GLint)kWeightAttribIndex]       = "weight";
 
     for (int i = 0; i < kTexUnitCount; i++)
     {
@@ -1072,8 +1169,9 @@ angle::Result GLES1Renderer::initializeRendererProgram(Context *context,
 
     programState.projMatrixLoc      = executable.getUniformLocation("projection");
     programState.modelviewMatrixLoc = executable.getUniformLocation("modelview");
-    programState.textureMatrixLoc   = executable.getUniformLocation("texture_matrix");
-    programState.modelviewInvTrLoc  = executable.getUniformLocation("modelview_invtr");
+    programState.textureMatrixLoc    = executable.getUniformLocation("texture_matrix");
+    programState.modelviewInvTrLoc   = executable.getUniformLocation("modelview_invtr");
+    programState.paletteMatricesLoc  = executable.getUniformLocation("palette_matrices");
 
     for (int i = 0; i < kTexUnitCount; i++)
     {
@@ -1256,6 +1354,8 @@ void GLES1Renderer::setAttributesEnabled(Context *context,
         ClientVertexArrayType::Normal,
         ClientVertexArrayType::Color,
         ClientVertexArrayType::PointSize,
+        ClientVertexArrayType::MatrixIndex,
+        ClientVertexArrayType::Weight,
     };
 
     for (const ClientVertexArrayType attrib : nonTexcoordArrays)

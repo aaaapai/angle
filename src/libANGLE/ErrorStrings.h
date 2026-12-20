@@ -445,6 +445,7 @@ inline constexpr const char *kInvalidVertexAttrSize = "Vertex attribute size mus
 inline constexpr const char *kInvalidVertexPointerSize = "Size for built-in vertex attribute is outside allowed range.";
 inline constexpr const char *kInvalidVertexPointerStride = "Invalid stride for built-in vertex attribute.";
 inline constexpr const char *kInvalidVertexPointerType = "Invalid type for built-in vertex attribute.";
+inline constexpr const char *kInvalidPaletteMatrixIndex = "Palette matrix index is out of range.";
 inline constexpr const char *kInvalidWidth = "Invalid width.";
 inline constexpr const char *kInvalidWrapModeTexture = "Invalid wrap mode for texture type.";
 inline constexpr const char *kInvalidZOffset = "zoffset is larger than MAX_3D_TEXTURE_SIZE-1.";

@@ -441,6 +441,10 @@ ClientVertexArrayType FromGLenum<ClientVertexArrayType>(GLenum from)
             return ClientVertexArrayType::TextureCoord;
         case GL_VERTEX_ARRAY:
             return ClientVertexArrayType::Vertex;
+        case GL_MATRIX_INDEX_ARRAY_OES:
+            return ClientVertexArrayType::MatrixIndex;
+        case GL_WEIGHT_ARRAY_OES:
+            return ClientVertexArrayType::Weight;
         default:
             return ClientVertexArrayType::InvalidEnum;
     }
@@ -460,6 +464,10 @@ GLenum ToGLenum(ClientVertexArrayType from)
             return GL_TEXTURE_COORD_ARRAY;
         case ClientVertexArrayType::Vertex:
             return GL_VERTEX_ARRAY;
+        case ClientVertexArrayType::MatrixIndex:
+            return GL_MATRIX_INDEX_ARRAY_OES;
+        case ClientVertexArrayType::Weight:
+            return GL_WEIGHT_ARRAY_OES;
         default:
             UNREACHABLE();
             return 0;
@@ -484,6 +492,12 @@ std::ostream &operator<<(std::ostream &os, ClientVertexArrayType value)
             break;
         case ClientVertexArrayType::Vertex:
             os << "GL_VERTEX_ARRAY";
+            break;
+        case ClientVertexArrayType::MatrixIndex:
+            os << "GL_MATRIX_INDEX_ARRAY_OES";
+            break;
+        case ClientVertexArrayType::Weight:
+            os << "GL_WEIGHT_ARRAY_OES";
             break;
         default:
             os << "GL_INVALID_ENUM";
@@ -1504,6 +1518,8 @@ MatrixType FromGLenum<MatrixType>(GLenum from)
             return MatrixType::Projection;
         case GL_TEXTURE:
             return MatrixType::Texture;
+        case GL_MATRIX_PALETTE_OES:
+            return MatrixType::MatrixPalette;
         default:
             return MatrixType::InvalidEnum;
     }
@@ -1519,6 +1535,8 @@ GLenum ToGLenum(MatrixType from)
             return GL_PROJECTION;
         case MatrixType::Texture:
             return GL_TEXTURE;
+        case MatrixType::MatrixPalette:
+            return GL_MATRIX_PALETTE_OES;
         default:
             UNREACHABLE();
             return 0;
@@ -1537,6 +1555,9 @@ std::ostream &operator<<(std::ostream &os, MatrixType value)
             break;
         case MatrixType::Texture:
             os << "GL_TEXTURE";
+            break;
+        case MatrixType::MatrixPalette:
+            os << "GL_MATRIX_PALETTE_OES";
             break;
         default:
             os << "GL_INVALID_ENUM";

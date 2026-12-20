@@ -81,6 +81,12 @@ GLES1State::GLES1State()
       mCurrentColor({0.0f, 0.0f, 0.0f, 0.0f}),
       mCurrentNormal({0.0f, 0.0f, 0.0f}),
       mClientActiveTexture(0),
+      mMatrixPaletteEnabled(false),
+      mMatrixIndexArrayEnabled(false),
+      mWeightArrayEnabled(false),
+      mMatrixIndexSize(4),
+      mWeightSize(4),
+      mCurrentPaletteMatrix(0),
       mMatrixMode(MatrixType::Modelview),
       mShadeModel(ShadingModel::Smooth),
       mLogicOp(LogicalOperation::Copy),
@@ -105,11 +111,20 @@ void GLES1State::initialize(const Context *context, const PrivateState *state)
         enables.reset();
     }
 
-    mVertexArrayEnabled    = false;
-    mNormalArrayEnabled    = false;
-    mColorArrayEnabled     = false;
-    mPointSizeArrayEnabled = false;
+    mVertexArrayEnabled      = false;
+    mNormalArrayEnabled      = false;
+    mColorArrayEnabled       = false;
+    mPointSizeArrayEnabled   = false;
+    mMatrixPaletteEnabled    = false;
+    mMatrixIndexArrayEnabled = false;
+    mWeightArrayEnabled      = false;
+    mMatrixIndexSize         = 4;
+    mWeightSize              = 4;
+    mCurrentPaletteMatrix    = 0;
     mTexCoordArrayEnabled.resize(caps.maxMultitextureUnits, false);
+
+    mTexGenEnables.assign(caps.maxMultitextureUnits, false);
+    mTexGenModes.assign(caps.maxMultitextureUnits, GL_REFLECTION_MAP_OES);
 
     mLineSmoothEnabled    = false;
     mPointSmoothEnabled   = false;
@@ -138,6 +153,12 @@ void GLES1State::initialize(const Context *context, const PrivateState *state)
     for (auto &stack : mTextureMatrices)
     {
         stack.push_back(angle::Mat4());
+    }
+
+    mPaletteMatrices.clear();
+    for (GLuint i = 0; i < caps.maxPaletteMatricesOES; i++)
+    {
+        mPaletteMatrices.push_back(angle::Mat4());
     }
 
     mMaterial.ambient  = {0.2f, 0.2f, 0.2f, 1.0f};
@@ -287,6 +308,11 @@ GLint GLES1State::getCurrentMatrixStackDepth(GLenum queryType) const
 
 void GLES1State::pushMatrix()
 {
+    // The palette matrix set is not a stack; ignore stack operations in palette mode.
+    if (mMatrixMode == MatrixType::MatrixPalette)
+    {
+        return;
+    }
     setDirty(DIRTY_GLES1_MATRICES);
     auto &stack = currentMatrixStack();
     stack.push_back(stack.back());
@@ -294,6 +320,10 @@ void GLES1State::pushMatrix()
 
 void GLES1State::popMatrix()
 {
+    if (mMatrixMode == MatrixType::MatrixPalette)
+    {
+        return;
+    }
     setDirty(DIRTY_GLES1_MATRICES);
     auto &stack = currentMatrixStack();
     stack.pop_back();
@@ -310,6 +340,8 @@ GLES1State::MatrixStack &GLES1State::currentMatrixStack()
             return mProjectionMatrices;
         case MatrixType::Texture:
             return mTextureMatrices[mGLState->getActiveSampler()];
+        case MatrixType::MatrixPalette:
+            return mPaletteMatrices;
         default:
             UNREACHABLE();
             return mModelviewMatrices;
@@ -319,6 +351,16 @@ GLES1State::MatrixStack &GLES1State::currentMatrixStack()
 const angle::Mat4 &GLES1State::getModelviewMatrix() const
 {
     return mModelviewMatrices.back();
+}
+
+const angle::Mat4 &GLES1State::getCurrentMatrix() const
+{
+    if (mMatrixMode == MatrixType::MatrixPalette)
+    {
+        ASSERT(mCurrentPaletteMatrix < mPaletteMatrices.size());
+        return mPaletteMatrices[mCurrentPaletteMatrix];
+    }
+    return currentMatrixStack().back();
 }
 
 const GLES1State::MatrixStack &GLES1State::getMatrixStack(MatrixType mode) const
@@ -331,6 +373,8 @@ const GLES1State::MatrixStack &GLES1State::getMatrixStack(MatrixType mode) const
             return mProjectionMatrices;
         case MatrixType::Texture:
             return mTextureMatrices[mGLState->getActiveSampler()];
+        case MatrixType::MatrixPalette:
+            return mPaletteMatrices;
         default:
             UNREACHABLE();
             return mModelviewMatrices;
@@ -345,14 +389,105 @@ const GLES1State::MatrixStack &GLES1State::currentMatrixStack() const
 void GLES1State::loadMatrix(const angle::Mat4 &m)
 {
     setDirty(DIRTY_GLES1_MATRICES);
+    if (mMatrixMode == MatrixType::MatrixPalette)
+    {
+        ASSERT(mCurrentPaletteMatrix < mPaletteMatrices.size());
+        mPaletteMatrices[mCurrentPaletteMatrix] = m;
+        return;
+    }
     currentMatrixStack().back() = m;
 }
 
 void GLES1State::multMatrix(const angle::Mat4 &m)
 {
     setDirty(DIRTY_GLES1_MATRICES);
-    angle::Mat4 currentMatrix   = currentMatrixStack().back();
-    currentMatrixStack().back() = currentMatrix.product(m);
+    angle::Mat4 &currentMatrix = (mMatrixMode == MatrixType::MatrixPalette)
+                                     ? mPaletteMatrices[mCurrentPaletteMatrix]
+                                     : currentMatrixStack().back();
+    currentMatrix = currentMatrix.product(m);
+}
+
+void GLES1State::setMatrixPaletteEnabled(bool enabled)
+{
+    setDirty(DIRTY_GLES1_MATRIX_PALETTE);
+    mMatrixPaletteEnabled = enabled;
+}
+
+bool GLES1State::isMatrixPaletteEnabled() const
+{
+    return mMatrixPaletteEnabled;
+}
+
+void GLES1State::setCurrentPaletteMatrix(GLuint index)
+{
+    setDirty(DIRTY_GLES1_MATRIX_PALETTE);
+    ASSERT(index < mPaletteMatrices.size());
+    mCurrentPaletteMatrix = index;
+}
+
+GLuint GLES1State::getCurrentPaletteMatrix() const
+{
+    return mCurrentPaletteMatrix;
+}
+
+void GLES1State::loadPaletteFromModelViewMatrix()
+{
+    setDirty(DIRTY_GLES1_MATRICES);
+    ASSERT(mCurrentPaletteMatrix < mPaletteMatrices.size());
+    mPaletteMatrices[mCurrentPaletteMatrix] = mModelviewMatrices.back();
+}
+
+const GLES1State::MatrixStack &GLES1State::getPaletteMatrices() const
+{
+    return mPaletteMatrices;
+}
+
+void GLES1State::setMatrixIndexSize(GLint size)
+{
+    setDirty(DIRTY_GLES1_MATRIX_PALETTE);
+    mMatrixIndexSize = size;
+}
+
+GLint GLES1State::getMatrixIndexSize() const
+{
+    return mMatrixIndexSize;
+}
+
+void GLES1State::setWeightSize(GLint size)
+{
+    setDirty(DIRTY_GLES1_MATRIX_PALETTE);
+    mWeightSize = size;
+}
+
+GLint GLES1State::getWeightSize() const
+{
+    return mWeightSize;
+}
+
+void GLES1State::setTexGenEnabled(unsigned int unit, bool enabled)
+{
+    setDirty(DIRTY_GLES1_TEXTURE_GEN);
+    ASSERT(unit < mTexGenEnables.size());
+    mTexGenEnables[unit] = enabled;
+}
+
+bool GLES1State::isTexGenEnabled(unsigned int unit) const
+{
+    ASSERT(unit < mTexGenEnables.size());
+    return mTexGenEnables[unit];
+}
+
+void GLES1State::setTexGenMode(unsigned int unit, GLenum mode)
+{
+    setDirty(DIRTY_GLES1_TEXTURE_GEN);
+    ASSERT(unit < mTexGenModes.size());
+    mTexGenModes[unit] = mode;
+}
+
+GLenum GLES1State::getTexGenMode(unsigned int unit) const
+{
+    ASSERT(unit < mTexGenModes.size());
+    return mTexGenModes[unit];
 }
 
 void GLES1State::setTextureEnabled(GLint activeSampler, TextureType type, bool enabled)
@@ -393,6 +528,12 @@ void GLES1State::setClientStateEnabled(ClientVertexArrayType clientState, bool e
         case ClientVertexArrayType::TextureCoord:
             mTexCoordArrayEnabled[mClientActiveTexture] = enable;
             break;
+        case ClientVertexArrayType::MatrixIndex:
+            mMatrixIndexArrayEnabled = enable;
+            break;
+        case ClientVertexArrayType::Weight:
+            mWeightArrayEnabled = enable;
+            break;
         default:
             UNREACHABLE();
             break;
@@ -419,6 +560,10 @@ bool GLES1State::isClientStateEnabled(ClientVertexArrayType clientState) const
             return mPointSizeArrayEnabled;
         case ClientVertexArrayType::TextureCoord:
             return mTexCoordArrayEnabled[mClientActiveTexture];
+        case ClientVertexArrayType::MatrixIndex:
+            return mMatrixIndexArrayEnabled;
+        case ClientVertexArrayType::Weight:
+            return mWeightArrayEnabled;
         default:
             UNREACHABLE();
             return false;
@@ -562,6 +707,8 @@ AttributesMask GLES1State::getVertexArraysAttributeMask() const
         ClientVertexArrayType::Normal,
         ClientVertexArrayType::Color,
         ClientVertexArrayType::PointSize,
+        ClientVertexArrayType::MatrixIndex,
+        ClientVertexArrayType::Weight,
     };
 
     for (const ClientVertexArrayType attrib : nonTexcoordArrays)
@@ -580,8 +727,9 @@ AttributesMask GLES1State::getVertexArraysAttributeMask() const
 
 AttributesMask GLES1State::getActiveAttributesMask() const
 {
-    // The program always has 8 attributes enabled.
-    return AttributesMask(0xFF);
+    // The program always has 10 attributes enabled (vertex, normal, color, point size,
+    // 4 texture coordinates, matrix index and weight).
+    return AttributesMask(0x3FF);
 }
 
 void GLES1State::setHint(GLenum target, GLenum mode)

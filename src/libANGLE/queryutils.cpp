@@ -2525,6 +2525,20 @@ ClientVertexArrayType ParamToVertexArrayType(GLenum param)
         case GL_POINT_SIZE_ARRAY_TYPE_OES:
         case GL_POINT_SIZE_ARRAY_POINTER_OES:
             return ClientVertexArrayType::PointSize;
+        case GL_MATRIX_INDEX_ARRAY_OES:
+        case GL_MATRIX_INDEX_ARRAY_BUFFER_BINDING_OES:
+        case GL_MATRIX_INDEX_ARRAY_STRIDE_OES:
+        case GL_MATRIX_INDEX_ARRAY_SIZE_OES:
+        case GL_MATRIX_INDEX_ARRAY_TYPE_OES:
+        case GL_MATRIX_INDEX_ARRAY_POINTER_OES:
+            return ClientVertexArrayType::MatrixIndex;
+        case GL_WEIGHT_ARRAY_OES:
+        case GL_WEIGHT_ARRAY_BUFFER_BINDING_OES:
+        case GL_WEIGHT_ARRAY_STRIDE_OES:
+        case GL_WEIGHT_ARRAY_SIZE_OES:
+        case GL_WEIGHT_ARRAY_TYPE_OES:
+        case GL_WEIGHT_ARRAY_POINTER_OES:
+            return ClientVertexArrayType::Weight;
         case GL_TEXTURE_COORD_ARRAY:
         case GL_TEXTURE_COORD_ARRAY_BUFFER_BINDING:
         case GL_TEXTURE_COORD_ARRAY_STRIDE:
@@ -3992,6 +4006,17 @@ bool GetQueryParameterInfo(const State &glState,
             case GL_POINT_SIZE_ARRAY_STRIDE_OES:
             case GL_POINT_SIZE_ARRAY_TYPE_OES:
             case GL_POINT_SIZE_ARRAY_BUFFER_BINDING_OES:
+            case GL_MATRIX_INDEX_ARRAY_SIZE_OES:
+            case GL_MATRIX_INDEX_ARRAY_TYPE_OES:
+            case GL_MATRIX_INDEX_ARRAY_STRIDE_OES:
+            case GL_MATRIX_INDEX_ARRAY_BUFFER_BINDING_OES:
+            case GL_WEIGHT_ARRAY_SIZE_OES:
+            case GL_WEIGHT_ARRAY_TYPE_OES:
+            case GL_WEIGHT_ARRAY_STRIDE_OES:
+            case GL_WEIGHT_ARRAY_BUFFER_BINDING_OES:
+            case GL_MAX_VERTEX_UNITS_OES:
+            case GL_MAX_PALETTE_MATRICES_OES:
+            case GL_CURRENT_PALETTE_MATRIX_OES:
             case GL_SHADE_MODEL:
             case GL_MODELVIEW_STACK_DEPTH:
             case GL_PROJECTION_STACK_DEPTH:
@@ -4073,6 +4098,10 @@ bool GetQueryParameterInfo(const State &glState,
             case GL_TEXTURE_CUBE_MAP:
             case GL_TEXTURE_COORD_ARRAY:
             case GL_VERTEX_ARRAY:
+            case GL_MATRIX_INDEX_ARRAY_OES:
+            case GL_WEIGHT_ARRAY_OES:
+            case GL_MATRIX_PALETTE_OES:
+            case GL_TEXTURE_GEN_STR_OES:
                 *type      = GL_BOOL;
                 *numParams = 1;
                 return true;

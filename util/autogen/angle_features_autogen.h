@@ -482,6 +482,7 @@ enum class Feature
     SupportsMultisampledRenderToSingleSampled,
     SupportsMultiview,
     SupportsMultiviewMultisampleRenderToTexture,
+    SupportsNativeClipCullDistance,
     SupportsPatchControlPointsDynamicState,
     SupportsPipelineBinary,
     SupportsPipelineCreationFeedback,

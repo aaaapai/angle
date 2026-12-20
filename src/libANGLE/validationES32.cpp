@@ -392,9 +392,18 @@ bool ValidateGetPointerv(const Context *context,
         case GL_COLOR_ARRAY_POINTER:
         case GL_TEXTURE_COORD_ARRAY_POINTER:
         case GL_POINT_SIZE_ARRAY_POINTER_OES:
+        case GL_MATRIX_INDEX_ARRAY_POINTER_OES:
+        case GL_WEIGHT_ARRAY_POINTER_OES:
             if (context->getClientVersion() >= ES_2_0)
             {
                 ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kInvalidPointerQuery);
+                return false;
+            }
+            if ((pname == GL_MATRIX_INDEX_ARRAY_POINTER_OES ||
+                 pname == GL_WEIGHT_ARRAY_POINTER_OES) &&
+                !context->getExtensions().matrixPaletteOES)
+            {
+                ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, kEnumNotSupported, pname);
                 return false;
             }
             break;

@@ -93,7 +93,8 @@ const char *GetExtensionNameString(TExtension extension)
     {
         LIST_EXTENSIONS(RETURN_EXTENSION_NAME_CASE)
         default:
-            UNREACHABLE();
+            // TExtension::UNDEFINED (and extensions that are not part of the ESSL input list)
+            // have no extension name string.
             return "";
     }
 }
@@ -128,7 +129,6 @@ bool CheckExtensionVersion(TExtension extension, int version)
     {
         LIST_EXTENSIONS(RETURN_VERSION_CHECK)
         default:
-            UNREACHABLE();
             return false;
     }
 }

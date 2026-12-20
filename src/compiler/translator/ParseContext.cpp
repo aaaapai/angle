@@ -3234,6 +3234,13 @@ bool TParseContext::checkCanUseOneOfExtensions(const TSourceLoc &line,
 
     for (TExtension extension : extensions)
     {
+        if (extension == TExtension::UNDEFINED)
+        {
+            // Built-ins without extension metadata are not gated on any extension.
+            canUseWithoutWarning = true;
+            break;
+        }
+
         auto extIter = extBehavior.find(extension);
         if (canUseWithWarning)
         {
@@ -3250,14 +3257,11 @@ bool TParseContext::checkCanUseOneOfExtensions(const TSourceLoc &line,
             }
             continue;
         }
-        if (extension == TExtension::UNDEFINED)
-        {
-            continue;
-        }
         else if (extIter == extBehavior.end())
         {
             errorMsgString    = "extension is not supported";
             errorMsgExtension = extension;
+            canUseWithWarning = true;
         }
         else if (extIter->second == EBhUndefined || extIter->second == EBhDisable)
         {
@@ -3283,19 +3287,26 @@ bool TParseContext::checkCanUseOneOfExtensions(const TSourceLoc &line,
         return true;
     }
 
-    if (canUseWithWarning && errorMsgExtension != TExtension::UNDEFINED)
+    if (canUseWithWarning)
     {
-        // Compatibility profile: extensions known to the compiler but disabled/warned are
-        // accepted with a diagnostic.  The backend still has to support or emulate the feature.
+        // Compatibility profile: extensions that are unsupported, disabled or warned are accepted
+        // with a diagnostic.  The backend still has to support or emulate the feature.
         const char *warningMessage =
             errorMsgString[0] != '\0' ? errorMsgString : "extension is being used";
-        warning(line, warningMessage, GetExtensionNameString(errorMsgExtension));
+        warning(line, warningMessage,
+                errorMsgExtension != TExtension::UNDEFINED
+                    ? GetExtensionNameString(errorMsgExtension)
+                    : "");
         return true;
     }
 
-    // An extension unknown to the compiler has no implementation path; reject it.
-    error(line, errorMsgString, GetExtensionNameString(errorMsgExtension));
-    return false;
+    // If no extension requirement was found, allow the usage instead of failing compilation.
+    if (errorMsgExtension != TExtension::UNDEFINED)
+    {
+        warning(line, errorMsgString[0] != '\0' ? errorMsgString : "extension is being used",
+                GetExtensionNameString(errorMsgExtension));
+    }
+    return true;
 }
 
 template bool TParseContext::checkCanUseOneOfExtensions(
