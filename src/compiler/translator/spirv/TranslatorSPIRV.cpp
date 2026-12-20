@@ -921,6 +921,13 @@ bool TranslatorSPIRV::translateImpl(TIntermBlock *root,
             }
         }
 
+        // When native clip/cull distance support is missing, the vertex and fragment shaders
+        // exchange gl_ClipDistance/gl_CullDistance through ordinary varyings and the fragment
+        // shader discards clipped fragments.
+        const bool emulateClipCull =
+            compileOptions.emulateClipCullDistance &&
+            (getShaderType() == GL_VERTEX_SHADER || getShaderType() == GL_FRAGMENT_SHADER);
+
         if (useClipDistance)
         {
             // Only the gl_ClipDistance output of the last pre-rasterization stage is clipped
@@ -942,13 +949,21 @@ bool TranslatorSPIRV::translateImpl(TIntermBlock *root,
 
             if (!ReplaceClipDistanceAssignments(this, root, &getSymbolTable(), getShaderType(),
                                                 driverUniforms->getClipDistancesEnabled(),
-                                                isLastPreRasterizationStage))
+                                                isLastPreRasterizationStage, emulateClipCull))
             {
                 return false;
             }
         }
         if (useCullDistance &&
-            !ReplaceCullDistanceAssignments(this, root, &getSymbolTable(), getShaderType()))
+            !ReplaceCullDistanceAssignments(this, root, &getSymbolTable(), getShaderType(),
+                                            emulateClipCull))
+        {
+            return false;
+        }
+
+        if (emulateClipCull &&
+            !EmulateClipCullDistance(this, root, &getSymbolTable(), getShaderType(),
+                                     driverUniforms->getClipDistancesEnabled()))
         {
             return false;
         }
@@ -1291,6 +1306,44 @@ bool TranslatorSPIRV::translateImpl(TIntermBlock *root,
         assignSpirvId(outputPerVertex->getType().getInterfaceBlock()->uniqueId(),
                       vk::spirv::kIdOutputPerVertexBlock);
         assignSpirvId(outputPerVertex->uniqueId(), vk::spirv::kIdOutputPerVertexVar);
+    }
+
+    // Assign reserved SPIR-V ids to the varyings used for clip/cull distance emulation, if any.
+    if (compileOptions.emulateClipCullDistance)
+    {
+        const ImmutableString clipName(kEmulatedClipDistanceVaryingName);
+        const ImmutableString cullName(kEmulatedCullDistanceVaryingName);
+        for (TIntermNode *node : *root->getSequence())
+        {
+            TIntermDeclaration *decl = node->getAsDeclarationNode();
+            if (decl == nullptr || decl->getSequence()->size() != 1)
+            {
+                continue;
+            }
+            TIntermSymbol *symbol = decl->getSequence()->front()->getAsSymbolNode();
+            if (symbol == nullptr)
+            {
+                continue;
+            }
+            uint32_t reservedId = 0;
+            if (symbol->getName() == clipName)
+            {
+                reservedId = vk::spirv::kIdEmulatedClipDistance;
+            }
+            else if (symbol->getName() == cullName)
+            {
+                reservedId = vk::spirv::kIdEmulatedCullDistance;
+            }
+            else
+            {
+                continue;
+            }
+            if (mUniqueToSpirvIdMap.find(symbol->uniqueId().get()) ==
+                mUniqueToSpirvIdMap.end())
+            {
+                assignSpirvId(symbol->uniqueId(), reservedId);
+            }
+        }
     }
 
     // Now that all transformations are done, assign SPIR-V ids to whatever shader variable is still

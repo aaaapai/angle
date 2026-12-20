@@ -106,6 +106,11 @@ std::shared_ptr<ShaderTranslateTask> ShaderVk::compile(const gl::Context *contex
     }
 
 
+    if (!contextVk->getFeatures().supportsNativeClipCullDistance.enabled)
+    {
+        options->emulateClipCullDistance = true;
+    }
+
     if (contextVk->getFeatures().appendAliasedMemoryDecorations.enabled)
     {
         options->aliasedUnlessRestrict = true;

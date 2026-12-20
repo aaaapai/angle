@@ -45,14 +45,18 @@ enum class GLES1StateEnables : uint64_t
     ColorMaterial                  = 10,
     LightModelTwoSided             = 11,
     LogicOpThroughFramebufferFetch = 12,
+    MatrixPalette                  = 13,
+    TextureGen                     = 14,
 
-    InvalidEnum = 13,
-    EnumCount   = 13,
+    InvalidEnum = 15,
+    EnumCount   = 15,
 };
 
-constexpr int kClipPlaneCount = 6;
-constexpr int kTexUnitCount   = 4;
-constexpr int kLightCount     = 8;
+constexpr int kClipPlaneCount      = 6;
+constexpr int kTexUnitCount        = 4;
+constexpr int kLightCount          = 8;
+constexpr int kMaxPaletteMatrices  = 16;
+constexpr int kMaxVertexUnitsOES   = 4;
 
 using GLES1StateEnabledBitSet = angle::PackedEnumBitSet<GLES1StateEnables, uint64_t>;
 
@@ -97,6 +101,12 @@ struct GLES1ShaderState
     BoolLightArray lightEnables = {};
 
     BoolClipPlaneArray clipPlaneEnables = {};
+
+    BoolTexArray texGenEnables = {};
+
+    UintTexArray texGenModes = {0x8512, 0x8512, 0x8512, 0x8512};
+
+    uint16_t skinUnitCount = 1;
 
     AlphaTestFunc alphaTestFunc = {};
 
@@ -213,6 +223,8 @@ class GLES1Renderer final : angle::NonCopyable
     static constexpr int kColorAttribIndex            = 2;
     static constexpr int kPointSizeAttribIndex        = 3;
     static constexpr int kTextureCoordAttribIndexBase = 4;
+    static constexpr int kMatrixIndexAttribIndex      = kTextureCoordAttribIndexBase + kTexUnitCount;
+    static constexpr int kWeightAttribIndex           = kMatrixIndexAttribIndex + 1;
 
     bool mRendererProgramInitialized;
     ShaderProgramManager *mShaderPrograms;
@@ -247,6 +259,7 @@ class GLES1Renderer final : angle::NonCopyable
         UniformLocation modelviewMatrixLoc;
         UniformLocation textureMatrixLoc;
         UniformLocation modelviewInvTrLoc;
+        UniformLocation paletteMatricesLoc;
 
         // Texturing
         std::array<UniformLocation, kTexUnitCount> tex2DSamplerLocs;
@@ -326,6 +339,9 @@ class GLES1Renderer final : angle::NonCopyable
 
         // Clip planes
         std::array<Vec4Uniform, kClipPlaneCount> clipPlanes;
+
+        // Matrix palette
+        std::array<Mat4Uniform, kMaxPaletteMatrices> paletteMatrices;
 
         // Texture crop rectangles
         std::array<Vec4Uniform, kTexUnitCount> texCropRects;

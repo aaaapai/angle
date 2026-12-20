@@ -6435,13 +6435,7 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
         &mFeatures, supportsImageDrmFormatModifier,
         ExtensionFound(VK_EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION_NAME, deviceExtensionNames));
 
-    // Precision qualifiers in SPIR-V (RelaxedPrecision) and fp16 uniforms can lose precision in
-    // fragment blending paths (e.g. transparent clouds). Default to ignoring precision qualifiers
-    // so shaders execute in fp32; the env switch is kept for A/B performance testing.
-    const bool enablePrecisionQualifiers =
-        angle::GetEnvironmentVarOrAndroidProperty("ANGLE_ENABLE_PRECISION_QUALIFIERS",
-                                                  "angle.enable_precision_qualifiers") == "1";
-    ANGLE_FEATURE_CONDITION(&mFeatures, enablePrecisionQualifiers, enablePrecisionQualifiers);
+    ANGLE_FEATURE_CONDITION(&mFeatures, enablePrecisionQualifiers, true);
 
     // http://anglebug.com/42265957
     ANGLE_FEATURE_CONDITION(&mFeatures, varyingsRequireMatchingPrecisionInSpirv,
@@ -7653,6 +7647,17 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
 
     // Don't expose GL_APPLE_clip_distance on Samsung devices
     ANGLE_FEATURE_CONDITION(&mFeatures, supportsAppleClipDistance, !isSamsung);
+
+    // Whether the device natively supports clip/cull distances (with at least 8 distances).  When
+    // not, GL_EXT_clip_cull_distance is still exposed and emulated with regular varyings and
+    // fragment shader discard.
+    ANGLE_FEATURE_CONDITION(
+        &mFeatures, supportsNativeClipCullDistance,
+        mPhysicalDeviceFeatures.shaderClipDistance == VK_TRUE &&
+            mPhysicalDeviceFeatures.shaderCullDistance == VK_TRUE &&
+            mPhysicalDeviceProperties.limits.maxClipDistances >= 8 &&
+            mPhysicalDeviceProperties.limits.maxCullDistances >= 8 &&
+            mPhysicalDeviceProperties.limits.maxCombinedClipAndCullDistances >= 8);
 
     // Force enable sample usage for AHB images for Samsung
     ANGLE_FEATURE_CONDITION(&mFeatures, forceSampleUsageForAhbBackedImages, isSamsung);

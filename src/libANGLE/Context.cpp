@@ -2651,6 +2651,12 @@ void Context::getIntegervImpl(GLenum pname, GLint *params) const
         case GL_MAX_LIGHTS:
             *params = mState.getCaps().maxLights;
             break;
+        case GL_MAX_VERTEX_UNITS_OES:
+            *params = mState.getCaps().maxVertexUnitsOES;
+            break;
+        case GL_MAX_PALETTE_MATRICES_OES:
+            *params = mState.getCaps().maxPaletteMatricesOES;
+            break;
 
         // case GL_MAX_CLIP_DISTANCES_EXT:  Conflict enum value
         case GL_MAX_CLIP_PLANES:
@@ -2676,6 +2682,8 @@ void Context::getIntegervImpl(GLenum pname, GLint *params) const
         case GL_COLOR_ARRAY_BUFFER_BINDING:
         case GL_POINT_SIZE_ARRAY_BUFFER_BINDING_OES:
         case GL_TEXTURE_COORD_ARRAY_BUFFER_BINDING:
+        case GL_MATRIX_INDEX_ARRAY_BUFFER_BINDING_OES:
+        case GL_WEIGHT_ARRAY_BUFFER_BINDING_OES:
             getIntegerVertexAttribImpl(pname, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, params);
             break;
         case GL_VERTEX_ARRAY_STRIDE:
@@ -2683,11 +2691,15 @@ void Context::getIntegervImpl(GLenum pname, GLint *params) const
         case GL_COLOR_ARRAY_STRIDE:
         case GL_POINT_SIZE_ARRAY_STRIDE_OES:
         case GL_TEXTURE_COORD_ARRAY_STRIDE:
+        case GL_MATRIX_INDEX_ARRAY_STRIDE_OES:
+        case GL_WEIGHT_ARRAY_STRIDE_OES:
             getIntegerVertexAttribImpl(pname, GL_VERTEX_ATTRIB_ARRAY_STRIDE, params);
             break;
         case GL_VERTEX_ARRAY_SIZE:
         case GL_COLOR_ARRAY_SIZE:
         case GL_TEXTURE_COORD_ARRAY_SIZE:
+        case GL_MATRIX_INDEX_ARRAY_SIZE_OES:
+        case GL_WEIGHT_ARRAY_SIZE_OES:
             getIntegerVertexAttribImpl(pname, GL_VERTEX_ATTRIB_ARRAY_SIZE, params);
             break;
         case GL_VERTEX_ARRAY_TYPE:
@@ -2695,6 +2707,8 @@ void Context::getIntegervImpl(GLenum pname, GLint *params) const
         case GL_NORMAL_ARRAY_TYPE:
         case GL_POINT_SIZE_ARRAY_TYPE_OES:
         case GL_TEXTURE_COORD_ARRAY_TYPE:
+        case GL_MATRIX_INDEX_ARRAY_TYPE_OES:
+        case GL_WEIGHT_ARRAY_TYPE_OES:
             getIntegerVertexAttribImpl(pname, GL_VERTEX_ATTRIB_ARRAY_TYPE, params);
             break;
 
@@ -4031,6 +4045,8 @@ Extensions Context::generateSupportedExtensions() const
         supportedExtensions.blendSubtractOES         = true;
         supportedExtensions.pointSizeArrayOES        = true;
         supportedExtensions.textureCubeMapOES        = true;
+        supportedExtensions.matrixPaletteOES         = true;
+        supportedExtensions.queryMatrixOES           = true;
         supportedExtensions.textureMirroredRepeatOES = true;
         supportedExtensions.pointSpriteOES           = true;
         supportedExtensions.drawTextureOES           = true;
@@ -4416,6 +4432,8 @@ void Context::initCaps()
 
     // GLES1 emulation: Initialize caps (Table 6.20 / 6.22 in the ES 1.1 spec)
     caps->maxMultitextureUnits          = 4;
+    caps->maxVertexUnitsOES             = 4;
+    caps->maxPaletteMatricesOES         = 16;
     caps->maxClipPlanes                 = 6;
     caps->maxLights                     = 8;
     caps->maxModelviewMatrixStackDepth  = Caps::GlobalMatrixStackDepth;

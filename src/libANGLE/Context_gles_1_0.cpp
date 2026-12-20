@@ -182,22 +182,26 @@ void Context::drawTexxv(const GLfixed *coords)
 // GL_OES_matrix_palette
 void Context::currentPaletteMatrix(GLuint matrixpaletteindex)
 {
-    UNIMPLEMENTED();
+    getMutableGLES1State()->setCurrentPaletteMatrix(matrixpaletteindex);
 }
 
 void Context::loadPaletteFromModelViewMatrix()
 {
-    UNIMPLEMENTED();
+    getMutableGLES1State()->loadPaletteFromModelViewMatrix();
 }
 
 void Context::matrixIndexPointer(GLint size, GLenum type, GLsizei stride, const void *pointer)
 {
-    UNIMPLEMENTED();
+    getMutableGLES1State()->setMatrixIndexSize(size);
+    vertexAttribPointer(vertexArrayIndex(ClientVertexArrayType::MatrixIndex), size,
+                        FromGLenum<VertexAttribType>(type), GL_FALSE, stride, pointer);
 }
 
 void Context::weightPointer(GLint size, GLenum type, GLsizei stride, const void *pointer)
 {
-    UNIMPLEMENTED();
+    getMutableGLES1State()->setWeightSize(size);
+    vertexAttribPointer(vertexArrayIndex(ClientVertexArrayType::Weight), size,
+                        FromGLenum<VertexAttribType>(type), GL_FALSE, stride, pointer);
 }
 
 // GL_OES_point_size_array
@@ -210,54 +214,85 @@ void Context::pointSizePointer(VertexAttribType type, GLsizei stride, const void
 // GL_OES_query_matrix
 GLbitfield Context::queryMatrixx(GLfixed *mantissa, GLint *exponent)
 {
-    UNIMPLEMENTED();
-    return 0;
+    const angle::Mat4 &matrix = mState.gles1().getCurrentMatrix();
+    const float *data         = matrix.constData();
+
+    GLbitfield overflow = 0;
+    for (size_t i = 0; i < 16; ++i)
+    {
+        const float value = data[i];
+        // 16.16 fixed point can represent [-32768, 32767.99998474121].
+        const bool inRange = value >= -32768.0f && value < 32768.0f;
+        if (!inRange)
+        {
+            overflow |= (1u << i);
+            mantissa[i] =
+                value > 0.0f ? static_cast<GLfixed>(0x7fffffff) : static_cast<GLfixed>(0x80000000);
+        }
+        else
+        {
+            mantissa[i] = static_cast<GLfixed>(ConvertFloatToFixed(value));
+        }
+        exponent[i] = 0;
+    }
+    return overflow;
 }
 
 // GL_OES_texture_cube_map
 void Context::getTexGenfv(GLenum coord, GLenum pname, GLfloat *params)
 {
-    UNIMPLEMENTED();
+    const unsigned int unit = static_cast<unsigned int>(mState.getActiveSampler());
+    ANGLE_UNSAFE_TODO(*params) =
+        static_cast<GLfloat>(mState.gles1().getTexGenMode(unit));
 }
 
 void Context::getTexGeniv(GLenum coord, GLenum pname, GLint *params)
 {
-    UNIMPLEMENTED();
+    const unsigned int unit = static_cast<unsigned int>(mState.getActiveSampler());
+    ANGLE_UNSAFE_TODO(*params) =
+        static_cast<GLint>(mState.gles1().getTexGenMode(unit));
 }
 
 void Context::getTexGenxv(GLenum coord, GLenum pname, GLfixed *params)
 {
-    UNIMPLEMENTED();
+    const unsigned int unit = static_cast<unsigned int>(mState.getActiveSampler());
+    ANGLE_UNSAFE_TODO(*params) =
+        static_cast<GLfixed>(ConvertFloatToFixed(
+            static_cast<GLfloat>(mState.gles1().getTexGenMode(unit))));
 }
 
 void Context::texGenf(GLenum coord, GLenum pname, GLfloat param)
 {
-    UNIMPLEMENTED();
+    const unsigned int unit = static_cast<unsigned int>(mState.getActiveSampler());
+    getMutableGLES1State()->setTexGenMode(unit, static_cast<GLenum>(static_cast<GLint>(param)));
 }
 
 void Context::texGenfv(GLenum coord, GLenum pname, const GLfloat *params)
 {
-    UNIMPLEMENTED();
+    texGenf(coord, pname, ANGLE_UNSAFE_TODO(params[0]));
 }
 
 void Context::texGeni(GLenum coord, GLenum pname, GLint param)
 {
-    UNIMPLEMENTED();
+    const unsigned int unit = static_cast<unsigned int>(mState.getActiveSampler());
+    getMutableGLES1State()->setTexGenMode(unit, static_cast<GLenum>(param));
 }
 
 void Context::texGeniv(GLenum coord, GLenum pname, const GLint *params)
 {
-    UNIMPLEMENTED();
+    texGeni(coord, pname, ANGLE_UNSAFE_TODO(params[0]));
 }
 
 void Context::texGenx(GLenum coord, GLenum pname, GLfixed param)
 {
-    UNIMPLEMENTED();
+    const unsigned int unit = static_cast<unsigned int>(mState.getActiveSampler());
+    getMutableGLES1State()->setTexGenMode(
+        unit, static_cast<GLenum>(static_cast<GLint>(ConvertFixedToFloat(param))));
 }
 
-void Context::texGenxv(GLenum coord, GLenum pname, const GLint *params)
+void Context::texGenxv(GLenum coord, GLenum pname, const GLfixed *params)
 {
-    UNIMPLEMENTED();
+    texGenx(coord, pname, ANGLE_UNSAFE_TODO(params[0]));
 }
 
 int Context::vertexArrayIndex(ClientVertexArrayType type) const

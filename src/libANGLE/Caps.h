@@ -472,6 +472,8 @@ struct Caps
 
     // GLES1 emulation: Caps for ES 1.1. Taken from Table 6.20 / 6.22 in the OpenGL ES 1.1 spec.
     GLuint maxMultitextureUnits                 = 0;
+    GLuint maxVertexUnitsOES                    = 0;
+    GLuint maxPaletteMatricesOES                = 0;
     GLuint maxClipPlanes                        = 0;
     GLuint maxLights                            = 0;
     static constexpr int GlobalMatrixStackDepth = 16;

@@ -1095,6 +1095,13 @@ void Renderer::ensureCapsInitialized() const
         reservedVaryingComponentCount += kReservedVaryingComponentsForTransformFeedbackExtension;
     }
 
+    // Reserve 4 varyings (16 components) when clip/cull distances are emulated with varyings.
+    constexpr GLint kReservedVaryingComponentsForClipCullDistanceEmulation = 16;
+    if (!getFeatures().supportsNativeClipCullDistance.enabled)
+    {
+        reservedVaryingComponentCount += kReservedVaryingComponentsForClipCullDistanceEmulation;
+    }
+
     // The max varying vectors should not include gl_Position.
     // The gles2.0 section 2.10 states that "gl_Position is not a varying variable and does
     // not count against this limit.", but the Vulkan spec has no such mention in its Built-in
@@ -1113,7 +1120,11 @@ void Renderer::ensureCapsInitialized() const
         rx::LimitToInt((maxVaryingCount / kComponentsPerVector) - reservedVaryingVectorCount);
     mNativeCaps.maxVertexOutputComponents =
         rx::LimitToInt(limitsVk.maxVertexOutputComponents) - reservedVaryingComponentCount;
-    mNativeCaps.maxFragmentInputComponents = rx::LimitToInt(limitsVk.maxFragmentInputComponents);
+    mNativeCaps.maxFragmentInputComponents =
+        rx::LimitToInt(limitsVk.maxFragmentInputComponents) -
+        (getFeatures().supportsNativeClipCullDistance.enabled
+             ? 0
+             : kReservedVaryingComponentsForClipCullDistanceEmulation);
 
     mNativeCaps.maxTransformFeedbackInterleavedComponents =
         gl::IMPLEMENTATION_MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS;
@@ -1406,22 +1417,17 @@ void Renderer::ensureCapsInitialized() const
     constexpr uint32_t kMaxCullDistancePerSpec                = 8;
     constexpr uint32_t kMaxCombinedClipAndCullDistancePerSpec = 8;
 
-    if (mPhysicalDeviceFeatures.shaderClipDistance &&
-        limitsVk.maxClipDistances >= kMaxClipDistancePerSpec)
+    // The extension is always exposed.  When the device does not support clip/cull distances
+    // natively, the shader translator emulates them with regular varyings and fragment shader
+    // discard.  The implementation supports up to 8 distances (the extension minimum).
     {
         // Do not enable GL_APPLE_clip_distance for Samsung devices.
-        mNativeExtensions.clipDistanceAPPLE     = mFeatures.supportsAppleClipDistance.enabled;
-        mNativeExtensions.clipCullDistanceANGLE = true;
-        mNativeCaps.maxClipDistances            = limitsVk.maxClipDistances;
-
-        if (mPhysicalDeviceFeatures.shaderCullDistance &&
-            limitsVk.maxCullDistances >= kMaxCullDistancePerSpec &&
-            limitsVk.maxCombinedClipAndCullDistances >= kMaxCombinedClipAndCullDistancePerSpec)
-        {
-            mNativeExtensions.clipCullDistanceEXT       = true;
-            mNativeCaps.maxCullDistances                = limitsVk.maxCullDistances;
-            mNativeCaps.maxCombinedClipAndCullDistances = limitsVk.maxCombinedClipAndCullDistances;
-        }
+        mNativeExtensions.clipDistanceAPPLE           = mFeatures.supportsAppleClipDistance.enabled;
+        mNativeExtensions.clipCullDistanceANGLE       = true;
+        mNativeExtensions.clipCullDistanceEXT         = true;
+        mNativeCaps.maxClipDistances                  = kMaxClipDistancePerSpec;
+        mNativeCaps.maxCullDistances                  = kMaxCullDistancePerSpec;
+        mNativeCaps.maxCombinedClipAndCullDistances   = kMaxCombinedClipAndCullDistancePerSpec;
     }
 
     // GL_EXT_blend_func_extended

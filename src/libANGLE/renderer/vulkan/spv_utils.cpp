@@ -6115,6 +6115,7 @@ SpvSourceOptions SpvCreateSourceOptions(const angle::FeaturesVk &features,
     options.enableTransformFeedbackEmulation   = options.supportsTransformFeedbackEmulation;
     options.supportsDepthStencilInputAttachments =
         features.supportsShaderFramebufferFetchDepthStencil.enabled;
+    options.emulateClipCullDistance = !features.supportsNativeClipCullDistance.enabled;
 
     return options;
 }
@@ -6300,6 +6301,27 @@ void SpvAssignAllLocations(const SpvSourceOptions &options,
             SpvAssignTransformFeedbackLocations(shaderType, programExecutable, isXfbStage,
                                                 &spvProgramInterfaceInfo, variableInfoMapOut);
         }
+    }
+
+    // Reserve varyings used to emulate clip/cull distances.  These are placed right after any
+    // transform feedback extension varying, and before all user varyings.
+    if (options.emulateClipCullDistance)
+    {
+        const uint32_t baseLocation = spvProgramInterfaceInfo.locationsUsedForXfbExtension;
+        for (const gl::ShaderType shaderType : programExecutable.getLinkedShaderStages())
+        {
+            if (shaderType != gl::ShaderType::Vertex && shaderType != gl::ShaderType::Fragment)
+            {
+                continue;
+            }
+            AddLocationInfo(variableInfoMapOut, shaderType,
+                            sh::vk::spirv::kIdEmulatedClipDistance, baseLocation, 0,
+                            0, 0);
+            AddLocationInfo(variableInfoMapOut, shaderType,
+                            sh::vk::spirv::kIdEmulatedCullDistance, baseLocation + 2,
+                            0, 0, 0);
+        }
+        spvProgramInterfaceInfo.locationsUsedForXfbExtension += 4;
     }
 
     SpvAssignLocations(options, programExecutable, resources.varyingPacking, xfbStage,

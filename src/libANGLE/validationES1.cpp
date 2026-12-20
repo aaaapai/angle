@@ -69,6 +69,15 @@ bool ValidateClientStateCommon(const Context *context,
                 return false;
             }
             return true;
+        case ClientVertexArrayType::MatrixIndex:
+        case ClientVertexArrayType::Weight:
+            if (!context->getExtensions().matrixPaletteOES)
+            {
+                ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, kEnumNotSupported,
+                                        ToGLenum(arrayType));
+                return false;
+            }
+            return true;
         default:
             ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kInvalidClientState);
             return false;
@@ -1129,6 +1138,7 @@ bool ValidateMatrixMode(const PrivateState &state,
         case MatrixType::Projection:
         case MatrixType::Modelview:
         case MatrixType::Texture:
+        case MatrixType::MatrixPalette:
             return true;
         default:
             errors->validationError(entryPoint, GL_INVALID_ENUM, kInvalidMatrixMode);
@@ -1535,7 +1545,11 @@ bool ValidateCurrentPaletteMatrixOES(const Context *context,
                                      angle::EntryPoint entryPoint,
                                      GLuint matrixpaletteindex)
 {
-    UNIMPLEMENTED();
+    if (matrixpaletteindex >= context->getCaps().maxPaletteMatricesOES)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kInvalidPaletteMatrixIndex);
+        return false;
+    }
     return true;
 }
 
@@ -1546,7 +1560,21 @@ bool ValidateMatrixIndexPointerOES(const Context *context,
                                    GLsizei stride,
                                    const void *pointer)
 {
-    UNIMPLEMENTED();
+    if (size < 1 || size > static_cast<GLint>(context->getCaps().maxVertexUnitsOES))
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kInvalidVertexPointerSize);
+        return false;
+    }
+    if (type != GL_UNSIGNED_BYTE)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kInvalidVertexPointerType);
+        return false;
+    }
+    if (stride < 0)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kInvalidVertexPointerStride);
+        return false;
+    }
     return true;
 }
 
@@ -1557,7 +1585,21 @@ bool ValidateWeightPointerOES(const Context *context,
                               GLsizei stride,
                               const void *pointer)
 {
-    UNIMPLEMENTED();
+    if (size < 1 || size > static_cast<GLint>(context->getCaps().maxVertexUnitsOES))
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kInvalidVertexPointerSize);
+        return false;
+    }
+    if (type != GL_FLOAT && type != GL_FIXED)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kInvalidVertexPointerType);
+        return false;
+    }
+    if (stride < 0)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kInvalidVertexPointerStride);
+        return false;
+    }
     return true;
 }
 
@@ -1693,24 +1735,58 @@ bool ValidateRenderbufferStorageOES(const Context *context,
 
 // GL_OES_texture_cube_map
 
+namespace
+{
+bool ValidateTexGenCoordAndPname(const Context *context,
+                                 angle::EntryPoint entryPoint,
+                                 GLenum coord,
+                                 GLenum pname)
+{
+    // GL_OES_texture_cube_map only defines a single texture coordinate generation string
+    // (GL_TEXTURE_GEN_STR_OES) and a single texgen parameter (GL_TEXTURE_GEN_MODE_OES).
+    if (coord != GL_TEXTURE_GEN_STR_OES)
+    {
+        ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, kEnumNotSupported, coord);
+        return false;
+    }
+    if (pname != GL_TEXTURE_GEN_MODE_OES)
+    {
+        ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, kEnumNotSupported, pname);
+        return false;
+    }
+    return true;
+}
+
+bool ValidateTexGenModeValue(const Context *context,
+                             angle::EntryPoint entryPoint,
+                             GLfloat param)
+{
+    const GLint mode = static_cast<GLint>(param);
+    if (mode != GL_NORMAL_MAP_OES && mode != GL_REFLECTION_MAP_OES)
+    {
+        ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, kEnumNotSupported, mode);
+        return false;
+    }
+    return true;
+}
+}  // namespace
+
 bool ValidateGetTexGenfvOES(const Context *context,
                             angle::EntryPoint entryPoint,
                             GLenum coord,
                             GLenum pname,
                             const GLfloat *params)
 {
-    UNIMPLEMENTED();
-    return true;
+    return ValidateTexGenCoordAndPname(context, entryPoint, coord, pname);
 }
 
 bool ValidateGetTexGenivOES(const Context *context,
                             angle::EntryPoint entryPoint,
                             GLenum coord,
                             GLenum pname,
-                            const int *params)
+                            const GLint *params)
 {
-    UNIMPLEMENTED();
-    return true;
+    return ValidateTexGenCoordAndPname(context, entryPoint, coord, pname);
 }
 
 bool ValidateGetTexGenxvOES(const Context *context,
@@ -1719,8 +1795,7 @@ bool ValidateGetTexGenxvOES(const Context *context,
                             GLenum pname,
                             const GLfixed *params)
 {
-    UNIMPLEMENTED();
-    return true;
+    return ValidateTexGenCoordAndPname(context, entryPoint, coord, pname);
 }
 
 bool ValidateTexGenfvOES(const Context *context,
@@ -1729,28 +1804,38 @@ bool ValidateTexGenfvOES(const Context *context,
                          GLenum pname,
                          const GLfloat *params)
 {
-    UNIMPLEMENTED();
-    return true;
+    if (!ValidateTexGenCoordAndPname(context, entryPoint, coord, pname))
+    {
+        return false;
+    }
+    return ValidateTexGenModeValue(context, entryPoint, ANGLE_UNSAFE_TODO(params[0]));
 }
 
 bool ValidateTexGenivOES(const Context *context,
                          angle::EntryPoint entryPoint,
                          GLenum coord,
                          GLenum pname,
-                         const GLint *param)
+                         const GLint *params)
 {
-    UNIMPLEMENTED();
-    return true;
+    if (!ValidateTexGenCoordAndPname(context, entryPoint, coord, pname))
+    {
+        return false;
+    }
+    return ValidateTexGenModeValue(context, entryPoint, static_cast<GLfloat>(ANGLE_UNSAFE_TODO(params[0])));
 }
 
 bool ValidateTexGenxvOES(const Context *context,
                          angle::EntryPoint entryPoint,
                          GLenum coord,
                          GLenum pname,
-                         const GLint *param)
+                         const GLfixed *params)
 {
-    UNIMPLEMENTED();
-    return true;
+    if (!ValidateTexGenCoordAndPname(context, entryPoint, coord, pname))
+    {
+        return false;
+    }
+    return ValidateTexGenModeValue(context, entryPoint, 
+        ConvertFixedToFloat(ANGLE_UNSAFE_TODO(params[0])));
 }
 
 bool ValidateTexGenfOES(const Context *context,
@@ -1759,8 +1844,11 @@ bool ValidateTexGenfOES(const Context *context,
                         GLenum pname,
                         GLfloat param)
 {
-    UNIMPLEMENTED();
-    return true;
+    if (!ValidateTexGenCoordAndPname(context, entryPoint, coord, pname))
+    {
+        return false;
+    }
+    return ValidateTexGenModeValue(context, entryPoint, param);
 }
 
 bool ValidateTexGeniOES(const Context *context,
@@ -1769,8 +1857,11 @@ bool ValidateTexGeniOES(const Context *context,
                         GLenum pname,
                         GLint param)
 {
-    UNIMPLEMENTED();
-    return true;
+    if (!ValidateTexGenCoordAndPname(context, entryPoint, coord, pname))
+    {
+        return false;
+    }
+    return ValidateTexGenModeValue(context, entryPoint, static_cast<GLfloat>(param));
 }
 
 bool ValidateTexGenxOES(const Context *context,
@@ -1779,8 +1870,11 @@ bool ValidateTexGenxOES(const Context *context,
                         GLenum pname,
                         GLfixed param)
 {
-    UNIMPLEMENTED();
-    return true;
+    if (!ValidateTexGenCoordAndPname(context, entryPoint, coord, pname))
+    {
+        return false;
+    }
+    return ValidateTexGenModeValue(context, entryPoint, ConvertFixedToFloat(param));
 }
 
 }  // namespace gl

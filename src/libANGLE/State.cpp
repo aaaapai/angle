@@ -1604,6 +1604,18 @@ void PrivateState::setEnableFeature(GLenum feature, bool enabled)
         case GL_COLOR_LOGIC_OP:
             mGLES1State.setLogicOpEnabled(enabled);
             break;
+        case GL_MATRIX_PALETTE_OES:
+            mGLES1State.setMatrixPaletteEnabled(enabled);
+            break;
+        case GL_MATRIX_INDEX_ARRAY_OES:
+            mGLES1State.setClientStateEnabled(ClientVertexArrayType::MatrixIndex, enabled);
+            break;
+        case GL_WEIGHT_ARRAY_OES:
+            mGLES1State.setClientStateEnabled(ClientVertexArrayType::Weight, enabled);
+            break;
+        case GL_TEXTURE_GEN_STR_OES:
+            mGLES1State.setTexGenEnabled(mActiveSampler, enabled);
+            break;
         default:
             gles1Feature = false;
             WARN() << "Unhandled feature in setEnableFeature: 0x" << std::hex << feature << std::dec;
@@ -1773,6 +1785,14 @@ bool PrivateState::getEnableFeature(GLenum feature) const
             return mGLES1State.mPointSpriteEnabled;
         case GL_COLOR_LOGIC_OP:
             return mGLES1State.mLogicOpEnabled;
+        case GL_MATRIX_PALETTE_OES:
+            return mGLES1State.isMatrixPaletteEnabled();
+        case GL_MATRIX_INDEX_ARRAY_OES:
+            return mGLES1State.isClientStateEnabled(ClientVertexArrayType::MatrixIndex);
+        case GL_WEIGHT_ARRAY_OES:
+            return mGLES1State.isClientStateEnabled(ClientVertexArrayType::Weight);
+        case GL_TEXTURE_GEN_STR_OES:
+            return mGLES1State.isTexGenEnabled(getActiveSampler());
         default:
             UNREACHABLE();
             return false;
@@ -2229,6 +2249,9 @@ void PrivateState::getIntegerv(GLenum pname, GLint *params) const
             break;
         case GL_MATRIX_MODE:
             *params = ToGLenum(mGLES1State.mMatrixMode);
+            break;
+        case GL_CURRENT_PALETTE_MATRIX_OES:
+            *params = static_cast<GLint>(mGLES1State.getCurrentPaletteMatrix());
             break;
         case GL_SHADE_MODEL:
             *params = ToGLenum(mGLES1State.mShadeModel);
@@ -3699,6 +3722,8 @@ void State::getPointerv(const Context *context, GLenum pname, void **params) con
         case GL_COLOR_ARRAY_POINTER:
         case GL_TEXTURE_COORD_ARRAY_POINTER:
         case GL_POINT_SIZE_ARRAY_POINTER_OES:
+        case GL_MATRIX_INDEX_ARRAY_POINTER_OES:
+        case GL_WEIGHT_ARRAY_POINTER_OES:
         {
             const int index = context->vertexArrayIndex(ParamToVertexArrayType(pname));
             *params = const_cast<void *>(getVertexArray()->getVertexAttribute(index).pointer);

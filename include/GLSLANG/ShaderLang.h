@@ -454,6 +454,10 @@ struct ShCompileOptions
     // Use an integer uniform to pass a bitset of enabled clip distances.
     uint64_t emulateClipDistanceState : 1;
 
+    // Emulate gl_ClipDistance/gl_CullDistance with regular varyings and fragment shader discard.
+    // Used by the Vulkan backend when the physical device does not support clip/cull distances.
+    uint64_t emulateClipCullDistance : 1;
+
     // Use a uniform to emulate GL_CLIP_ORIGIN_EXT state.
     uint64_t emulateClipOrigin : 1;
 
@@ -1217,6 +1221,11 @@ enum ReservedIds
     kIdFloat16Mat2,
     kIdFloat16Mat3,
     kIdFloat16Mat4,
+
+    // Varyings used to emulate gl_ClipDistance/gl_CullDistance when the device lacks support for
+    // them.  Each is a vec4[2] (8 distances packed in two vectors).
+    kIdEmulatedClipDistance,
+    kIdEmulatedCullDistance,
 
     kIdFirstUnreserved,
 };

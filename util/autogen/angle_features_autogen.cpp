@@ -484,6 +484,7 @@ constexpr PackedEnumMap<Feature, const char *> kFeatureNames = {{
     {Feature::SupportsMultisampledRenderToSingleSampled, "supportsMultisampledRenderToSingleSampled"},
     {Feature::SupportsMultiview, "supportsMultiview"},
     {Feature::SupportsMultiviewMultisampleRenderToTexture, "supportsMultiviewMultisampleRenderToTexture"},
+    {Feature::SupportsNativeClipCullDistance, "supportsNativeClipCullDistance"},
     {Feature::SupportsPatchControlPointsDynamicState, "supportsPatchControlPointsDynamicState"},
     {Feature::SupportsPipelineBinary, "supportsPipelineBinary"},
     {Feature::SupportsPipelineCreationFeedback, "supportsPipelineCreationFeedback"},

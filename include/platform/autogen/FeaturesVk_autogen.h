@@ -1676,6 +1676,12 @@ struct FeaturesVk : FeatureSetBase
         &members,
     };
 
+    FeatureInfo supportsNativeClipCullDistance = {
+        "supportsNativeClipCullDistance",
+        FeatureCategory::VulkanFeatures,
+        &members,
+    };
+
     FeatureInfo supportsUniformBufferStandardLayout = {
         "supportsUniformBufferStandardLayout",
         FeatureCategory::VulkanFeatures,

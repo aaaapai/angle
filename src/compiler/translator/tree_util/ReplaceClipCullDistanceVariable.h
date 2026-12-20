@@ -16,6 +16,11 @@
 namespace sh
 {
 
+// Names of the internal varyings used to emulate gl_ClipDistance/gl_CullDistance when native
+// Vulkan clip/cull distance support is missing.  Each is a vec4[2] holding up to 8 distances.
+extern const char kEmulatedClipDistanceVaryingName[];
+extern const char kEmulatedCullDistanceVaryingName[];
+
 struct InterfaceBlock;
 class TCompiler;
 class TIntermBlock;
@@ -38,18 +43,31 @@ class TIntermTyped;
                                                   TSymbolTable *symbolTable,
                                                   const GLenum shaderType,
                                                   const TIntermTyped *clipDistanceEnableFlags,
-                                                  const TIntermTyped *isLastPreRasterizationStage);
+                                                  const TIntermTyped *isLastPreRasterizationStage,
+                                                  bool emulateClipCullDistance = false);
 
 [[nodiscard]] bool ReplaceCullDistanceAssignments(TCompiler *compiler,
                                                   TIntermBlock *root,
                                                   TSymbolTable *symbolTable,
-                                                  const GLenum shaderType);
+                                                  const GLenum shaderType,
+                                                  bool emulateClipCullDistance = false);
 
 [[nodiscard]] bool ZeroDisabledClipDistanceAssignments(TCompiler *compiler,
                                                        TIntermBlock *root,
                                                        TSymbolTable *symbolTable,
                                                        const GLenum shaderType,
                                                        const TIntermTyped *clipDistanceEnableFlags);
+
+// When clip/cull distance support is emulated, gl_ClipDistance/gl_CullDistance are passed between
+// stages through regular varyings (kEmulatedClipDistanceVaryingName and
+// kEmulatedCullDistanceVaryingName).  This function declares those varyings if not already done,
+// zero-initializes them in the vertex shader, and discards fragments outside enabled clip planes or
+// with negative cull distances in the fragment shader.
+[[nodiscard]] bool EmulateClipCullDistance(TCompiler *compiler,
+                                           TIntermBlock *root,
+                                           TSymbolTable *symbolTable,
+                                           const GLenum shaderType,
+                                           const TIntermTyped *clipDistanceEnableFlags);
 }  // namespace sh
 
 #endif
