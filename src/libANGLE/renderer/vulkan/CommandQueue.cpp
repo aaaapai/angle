@@ -9,7 +9,9 @@
 
 #include "libANGLE/renderer/vulkan/CommandQueue.h"
 #include <algorithm>
+#include <cerrno>
 #include <cstdlib>
+#include <limits>
 #include "common/system_utils.h"
 #include "libANGLE/renderer/vulkan/SyncVk.h"
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
@@ -37,6 +39,39 @@ VkDeviceSize GetBufferSuballocationGarbageSize()
     return 15 * 1024 * 1024;
 }
 const VkDeviceSize kMaxBufferSuballocationGarbageSize = GetBufferSuballocationGarbageSize();
+
+size_t GetCommandQueueLimitFromEnv(const char *name, size_t defaultValue)
+{
+    const std::string env = angle::GetEnvironmentVar(name);
+    if (env.empty())
+    {
+        return defaultValue;
+    }
+
+    char *end = nullptr;
+    errno     = 0;
+    const unsigned long long value = std::strtoull(env.c_str(), &end, 0);
+    if (errno != 0 || end == env.c_str() || *end != '\0' || value == 0 ||
+        value > std::numeric_limits<size_t>::max())
+    {
+        return defaultValue;
+    }
+    return static_cast<size_t>(value);
+}
+
+size_t GetInFlightCommandsLimit()
+{
+    return GetCommandQueueLimitFromEnv("ANGLE_MAX_IN_FLIGHT_COMMANDS",
+                                       kDefaultInFlightCommandsLimit);
+}
+
+size_t GetMaxFinishedCommandsLimit(size_t inFlightCommandsLimit)
+{
+    const size_t limit = GetCommandQueueLimitFromEnv("ANGLE_MAX_FINISHED_COMMANDS",
+                                                     kDefaultMaxFinishedCommandsLimit);
+    // The finished queue must be able to hold every in-flight batch.
+    return std::max(limit, inFlightCommandsLimit);
+}
 
 void InitializeSubmitInfo(VkSubmitInfo *submitInfo,
                           const PrimaryCommandBuffer &commandBuffer,
@@ -632,8 +667,8 @@ angle::Result CommandPoolAccess::collectPrimaryCommandBuffer(ErrorContext *conte
 // CommandQueue public API implementation. These must be thread safe and never called from
 // CommandQueue class itself.
 CommandQueue::CommandQueue()
-    : mInFlightCommands(kInFlightCommandsLimit),
-      mFinishedCommandBatches(kMaxFinishedCommandsLimit),
+    : mInFlightCommands(GetInFlightCommandsLimit()),
+      mFinishedCommandBatches(GetMaxFinishedCommandsLimit(mInFlightCommands.capacity())),
       mNumAllCommands(0),
       mPerfCounters{}
 {}

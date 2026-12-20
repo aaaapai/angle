@@ -177,9 +177,44 @@ POLLY_LINES=""
 if [ "$MODE" = "release" ] && [ "$PLATFORM" != "ios" ]; then
   POLLY_PLUGIN="${POLLY_PLUGIN_PATH:-}"
   if [ -z "$POLLY_PLUGIN" ] || [ ! -f "$POLLY_PLUGIN" ]; then
-    for f in \
-      "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/LLVMPolly.so" \
-      "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/libLLVMPolly.so"; do
+    POLLY_CANDIDATES=(
+      "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/LLVMPolly.so"
+      "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/libLLVMPolly.so"
+    )
+
+    # Android NDK ships LLVMPolly.so in its bundled clang toolchain.  Locate
+    # the NDK from the common environment variables and standard locations.
+    NDK_CANDIDATES=()
+    for ndk in \
+      "${ANDROID_NDK_ROOT:-}" \
+      "${ANDROID_NDK_HOME:-}" \
+      "${ANDROID_NDK:-}" \
+      "${NDK_ROOT:-}" \
+      "/opt/android-ndk" \
+      "${ANDROID_HOME:-}/ndk-bundle" \
+      "${ANDROID_SDK_ROOT:-}/ndk-bundle" \
+      "${ANDROID_HOME:-}"/ndk/* \
+      "${ANDROID_SDK_ROOT:-}"/ndk/*; do
+      [ -n "$ndk" ] && [ -d "$ndk" ] && NDK_CANDIDATES+=("$ndk")
+    done
+    for ndk in "${NDK_CANDIDATES[@]}"; do
+      for prebuilt in "$ndk"/toolchains/llvm/prebuilt/*; do
+        [ -d "$prebuilt" ] || continue
+        POLLY_CANDIDATES+=(
+          "$prebuilt/lib/LLVMPolly.so"
+          "$prebuilt/lib/libLLVMPolly.so"
+          "$prebuilt/lib64/LLVMPolly.so"
+          "$prebuilt/lib64/libLLVMPolly.so"
+        )
+      done
+    done
+
+    POLLY_CANDIDATES+=(
+      "/usr/lib/LLVMPolly.so"
+      "/usr/lib64/LLVMPolly.so"
+    )
+
+    for f in "${POLLY_CANDIDATES[@]}"; do
       if [ -f "$f" ]; then POLLY_PLUGIN="$f"; break; fi
     done
   fi
