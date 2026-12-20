@@ -26,6 +26,7 @@
 #include "compiler/translator/Compiler.h"
 #include "compiler/translator/StaticType.h"
 #include "compiler/translator/SymbolTable.h"
+#include "compiler/translator/spirv/TranslatorSPIRV.h"
 #include "compiler/translator/tree_util/DriverUniform.h"
 #include "compiler/translator/tree_util/IntermNode_util.h"
 #include "compiler/translator/tree_util/IntermTraverse.h"
@@ -162,15 +163,6 @@ bool Builder::findColorOutputs(TIntermBlock *root)
 
         const TType &type = symbol->getType();
 
-        // A subpass input may already have been created by the framebuffer fetch emulation, or by
-        // the advanced blend equations emulation.  It is reused in that case.
-        if (IsSubpassInputType(type.getBasicType()) && symbol->getName() != "ANGLEDepthInputAttachment" &&
-            symbol->getName() != "ANGLEStencilInputAttachment")
-        {
-            mSubpassInputVar = &symbol->variable();
-            continue;
-        }
-
         if (type.getQualifier() != EvqFragmentOut)
         {
             continue;
@@ -222,19 +214,49 @@ bool Builder::convertSecondaryOutputToGlobal(TIntermBlock *root)
 // Creates the subpass input variable used to read back the destination color.
 void Builder::createSubpassInputVar(TIntermBlock *root)
 {
-    // A subpass input may already exist if the shader uses framebuffer fetch.
-    if (mSubpassInputVar != nullptr)
-    {
-        return;
-    }
-
-    const TType &primaryType  = mPrimaryOutputVar->getType();
+    const TType &primaryType   = mPrimaryOutputVar->getType();
     const TPrecision precision = primaryType.getPrecision();
 
     // The input attachment index used for this color attachment would be identical to its location
     // (or implicitly 0 if not specified).
     const unsigned int inputAttachmentIndex =
         std::max(0, primaryType.getLayoutQualifier().location);
+
+    // A subpass input may already exist if the shader uses framebuffer fetch.  Reuse the one for
+    // the same color attachment if present.
+    auto existing = mInputAttachmentMap->color.find(inputAttachmentIndex);
+    if (existing != mInputAttachmentMap->color.end())
+    {
+        mSubpassInputVar = existing->second;
+        return;
+    }
+
+    for (TIntermNode *node : *root->getSequence())
+    {
+        TIntermDeclaration *asDecl = node->getAsDeclarationNode();
+        if (asDecl == nullptr)
+        {
+            continue;
+        }
+
+        TIntermSymbol *symbol = asDecl->getSequence()->front()->getAsSymbolNode();
+        if (symbol == nullptr)
+        {
+            continue;
+        }
+
+        const TType &type = symbol->getType();
+        if (IsSubpassInputType(type.getBasicType()) &&
+            type.getLayoutQualifier().inputAttachmentIndex ==
+                static_cast<int>(inputAttachmentIndex) &&
+            symbol->getName() != "ANGLEDepthInputAttachment" &&
+            symbol->getName() != "ANGLEStencilInputAttachment")
+        {
+            mSubpassInputVar                                  = &symbol->variable();
+            mInputAttachmentMap->color[inputAttachmentIndex] = mSubpassInputVar;
+            return;
+        }
+    }
 
     // Note that blending can only happen on float/fixed-point output.
     ASSERT(primaryType.getBasicType() == EbtFloat);
@@ -259,8 +281,9 @@ void Builder::createSubpassInputVar(TIntermBlock *root)
 
 // Generates:
 //
-// float ANGLE_dual_source_factor(int factor, int isDst, float srcC, float srcA, float dstC,
-//                                float dstA, float src1C, float src1A, float constC, float constA)
+// float ANGLE_dual_source_factor(int factor, int isDst, int isAlpha, float srcC, float srcA,
+//                                float dstC, float dstA, float src1C, float src1A,
+//                                float constC, float constA)
 // {
 //     if (factor == 0) { return 0.0; }
 //     ...
@@ -268,7 +291,9 @@ void Builder::createSubpassInputVar(TIntermBlock *root)
 //
 // The factor values match the values of gl::BlendFactorType.  The isDst parameter indicates
 // whether the factor is used as a destination factor, in which case GL_SRC_ALPHA_SATURATE is
-// replaced with GL_ONE as mandated by the OpenGL ES specification.
+// replaced with GL_ONE as mandated by the OpenGL ES specification.  The isAlpha parameter indicates
+// whether the alpha channel is being computed; GL_SRC_ALPHA_SATURATE evaluates to GL_ONE for the
+// alpha channel as well.
 void Builder::generateFactorFunction()
 {
     const TPrecision precision = EbpMedium;
@@ -279,6 +304,7 @@ void Builder::generateFactorFunction()
 
     TIntermSymbol *factor = MakeVariable(mSymbolTable, "factor", intParamType);
     TIntermSymbol *isDst   = MakeVariable(mSymbolTable, "isDst", intParamType);
+    TIntermSymbol *isAlpha = MakeVariable(mSymbolTable, "isAlpha", intParamType);
     TIntermSymbol *srcC    = MakeVariable(mSymbolTable, "srcC", floatParamType);
     TIntermSymbol *srcA    = MakeVariable(mSymbolTable, "srcA", floatParamType);
     TIntermSymbol *dstC    = MakeVariable(mSymbolTable, "dstC", floatParamType);
@@ -330,18 +356,23 @@ void Builder::generateFactorFunction()
         if (i == kSrcAlphaSaturate)
         {
             // GL_SRC_ALPHA_SATURATE is only valid as a source factor.  When it is used as the
-            // destination factor, the destination factor is GL_ONE.
-            TIntermBlock *isDstBlock = new TIntermBlock;
-            isDstBlock->appendStatement(new TIntermBranch(EOpReturn, Float(1.0f)));
+            // destination factor, the destination factor is GL_ONE.  It also evaluates to GL_ONE
+            // for the alpha channel.
+            TIntermBlock *isOneBlock = new TIntermBlock;
+            isOneBlock->appendStatement(new TIntermBranch(EOpReturn, Float(1.0f)));
 
             TIntermTyped *isDstCondition =
                 new TIntermBinary(EOpNotEqual, isDst->deepCopy(), CreateIndexNode(0));
+            TIntermTyped *isAlphaCondition =
+                new TIntermBinary(EOpNotEqual, isAlpha->deepCopy(), CreateIndexNode(0));
+            TIntermTyped *isOneCondition =
+                new TIntermBinary(EOpLogicalOr, isDstCondition, isAlphaCondition);
 
-            TIntermBlock *isDstElseBlock = new TIntermBlock;
-            isDstElseBlock->appendStatement(new TIntermBranch(EOpReturn, results[i]));
+            TIntermBlock *isOneElseBlock = new TIntermBlock;
+            isOneElseBlock->appendStatement(new TIntermBranch(EOpReturn, results[i]));
 
             thenBlock->appendStatement(
-                new TIntermIfElse(isDstCondition, isDstBlock, isDstElseBlock));
+                new TIntermIfElse(isOneCondition, isOneBlock, isOneElseBlock));
         }
         else
         {
@@ -360,10 +391,11 @@ void Builder::generateFactorFunction()
     body->appendStatement(nextBlock->getSequence()->front());
 
     TVector<const TVariable *> args = {&factor->variable(), &isDst->variable(),
-                                       &srcC->variable(),    &srcA->variable(),
-                                       &dstC->variable(),    &dstA->variable(),
-                                       &src1C->variable(),   &src1A->variable(),
-                                       &constC->variable(),  &constA->variable()};
+                                       &isAlpha->variable(), &srcC->variable(),
+                                       &srcA->variable(),    &dstC->variable(),
+                                       &dstA->variable(),    &src1C->variable(),
+                                       &src1A->variable(),   &constC->variable(),
+                                       &constA->variable()};
 
     const TFunction *function = MakeFunction(mSymbolTable, kFactorFunctionName, floatType, args);
     mFactorFunc                = MakeFunctionDefinition(function, body);
@@ -515,12 +547,14 @@ void Builder::generateBlendFunction()
                      sh::vk::kDriverUniformsDualSourceAlphaEquationMask)));
 
     // Generates a call to ANGLE_dual_source_factor() for the given component.
-    auto makeFactorCall = [&](TIntermSymbol *factor, int isDst, TIntermTyped *srcComponent,
-                              TIntermTyped *srcAlpha, TIntermTyped *dstComponent,
-                              TIntermTyped *dstAlpha, TIntermTyped *src1Component,
-                              TIntermTyped *src1Alpha, TIntermTyped *constComponent,
+    auto makeFactorCall = [&](TIntermSymbol *factor, int isDst, int isAlpha,
+                              TIntermTyped *srcComponent, TIntermTyped *srcAlpha,
+                              TIntermTyped *dstComponent, TIntermTyped *dstAlpha,
+                              TIntermTyped *src1Component, TIntermTyped *src1Alpha,
+                              TIntermTyped *constComponent,
                               TIntermTyped *constAlpha) -> TIntermTyped * {
-        TIntermSequence args = {factor->deepCopy(), CreateIndexNode(isDst), srcComponent,
+        TIntermSequence args = {factor->deepCopy(), CreateIndexNode(isDst),
+                                CreateIndexNode(isAlpha), srcComponent,
                                 srcAlpha,         dstComponent,      dstAlpha,
                                 src1Component,    src1Alpha,         constComponent,
                                 constAlpha};
@@ -551,10 +585,10 @@ void Builder::generateBlendFunction()
         TIntermTyped *constAlpha     = new TIntermSwizzle(constColor->deepCopy(), {3});
 
         TIntermTyped *srcFactor =
-            makeFactorCall(srcRGBFactor, 0, srcComponent, srcAlpha, dstComponent, dstAlpha,
+            makeFactorCall(srcRGBFactor, 0, 0, srcComponent, srcAlpha, dstComponent, dstAlpha,
                            src1Component, src1Alpha, constComponent, constAlpha);
         TIntermTyped *dstFactor =
-            makeFactorCall(dstRGBFactor, 1, srcComponent, srcAlpha, dstComponent, dstAlpha,
+            makeFactorCall(dstRGBFactor, 1, 0, srcComponent, srcAlpha, dstComponent, dstAlpha,
                            src1Component, src1Alpha, constComponent, constAlpha);
 
         TIntermTyped *srcScaled = new TIntermBinary(EOpMul, srcFactor, srcComponent->deepCopy());
@@ -580,11 +614,11 @@ void Builder::generateBlendFunction()
     TIntermTyped *constAlpha     = new TIntermSwizzle(constColor->deepCopy(), {3});
 
     TIntermTyped *srcFactor =
-        makeFactorCall(srcAlphaFactor, 0, srcComponent, srcAlpha, dstComponent, dstAlpha, src1Component,
-                       src1Alpha, constComponent, constAlpha);
+        makeFactorCall(srcAlphaFactor, 0, 1, srcComponent, srcAlpha, dstComponent, dstAlpha,
+                       src1Component, src1Alpha, constComponent, constAlpha);
     TIntermTyped *dstFactor =
-        makeFactorCall(dstAlphaFactor, 1, srcComponent, srcAlpha, dstComponent, dstAlpha, src1Component,
-                       src1Alpha, constComponent, constAlpha);
+        makeFactorCall(dstAlphaFactor, 1, 1, srcComponent, srcAlpha, dstComponent, dstAlpha,
+                       src1Component, src1Alpha, constComponent, constAlpha);
 
     TIntermTyped *srcScaled = new TIntermBinary(EOpMul, srcFactor, srcComponent->deepCopy());
     TIntermTyped *dstScaled = new TIntermBinary(EOpMul, dstFactor, dstComponent->deepCopy());
@@ -673,7 +707,8 @@ void Builder::generateBlendCode(TIntermBlock *blendBlock)
 
     // Call the blend function.
     TIntermSequence blendArgs = {stateRef->deepCopy(), primaryValue, secondaryValue,
-                                  new TIntermSymbol(dstColor), mDriverUniforms->getBlendColor()};
+                                  new TIntermSymbol(&dstColor->variable()),
+                                  mDriverUniforms->getBlendColor()};
     TIntermTyped *blendResult =
         TIntermAggregate::CreateFunctionCall(*mBlendFunc->getFunction(), &blendArgs);
 
