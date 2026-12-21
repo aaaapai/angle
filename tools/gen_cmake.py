@@ -360,8 +360,10 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
     def is_backend_excluded(fname, relpath):
         base = os.path.basename(relpath)
         # Android/Linux 专用源文件（android/dlext.h 等），Apple 平台不能编译。
-        if platform in ("ios", "mac") and base in (
-                "driver_helper.cpp", "vulkan_display_selection.cpp"):
+        if platform in ("ios", "mac") and (
+                base in ("driver_helper.cpp", "vulkan_display_selection.cpp") or
+                "/serializer/" in "/" + relpath or
+                "/capture/" in "/" + relpath):
             return True
         if enable_cl:
             return False
