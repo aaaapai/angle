@@ -367,7 +367,8 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
             return True
         # iOS 不需要 OpenCL 后端，排除所有 CL 开头文件。
         if platform in ("ios", "mac") and (
-                base.startswith("CL") or base.startswith("cl_")):
+                base.startswith("CL") or base.startswith("cl_") or
+                base.endswith("CL.cpp") or base.endswith("CL.h")):
             return True
         if enable_cl:
             return False
