@@ -584,7 +584,6 @@ def filter_by_platform(files, platform):
                   "src/libANGLE/renderer/d3d/"],
         "ios": ["src/common/gl/cgl/",
                 "src/common/vulkan/vulkan_icd.",
-                "src/libANGLE/renderer/vulkan/android/",
                 "src/libANGLE/renderer/vulkan/linux/",
                 "src/libANGLE/renderer/vulkan/win32/",
                 "src/libANGLE/renderer/vulkan/fuchsia/",
