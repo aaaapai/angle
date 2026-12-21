@@ -477,6 +477,8 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
             and "frame_capture_utils" not in f
             and "frame_capture_shared" not in f
         ]
+    # xxhash 只有头文件在 include path 里，.c 必须显式编进来（XXH3_* 符号）。
+    libangle = list(libangle) + ["src/common/third_party/xxhash/src/xxhash.c"]
     libangle = filter_by_platform(libangle, platform)
     targets["angle"] = libangle
 
@@ -717,7 +719,8 @@ def collect_link_libraries(platform, arch):
         libs += ["log", "android", "z", "EGL", "GLESv2"]
     elif platform == "ios":
         # Metal 后端需要 Metal/MetalKit/QuartzCore，Vulkan(MoltenVK) 走动态加载
-        libs += ["Metal", "MetalKit", "QuartzCore", "Foundation", "CoreFoundation"]
+        libs += ["Metal", "MetalKit", "QuartzCore", "CoreGraphics",
+                 "IOSurface", "Foundation", "CoreFoundation"]
     else:
         libs += ["z", "pthread", "dl"]
     return libs
@@ -831,6 +834,21 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A("  _LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE")
     A(")")
     A("target_compile_options(angle_compression PRIVATE -fno-rtti -fno-exceptions -Wno-everything)")
+    A("")
+    # chromium zlib 本体（Cr_z_ 前缀来自 third_party/zlib/chromeconf.h）。
+    # 按 BUILD.gn 的 no-SIMD 配置（CPU_NO_SIMD + inflate.c）。
+    A("# ---- chromium zlib ----")
+    A("add_library(angle_zlib STATIC")
+    for zf in ("adler32.c", "compress.c", "cpu_features.c", "crc32.c",
+               "deflate.c", "gzclose.c", "gzlib.c", "gzread.c", "gzwrite.c",
+               "infback.c", "inffast.c", "inflate.c", "inftrees.c", "trees.c",
+               "uncompr.c", "zutil.c"):
+        A(f"  ${{ANGLE_ROOT}}/third_party/zlib/{zf}")
+    A(")")
+    A("target_include_directories(angle_zlib PRIVATE")
+    A("  ${ANGLE_ROOT}/third_party/zlib")
+    A(")")
+    A("target_compile_definitions(angle_zlib PRIVATE ZLIB_IMPLEMENTATION CPU_NO_SIMD)")
     A("")
     A("# ---- 第三方库 ----")
     A("# SPIRV-Tools / glslang 用它们自带的 CMake 构建，关掉测试与可执行文件，")
@@ -948,6 +966,8 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
             A(f"target_link_libraries(angle_egl_shared PRIVATE {l})")
             A(f"target_link_libraries(angle_glesv2_shared PRIVATE {l})")
     A("")
+    for l in ("angle_egl_shared", "angle_glesv2_shared"):
+        A(f"target_link_libraries({l} PRIVATE angle_zlib)")
     A("set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME EGL)")
     A("set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME GLESv2)")
     A("")
