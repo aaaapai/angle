@@ -428,7 +428,19 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
     if os.path.isdir(vulkan_dir):
         vulkan_extra = collect_sources_in(
             vulkan_dir, (), extra_exts=(".mm",) if platform == "ios" else ())
-        vulkan_extra = [f for f in vulkan_extra if f.count("/") == 3]
+        # 顶层 = src/libANGLE/renderer/vulkan/<file>（4 个斜杠）；
+        # 平台子目录只保留本平台需要的（GN 的 if (is_apple) 等块解释器不解析）。
+        keep_subdirs = {
+            "ios": ("mac/",),
+            "mac": ("mac/",),
+            "android": ("android/",),
+            "linux": ("linux/",),
+        }.get(platform, ())
+        vulkan_extra = [
+            f for f in vulkan_extra
+            if f.count("/") == 4
+            or any(f"/renderer/vulkan/{sub}" in f for sub in keep_subdirs)
+        ]
 
     # Metal 后端（仅 iOS）
     metal_extra = []
@@ -555,7 +567,11 @@ def filter_by_platform(files, platform):
                   "src/libANGLE/renderer/d3d/"],
         "ios": ["src/common/gl/cgl/",
                 "src/common/vulkan/vulkan_icd.",
-                "src/libANGLE/renderer/vulkan/",
+                "src/libANGLE/renderer/vulkan/android/",
+                "src/libANGLE/renderer/vulkan/linux/",
+                "src/libANGLE/renderer/vulkan/win32/",
+                "src/libANGLE/renderer/vulkan/fuchsia/",
+                "src/libANGLE/renderer/vulkan/null/",
                 "src/libANGLE/renderer/d3d/",
                 "src/libANGLE/renderer/null/",
                 "src/libANGLE/renderer/gl/"],
