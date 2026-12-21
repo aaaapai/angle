@@ -47,8 +47,6 @@
 namespace rx
 {
 
-namespace
-{
 // Metal has no external memory / semaphore import API.  These objects act as compatibility
 // stubs: creation and imports succeed as no-ops while barrier waits/signals are trivially
 // satisfied (Metal command buffers are submitted in order on the same queue).
@@ -115,6 +113,9 @@ class SemaphoreMtl final : public SemaphoreImpl
         return angle::Result::Continue;
     }
 };
+
+namespace
+{
 #if TARGET_OS_OSX
 // Unlimited triangle fan buffers
 constexpr uint32_t kMaxTriFanLineLoopBuffersPerFrame = 0;
