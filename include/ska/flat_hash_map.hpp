@@ -13,7 +13,10 @@
 #    pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
 #endif
 
-#if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
+// Note: clang defines __EXCEPTIONS even with -fno-exceptions, so it cannot be used
+// to detect whether exceptions are actually enabled.  __cpp_exceptions is the reliable
+// C++17 feature-test macro (defined by clang and GCC only when exceptions are on).
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
 #    define SKA_HAS_EXCEPTIONS 1
 #else
 #    define SKA_HAS_EXCEPTIONS 0

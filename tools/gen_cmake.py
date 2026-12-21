@@ -745,8 +745,6 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A("set(CMAKE_CXX_STANDARD 20)")
     A("set(CMAKE_CXX_STANDARD_REQUIRED ON)")
     A("set(CMAKE_POSITION_INDEPENDENT_CODE ON)")
-    # ska::flat_hash_map 用 try/throw，需要开启 C++ 异常。
-    A("set(CMAKE_CXX_FLAGS \"${CMAKE_CXX_FLAGS} -fexceptions\")")
     A("if(NOT CMAKE_BUILD_TYPE)")
     A(f"  set(CMAKE_BUILD_TYPE {'Release' if mode == 'release' else 'Debug'})")
     A("endif()")
