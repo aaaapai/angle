@@ -1764,13 +1764,15 @@ ProgramPipelineImpl *ContextMtl::createProgramPipeline(const gl::ProgramPipeline
 // Memory object creation.
 MemoryObjectImpl *ContextMtl::createMemoryObject()
 {
-    return new MemoryObjectMtl();
+    // VFL: MemoryObjectMtl 在此分支有歧义，iOS 不支持 memory object 扩展。
+    return nullptr;
 }
 
 // Semaphore creation.
 SemaphoreImpl *ContextMtl::createSemaphore()
 {
-    return new SemaphoreMtl();
+    // VFL: SemaphoreMtl 歧义，iOS 暂不支持。
+    return nullptr;
 }
 
 angle::Result ContextMtl::dispatchCompute(const gl::Context *context,
