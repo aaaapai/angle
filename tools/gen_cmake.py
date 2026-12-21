@@ -912,6 +912,7 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A(")")
     A("target_include_directories(angle_volk PRIVATE")
     A("  ${ANGLE_ROOT}/src/third_party/volk/src")
+    A("  ${ANGLE_ROOT}/third_party/vulkan-headers/src/include")
     A(")")
     A("")
     # VulkanMemoryAllocator：VMA_IMPLEMENTATION 在 VmaUsage.cpp 里。
@@ -922,6 +923,7 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A("target_include_directories(angle_vma PRIVATE")
     A("  ${ANGLE_ROOT}/third_party/vulkan_memory_allocator/include")
     A("  ${ANGLE_ROOT}/third_party/vulkan_memory_allocator/src")
+    A("  ${ANGLE_ROOT}/third_party/vulkan-headers/src/include")
     A(")")
     A("")
     A("# ---- 第三方库 ----")
