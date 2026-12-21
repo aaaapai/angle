@@ -661,7 +661,7 @@ def collect_defines(platform, arch, mode):
             # 等扩展的函数指针类型依赖它）
             "VK_USE_PLATFORM_ANDROID_KHR=1",
         ]
-        if arch == "arm64":
+        if arch in ("arm64", "arm64e"):
             defines.append("__aarch64__=1")
         elif arch == "arm32":
             defines += ["__arm__=1", "ARM_NEON=1"]
@@ -935,7 +935,7 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--platform", default="android", choices=["android", "linux", "ios"])
-    ap.add_argument("--arch", default="arm64", choices=["arm64", "arm32", "x86", "x86_64"])
+    ap.add_argument("--arch", default="arm64", choices=["arm64", "arm64e", "arm32", "x86", "x86_64"])
     ap.add_argument("--mode", default="release", choices=["release", "debug", "fastdebug"])
     ap.add_argument("--out", default=os.path.join(REPO_ROOT, "build", "CMakeLists.txt"))
     ap.add_argument("--enable-cl", action="store_true",

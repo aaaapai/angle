@@ -18,7 +18,7 @@ on:
         required: false
         default: 'x86_64'
       ios_arch:
-        description: 'iOS arch (all | arm64 | x86_64)'
+        description: 'iOS arch (all | arm64 | arm64e | x86_64)'
         required: false
         default: 'arm64'
 
@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(inputs.ios_arch == 'all' && '["arm64","x86_64"]' || format('["{0}"]', inputs.ios_arch)) }}
+        arch: ${{ fromJSON(inputs.ios_arch == 'all' && '["arm64","arm64e","x86_64"]' || format('["{0}"]', inputs.ios_arch)) }}
     steps:
       - uses: actions/checkout@main
         with:

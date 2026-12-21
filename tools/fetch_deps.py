@@ -415,7 +415,7 @@ def clone_submodule(submodule_path, url, sha, force):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--platform", default="android", choices=["android", "linux", "ios"])
-    ap.add_argument("--arch", default="arm64", choices=["arm64", "arm32", "x86", "x86_64"])
+    ap.add_argument("--arch", default="arm64", choices=["arm64", "arm64e", "arm32", "x86", "x86_64"])
     ap.add_argument("--mode", default="release", choices=["release", "debug", "fastdebug"])
     ap.add_argument("--force", action="store_true", help="已存在的 submodule 也强制重置")
     ap.add_argument("--list", action="store_true", help="只列出计划，不执行")
