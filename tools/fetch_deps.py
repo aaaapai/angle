@@ -396,6 +396,12 @@ def clone_submodule(submodule_path, url, sha, force):
     os.makedirs(full, exist_ok=True)
     with open(dotgit, "w") as fh:
         fh.write(f"gitdir: {os.path.relpath(mod_dir, full)}\n")
+    # 裸仓库（core.bare=true）不能直接当 worktree 用；改成非 bare 并绑定工作目录。
+    subprocess.run(["git", "-C", mod_dir, "config", "core.bare", "false"],
+                   env=env, capture_output=True)
+    subprocess.run(["git", "-C", mod_dir, "config", "core.worktree",
+                    os.path.relpath(full, mod_dir)],
+                   env=env, capture_output=True)
     co = subprocess.run(["git", "-C", full, "checkout", "-q", "-f", sha],
                         env=env, capture_output=True, text=True)
     if co.returncode != 0:
