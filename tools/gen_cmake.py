@@ -368,6 +368,7 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
         # iOS 不需要 OpenCL 后端，排除所有 CL 开头文件。
         if platform in ("ios", "mac") and (
                 base.startswith("CL") or base.startswith("cl_") or
+                base.startswith("clspv") or base.startswith("vk_cl_") or
                 base.endswith("CL.cpp") or base.endswith("CL.h")):
             return True
         if enable_cl:
@@ -380,6 +381,8 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
         if "/renderer/cl/" in "/" + relpath:
             return True
         if "clspv" in base:
+            return True
+        if base.startswith("vk_cl_") or base.startswith("cl_"):
             return True
         if "PackedCLEnums" in base:
             return True
