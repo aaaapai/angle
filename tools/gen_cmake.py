@@ -406,7 +406,10 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
                 out.append(rel)
         return out
 
+    # Apple 平台排除非本平台源码目录
     skip_common = ("tests", "unittests", "third_party", "apple", "eglcontext_test")
+    if platform in ("ios", "mac"):
+        skip_common += ("android", "linux", "win", "vulkan", "gl", "wgpu")
     common_dir = os.path.join(REPO_ROOT, "src/common")
     common_cpp = collect_sources_in(
         common_dir, skip_common, extra_exts=(".mm",) if platform == "ios" else ())
