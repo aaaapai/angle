@@ -932,7 +932,11 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
             A(f"  {d}")
         A(")")
         A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions -Wno-everything)")
-        A(f"target_link_options({lib} PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)")
+        # Apple ld64 不支持 GNU 的 --gc-sections / --exclude-libs
+        if platform in ("ios", "mac"):
+            A(f"target_link_options({lib} PRIVATE -Wl,-dead_strip)")
+        else:
+            A(f"target_link_options({lib} PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)")
         A("")
     for l in libs:
         A(f"target_link_libraries(angle_egl_shared PRIVATE {l})")
