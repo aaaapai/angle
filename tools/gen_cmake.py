@@ -351,7 +351,18 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
 
     # 3) translator / compiler（ESSL -> SPIR-V）
     ctx.load(os.path.join(REPO_ROOT, "src/compiler.gni"))
-    translator_sources = ctx.list_of("angle_translator_sources")
+    translator_sources = list(ctx.list_of("angle_translator_sources"))
+    # GN 的 translator 目标由多个列表拼成（BUILD.gn 的 translator target）。
+    # 按启用的后端补齐：essl / glsl / (apple) / spirv(vulkan) / msl(metal)。
+    translator_sources += ctx.list_of("angle_translator_essl_symbol_table_sources")
+    translator_sources += ctx.list_of("angle_translator_essl_sources")
+    translator_sources += ctx.list_of("angle_translator_glsl_sources")
+    if platform in ("ios", "mac"):
+        translator_sources += ctx.list_of("angle_translator_glsl_apple_sources")
+    translator_sources += ctx.list_of("angle_translator_lib_spirv_sources")
+    translator_sources += ctx.list_of("angle_translator_lib_msl_sources")
+    translator_sources += ctx.list_of("angle_translator_glsl_base_sources")
+    translator_sources += ctx.list_of("angle_translator_glsl_and_vulkan_base_sources")
     compiler_sources = ctx.list_of("angle_compiler_sources")
 
     # 4) common 目录下的通用源码（按目录收集 .cpp）
@@ -439,10 +450,13 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
             "android": ("android/",),
             "linux": ("linux/",),
         }.get(platform, ())
+        # android/vk_android_utils.cpp 在 GN 基础列表里（内部有
+        # #if ANGLE_PLATFORM_ANDROID 守卫），非 Android 平台也要编。
         vulkan_extra = [
             f for f in vulkan_extra
             if f.count("/") == 4
             or any(f"/renderer/vulkan/{sub}" in f for sub in keep_subdirs)
+            or f.endswith("renderer/vulkan/android/vk_android_utils.cpp")
         ]
 
     # Metal 后端（仅 iOS）
