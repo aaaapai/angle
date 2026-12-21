@@ -397,6 +397,10 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
         return out
 
     skip_common = ("tests", "unittests", "third_party", "apple", "eglcontext_test")
+    # Android/Linux 专用源文件（include android/dlext.h、linux/limits.h、elf.h），
+    # 不能进 iOS 构建。
+    if platform in ("ios", "mac"):
+        skip_common += ("driver_helper",)
     common_dir = os.path.join(REPO_ROOT, "src/common")
     common_cpp = collect_sources_in(
         common_dir, skip_common, extra_exts=(".mm",) if platform == "ios" else ())
