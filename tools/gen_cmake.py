@@ -610,6 +610,11 @@ def filter_by_platform(files, platform):
                 if platform != "ios" and platform != "mac" and sub not in keep_dirs:
                     continue
         base = os.path.basename(norm)
+        # vk_android_utils.cpp 在 GN 基础列表里（有平台守卫），文件名含 _android
+        # 但不属于 Android 专属，不能按文件名标记过滤掉。
+        if base == "vk_android_utils.cpp":
+            out.append(f)
+            continue
         drop = False
         for marker, owners in markers.items():
             if marker in base:
