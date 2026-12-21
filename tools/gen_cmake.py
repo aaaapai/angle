@@ -395,7 +395,8 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
             dns[:] = [d for d in dns
                       if d not in skip_dirs and not d.endswith("_test")]
             for fn in sorted(fns):
-                if fn.endswith("_unittest.cpp") or fn.endswith("_test.cpp"):
+                stem = os.path.splitext(fn)[0]
+                if stem.endswith("_unittest") or stem.endswith("_test"):
                     continue
                 is_cpp = fn.endswith(".cpp")
                 is_extra = any(fn.endswith(e) for e in extra_exts)
