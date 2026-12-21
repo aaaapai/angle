@@ -359,6 +359,10 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
     #    等开关控制的文件也收进来，必须按后端开关过滤。
     def is_backend_excluded(fname, relpath):
         base = os.path.basename(relpath)
+        # Android/Linux 专用源文件（android/dlext.h 等），Apple 平台不能编译。
+        if platform in ("ios", "mac") and base in (
+                "driver_helper.cpp", "vulkan_display_selection.cpp"):
+            return True
         if enable_cl:
             return False
         # OpenCL 后端
@@ -397,10 +401,6 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
         return out
 
     skip_common = ("tests", "unittests", "third_party", "apple", "eglcontext_test")
-    # Android/Linux 专用源文件（include android/dlext.h、linux/limits.h、elf.h），
-    # 不能进 iOS 构建。
-    if platform in ("ios", "mac"):
-        skip_common += ("driver_helper",)
     common_dir = os.path.join(REPO_ROOT, "src/common")
     common_cpp = collect_sources_in(
         common_dir, skip_common, extra_exts=(".mm",) if platform == "ios" else ())
