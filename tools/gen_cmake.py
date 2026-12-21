@@ -914,6 +914,9 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A("  ${ANGLE_ROOT}/src/third_party/volk/src")
     A("  ${ANGLE_ROOT}/third_party/vulkan-headers/src/include")
     A(")")
+    if platform in ("ios", "mac"):
+        # volk 也需要这个宏，否则 vkCreateMetalSurfaceEXT 不会导出。
+        A("target_compile_definitions(angle_volk PRIVATE VK_USE_PLATFORM_METAL_EXT=1)")
     A("")
     # VulkanMemoryAllocator：VMA_IMPLEMENTATION 在 VmaUsage.cpp 里。
     A("# ---- VulkanMemoryAllocator ----")
