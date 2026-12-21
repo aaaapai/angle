@@ -720,6 +720,8 @@ def collect_defines(platform, arch, mode):
             "ANGLE_ENABLE_VULKAN=1",
             "ANGLE_ENABLE_GLSL=1",
             "ANGLE_ENABLE_ESSL=1",
+            # Vulkan 头文件默认不暴露 Metal surface 扩展（VK_EXT_metal_surface）。
+            "VK_USE_PLATFORM_METAL_EXT=1",
         ]
 
     if mode == "release":
