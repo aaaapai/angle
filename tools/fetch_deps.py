@@ -130,7 +130,8 @@ DEFAULT_EXCLUDES = {
     #   - VulkanMemoryAllocator：可选的 VMA 分配器，ANGLE 有内置分配器
     #   - vulkan-validation-layers / vulkan-tools：调试用
     "third_party/OpenGL-Registry/src",
-    "third_party/vulkan_memory_allocator",
+    # 注意：vulkan_memory_allocator 不能排除 —— Vulkan 后端的
+    # vk_mem_alloc_wrapper.cpp 无条件 include <vk_mem_alloc.h>。
 
     # X11 / Wayland（Android 构建不需要）
     "third_party/wayland/src",

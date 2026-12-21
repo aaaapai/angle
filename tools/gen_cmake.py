@@ -643,6 +643,7 @@ def collect_include_dirs():
         "src/third_party/etc_decoder",
         "third_party/rapidjson/src/include",
         "third_party/re2/src",
+        "third_party/vulkan_memory_allocator/include",
     ]
     return [d for d in dirs if os.path.isdir(os.path.join(REPO_ROOT, d))]
 
