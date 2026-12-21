@@ -939,8 +939,14 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
             A(f"target_link_options({lib} PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)")
         A("")
     for l in libs:
-        A(f"target_link_libraries(angle_egl_shared PRIVATE {l})")
-        A(f"target_link_libraries(angle_glesv2_shared PRIVATE {l})")
+        # Apple 的 Metal/Foundation 等是 framework，必须 -framework 形式；
+        # -lMetal 在 iOS SDK 里找不到 libMetal.tbd。
+        if platform in ("ios", "mac"):
+            A(f'target_link_libraries(angle_egl_shared PRIVATE "-framework {l}")')
+            A(f'target_link_libraries(angle_glesv2_shared PRIVATE "-framework {l}")')
+        else:
+            A(f"target_link_libraries(angle_egl_shared PRIVATE {l})")
+            A(f"target_link_libraries(angle_glesv2_shared PRIVATE {l})")
     A("")
     A("set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME EGL)")
     A("set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME GLESv2)")
