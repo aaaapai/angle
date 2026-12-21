@@ -187,6 +187,15 @@ LLVM_MONOREPO_SUBPATHS = {
 LLVM_MONOREPO_URL = "https://github.com/llvm/llvm-project.git"
 
 
+def googlesource_mirror_url(url):
+    """GitHub URL → chromium 的 external/github.com 镜像（GitHub 缺 commit 时用）。"""
+    m = re.match(r"https://github\.com/([^/]+)/([^/]+?)(?:\.git)?$", url.strip())
+    if not m:
+        return None
+    return (f"https://chromium.googlesource.com/external/github.com/"
+            f"{m.group(1)}/{m.group(2)}")
+
+
 def map_url_to_github(url):
     """把 googlesource URL 映射到 GitHub。返回 (github_url, is_github)。"""
     url = url.strip()
@@ -457,6 +466,12 @@ def main():
     ok = failed = skipped = 0
     for path, url, sha, is_gh in selected:
         if clone_submodule(path, url, sha, args.force):
+            ok += 1
+            continue
+        # GitHub 上找不到该 pinned SHA 时，回退到 chromium 的 external/github.com 镜像
+        mirror = googlesource_mirror_url(url)
+        if mirror and clone_submodule(path, mirror, sha, args.force):
+            print(f"[mirror] {path}: GitHub 缺该 commit，改用 chromium 镜像")
             ok += 1
         else:
             failed += 1
