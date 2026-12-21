@@ -363,6 +363,8 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
     translator_sources += ctx.list_of("angle_translator_lib_msl_sources")
     translator_sources += ctx.list_of("angle_translator_glsl_base_sources")
     translator_sources += ctx.list_of("angle_translator_glsl_and_vulkan_base_sources")
+    # 预处理器（angle::pp::*）单独一个 GN target，这里并入 translator。
+    translator_sources += ctx.list_of("angle_preprocessor_sources")
     compiler_sources = ctx.list_of("angle_compiler_sources")
 
     # 4) common 目录下的通用源码（按目录收集 .cpp）
@@ -506,8 +508,20 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
             and "frame_capture_utils" not in f
             and "frame_capture_shared" not in f
         ]
+        # capture 关闭时用 mock 实现（GN 的 angle_frame_capture_mock）
+        libangle = list(libangle) + [
+            "src/libANGLE/capture/FrameCapture_mock.cpp",
+            "src/libANGLE/capture/serialize_mock.cpp",
+        ]
     # xxhash 只有头文件在 include path 里，.c 必须显式编进来（XXH3_* 符号）。
     libangle = list(libangle) + ["src/common/third_party/xxhash/src/xxhash.c"]
+    # astc encoder 关闭（angle_standalone=false）时用 NoOp 实现。
+    libangle.append("src/image_util/AstcDecompressorNoOp.cpp")
+    # Vulkan 系统信息（gpu_info_util）—— vk_renderer 会调用 Parse*VulkanDriverVersion。
+    libangle += [
+        "src/gpu_info_util/SystemInfo_vulkan.cpp",
+        "src/common/vulkan/libvulkan_loader.cpp",
+    ]
     libangle = filter_by_platform(libangle, platform)
     targets["angle"] = libangle
 
@@ -688,6 +702,7 @@ def collect_defines(platform, arch, mode):
         "ANGLE_ENABLE_TRACE=0",
         "ANGLE_ENABLE_PERF_COUNTER_OUTPUT=0",
         "ANGLE_HAS_FRAME_CAPTURE=0",
+        "ANGLE_CAPTURE_ENABLED=0",
         "TYPEDEF_OGL_EGLIMAGE_H_",
         "ANGLE_SOUND=0",
         "ANGLE_EVENT_TRACKING=0",
@@ -890,6 +905,25 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A(")")
     A("target_compile_definitions(angle_zlib PRIVATE ZLIB_IMPLEMENTATION CPU_NO_SIMD)")
     A("")
+    # volk：Vulkan 入口点加载器（vk* 符号由它提供）。
+    A("# ---- volk ----")
+    A("add_library(angle_volk STATIC")
+    A("  ${ANGLE_ROOT}/src/third_party/volk/src/volk.c")
+    A(")")
+    A("target_include_directories(angle_volk PRIVATE")
+    A("  ${ANGLE_ROOT}/src/third_party/volk/src")
+    A(")")
+    A("")
+    # VulkanMemoryAllocator：VMA_IMPLEMENTATION 在 VmaUsage.cpp 里。
+    A("# ---- VulkanMemoryAllocator ----")
+    A("add_library(angle_vma STATIC")
+    A("  ${ANGLE_ROOT}/third_party/vulkan_memory_allocator/src/VmaUsage.cpp")
+    A(")")
+    A("target_include_directories(angle_vma PRIVATE")
+    A("  ${ANGLE_ROOT}/third_party/vulkan_memory_allocator/include")
+    A("  ${ANGLE_ROOT}/third_party/vulkan_memory_allocator/src")
+    A(")")
+    A("")
     A("# ---- 第三方库 ----")
     A("# SPIRV-Tools / glslang 用它们自带的 CMake 构建，关掉测试与可执行文件，")
     A("# 只保留 ANGLE 需要的静态库。")
@@ -1007,7 +1041,7 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
             A(f"target_link_libraries(angle_glesv2_shared PRIVATE {l})")
     A("")
     for l in ("angle_egl_shared", "angle_glesv2_shared"):
-        A(f"target_link_libraries({l} PRIVATE angle_zlib)")
+        A(f"target_link_libraries({l} PRIVATE angle_zlib angle_volk angle_vma)")
     A("set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME EGL)")
     A("set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME GLESv2)")
     A("")
