@@ -521,6 +521,7 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
     libangle += [
         "src/gpu_info_util/SystemInfo_vulkan.cpp",
         "src/common/vulkan/libvulkan_loader.cpp",
+        "src/common/vulkan/vulkan_icd.cpp",
     ]
     libangle = filter_by_platform(libangle, platform)
     targets["angle"] = libangle
@@ -597,7 +598,6 @@ def filter_by_platform(files, platform):
                   "src/libANGLE/renderer/metal/",
                   "src/libANGLE/renderer/d3d/"],
         "ios": ["src/common/gl/cgl/",
-                "src/common/vulkan/vulkan_icd.",
                 "src/libANGLE/renderer/vulkan/linux/",
                 "src/libANGLE/renderer/vulkan/win32/",
                 "src/libANGLE/renderer/vulkan/fuchsia/",
