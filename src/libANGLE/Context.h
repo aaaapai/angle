@@ -1221,7 +1221,11 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
 extern Context *GetCurrentValidContextTLS();
 extern void SetCurrentValidContextTLS(Context *context);
 #else
+#if defined(ANGLE_USE_STD_THREAD_LOCAL)
+extern Context *gCurrentValidContext;
+#else
 extern thread_local Context *gCurrentValidContext;
+#endif
 #endif
 
 extern void SetCurrentValidContext(Context *context);

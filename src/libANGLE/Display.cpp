@@ -190,7 +190,11 @@ void SetDisplayTLS(TLSData *tlsData)
 // point.  gTLSData->unlockedTailCall.run() is called at the end of any EGL entry point that is
 // expected to generate such calls.  At the end of every other call, it is asserted that this is
 // empty.
+#if defined(ANGLE_USE_STD_THREAD_LOCAL)
+static TLSData *gDisplayTLS = nullptr;
+#else
 thread_local TLSData *gDisplayTLS = nullptr;
+#endif
 
 TLSData *GetDisplayTLS()
 {

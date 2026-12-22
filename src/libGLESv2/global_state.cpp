@@ -124,7 +124,11 @@ void SetCurrentThreadTLS(Thread *thread)
     gCurrentThread = thread;
 }
 #else
+#if defined(ANGLE_USE_STD_THREAD_LOCAL)
+static Thread *gCurrentThread = nullptr;
+#else
 thread_local Thread *gCurrentThread = nullptr;
+#endif
 #endif
 
 gl::Context *GetGlobalLastContext()

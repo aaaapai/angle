@@ -710,7 +710,11 @@ void SetCurrentValidContextTLS(Context *context)
     gCurrentValidContext = context;
 }
 #else
+#if defined(ANGLE_USE_STD_THREAD_LOCAL)
+static Context *gCurrentValidContext = nullptr;
+#else
 thread_local Context *gCurrentValidContext = nullptr;
+#endif
 #endif
 
 // Handle setting the current context in TLS on different platforms
