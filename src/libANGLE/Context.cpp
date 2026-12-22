@@ -711,7 +711,7 @@ void SetCurrentValidContextTLS(Context *context)
 }
 #else
 #if defined(ANGLE_USE_STD_THREAD_LOCAL)
-static Context *gCurrentValidContext = nullptr;
+Context *gCurrentValidContext = nullptr;  // VFL: 非 static，与 extern 声明一致
 #else
 thread_local Context *gCurrentValidContext = nullptr;
 #endif

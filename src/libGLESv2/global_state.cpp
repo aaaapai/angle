@@ -125,7 +125,7 @@ void SetCurrentThreadTLS(Thread *thread)
 }
 #else
 #if defined(ANGLE_USE_STD_THREAD_LOCAL)
-static Thread *gCurrentThread = nullptr;
+Thread *gCurrentThread = nullptr;  // VFL: 非 static，与 extern 声明一致
 #else
 thread_local Thread *gCurrentThread = nullptr;
 #endif

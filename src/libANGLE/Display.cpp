@@ -191,7 +191,7 @@ void SetDisplayTLS(TLSData *tlsData)
 // expected to generate such calls.  At the end of every other call, it is asserted that this is
 // empty.
 #if defined(ANGLE_USE_STD_THREAD_LOCAL)
-static TLSData *gDisplayTLS = nullptr;
+TLSData *gDisplayTLS = nullptr;  // VFL: 非 static，与 extern 声明一致
 #else
 thread_local TLSData *gDisplayTLS = nullptr;
 #endif
