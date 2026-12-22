@@ -892,7 +892,7 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A("target_compile_definitions(angle_compression PRIVATE")
     A("  _LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE")
     A(")")
-    A("target_compile_options(angle_compression PRIVATE -fno-rtti -fno-exceptions -Wno-everything)")
+    A("target_compile_options(angle_compression PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics -Wno-everything)")
     A("")
     # chromium zlib 本体（Cr_z_ 前缀来自 third_party/zlib/chromeconf.h）。
     # 按 BUILD.gn 的 no-SIMD 配置（CPU_NO_SIMD + inflate.c）。
@@ -992,7 +992,7 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
         for d in defines:
             A(f"  {d}")
         A(")")
-        A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions")
+        A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics")
         A("  -ffunction-sections -fdata-sections -Wno-everything -Wno-unused-function)")
         A("")
     A("add_dependencies(angle angle_generated_headers)")
@@ -1040,7 +1040,7 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
         for d in defines:
             A(f"  {d}")
         A(")")
-        A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions -Wno-everything)")
+        A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics -Wno-everything)")
         # Apple ld64 不支持 GNU 的 --gc-sections / --exclude-libs
         if platform in ("ios", "mac"):
             A(f"target_link_options({lib} PRIVATE -Wl,-dead_strip)")
