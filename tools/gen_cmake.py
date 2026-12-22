@@ -1027,7 +1027,7 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A("add_library(angle_glesv2_shared SHARED")
     A("  ${ANGLE_ROOT}/src/libGLESv2/libGLESv2_autogen.cpp")
     A(")")
-    A("target_link_libraries(angle_egl_shared PRIVATE angle angle_egl)")
+    A("target_link_libraries(angle_egl_shared PRIVATE angle angle_egl angle_glesv2)")
     A("target_link_libraries(angle_glesv2_shared PRIVATE angle angle_glesv2)")
     for lib in ("angle_egl_shared", "angle_glesv2_shared"):
         A(f"target_include_directories({lib} PRIVATE")
