@@ -1020,7 +1020,9 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
 
     # 共享库。target 名加 angle_ 前缀，避免与 CMake 变量名冲突。
     A("add_library(angle_egl_shared SHARED")
-    A("  ${ANGLE_ROOT}/src/libEGL/egl_loader_autogen.cpp")
+    # egl_loader_autogen.cpp 只是 loader（转发到 ANGLE_EGL_LIBRARY_NAME），
+    # 不导出 EGL 符号；libEGL_autogen.cpp 才是真正的 EGL 入口点实现。
+    A("  ${ANGLE_ROOT}/src/libEGL/libEGL_autogen.cpp")
     A(")")
     A("add_library(angle_glesv2_shared SHARED")
     A("  ${ANGLE_ROOT}/src/libGLESv2/libGLESv2_autogen.cpp")
