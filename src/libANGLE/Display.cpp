@@ -3216,7 +3216,7 @@ void Display::InitTLS()
 {
     TLSData *tlsData = new TLSData;
 
-#if defined(ANGLE_PLATFORM_APPLE)
+#if defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)
     SetDisplayTLS(tlsData);
 #else
     gDisplayTLS = tlsData;
