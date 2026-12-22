@@ -724,7 +724,7 @@ extern void SetCurrentValidContext(Context *context)
     }
 #endif
 
-#if defined(ANGLE_PLATFORM_APPLE) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
+#if (defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
     SetCurrentValidContextTLS(context);
 #else
     gCurrentValidContext = context;
