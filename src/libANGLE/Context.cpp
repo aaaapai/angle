@@ -673,7 +673,8 @@ class ScopedPLSFramebufferFetchDrawBuffersDisable
 };
 }  // anonymous namespace
 
-#if defined(ANGLE_PLATFORM_APPLE)
+// VFL: ANGLE_USE_STD_THREAD_LOCAL 强制用标准 thread_local（VMM hook 环境 pthread TLS 不可靠）
+#if defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)
 // TODO(http://anglebug.com/42264979): Due to a bug in Apple's dyld loader, `thread_local` will
 // cause excessive memory use. Temporarily avoid it by using pthread's thread local storage instead.
 static angle::TLSIndex GetCurrentValidContextTLSIndex()
