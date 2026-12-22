@@ -1006,6 +1006,12 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A("  ${ANGLE_ROOT}/third_party/rapidjson/src/include")
     A("  ${ANGLE_ROOT}/third_party/re2/src")
     A(")")
+    # vulkan_icd.cpp 需要这些宏（GN 的 angle_vulkan_icd target 单独定义）。
+    # iOS 用不到 Mock ICD，给占位路径即可编译通过。
+    A('target_compile_definitions(angle PRIVATE')
+    A('  ANGLE_VK_MOCK_ICD_JSON=\"/var/mobile/Media/VFL/gpu/VkICD_mock_icd.json\"')
+    A('  ANGLE_VK_LAYERS_DIR=\"/var/mobile/Media/VFL/gpu\"')
+    A(')')
     A("target_link_libraries(angle PUBLIC SPIRV-Tools SPIRV-Tools-static glslang)")
     A("target_link_libraries(angle PRIVATE angle_compression)")
     A("")
