@@ -522,6 +522,8 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
         "src/gpu_info_util/SystemInfo_vulkan.cpp",
         "src/common/vulkan/libvulkan_loader.cpp",
         "src/common/vulkan/vulkan_icd.cpp",
+        # anglebase SHA1（blob cache 用；GN 里是独立 source_set）
+        "src/common/base/anglebase/sha1.cc",
     ]
     libangle = filter_by_platform(libangle, platform)
     targets["angle"] = libangle
