@@ -757,8 +757,6 @@ def collect_defines(platform, arch, mode):
             "ANGLE_ENABLE_ESSL=1",
             # Vulkan 头文件默认不暴露 Metal surface 扩展（VK_EXT_metal_surface）。
             "VK_USE_PLATFORM_METAL_EXT=1",
-            # VFL: 用标准 thread_local 代替 Apple pthread TLS（VMM hook 环境下后者不可靠）
-            "ANGLE_USE_STD_THREAD_LOCAL=1",
         ]
 
     if mode == "release":
@@ -1027,7 +1025,15 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A("  ${ANGLE_ROOT}/src/libEGL/libEGL_autogen.cpp")
     A(")")
     A("add_library(angle_glesv2_shared SHARED")
-    A("  ${ANGLE_ROOT}/src/libGLESv2/libGLESv2_autogen.cpp")
+    # 所有 EGL + GL entry points 直接编进同一个 dylib，避免 libEGL/libGLESv2
+    # 各自链接静态库导致全局状态（TLS/context）分裂。
+    for srcfile in ("libGLESv2_autogen.cpp", "entry_points_egl_autogen.cpp",
+                    "entry_points_egl_ext_autogen.cpp", "entry_points_gles_1_0_autogen.cpp",
+                    "entry_points_gles_2_0_autogen.cpp", "entry_points_gles_3_0_autogen.cpp",
+                    "entry_points_gles_3_1_autogen.cpp", "entry_points_gles_3_2_autogen.cpp",
+                    "entry_points_gles_ext_autogen.cpp", "global_state.cpp",
+                    "egl_stubs.cpp", "egl_ext_stubs.cpp"):
+        A(f"  ${{ANGLE_ROOT}}/src/libGLESv2/{srcfile}")
     A(")")
     A("target_link_libraries(angle_egl_shared PRIVATE angle angle_egl angle_glesv2)")
     A("target_link_libraries(angle_glesv2_shared PRIVATE angle angle_glesv2)")
