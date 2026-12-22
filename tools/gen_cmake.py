@@ -757,6 +757,8 @@ def collect_defines(platform, arch, mode):
             "ANGLE_ENABLE_ESSL=1",
             # Vulkan 头文件默认不暴露 Metal surface 扩展（VK_EXT_metal_surface）。
             "VK_USE_PLATFORM_METAL_EXT=1",
+            # VFL: 用标准 thread_local 代替 Apple pthread TLS（VMM hook 环境下后者不可靠）
+            "ANGLE_USE_STD_THREAD_LOCAL=1",
         ]
 
     if mode == "release":
