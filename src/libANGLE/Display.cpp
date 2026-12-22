@@ -157,7 +157,10 @@ struct TLSData
 
 TLSData::TLSData() : errorScratchSpace(0) {}
 
-#if defined(ANGLE_PLATFORM_APPLE)
+// VFL: 在 VMM hook 环境里 pthread TLS 不可靠（pthread_getspecific 被 hook 干扰，
+// GetDisplayTLS() 返回 NULL，导致 GL entry point SIGSEGV）。允许用 ANGLE_USE_STD_THREAD_LOCAL
+// 强制走标准 thread_local 路径（编译期宏，非 Apple 分支原本就用它）。
+#if defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)
 // TODO(http://anglebug.com/42264979): Due to a bug in Apple's dyld loader, `thread_local` will
 // cause excessive memory use. Temporarily avoid it by using pthread's thread local storage instead.
 static angle::TLSIndex GetDisplayTLSIndex()
