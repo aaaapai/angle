@@ -700,8 +700,12 @@ class DynamicOpaqueIndexingLowerer
         std::vector<TVariable *> temps(candidates.size());
         for (size_t i = 0; i < candidates.size(); ++i)
         {
-            TType type = candidates[i]->getRight()->getType();
-            temps[i]   = CreateTempVariable(mSymbolTable, &type, EvqTemporary);
+            // CreateTempVariable may retain the TType pointer, so allocate the index type in the
+            // translator pool instead of passing the address of a stack temporary.
+            TType *indexType = new TType(candidates[i]->getRight()->getType());
+            indexType->setQualifier(EvqTemporary);
+            indexType->setInterfaceBlock(nullptr);
+            temps[i] = CreateTempVariable(mSymbolTable, indexType);
             TIntermDeclaration *tempDeclaration =
                 CreateTempInitDeclarationNode(temps[i], candidates[i]->getRight()->deepCopy());
             tempDeclaration->setLine(candidates[i]->getLine());
