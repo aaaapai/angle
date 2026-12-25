@@ -171,50 +171,17 @@ END {
 #   插件路径优先级：
 #     1) 环境变量 POLLY_PLUGIN_PATH
 #     2) chromium llvm-build 内置 LLVMPolly.so / libLLVMPolly.so
+#   只允许与当前 Chromium clang 同源的插件；不得扫描系统/NDK 路径，
+#   否则会把针对其它 LLVM 版本构建的插件传给 clang，导致加载失败。
 #   找不到则视为无 polly（占位行删除）
 # ============================================================
 POLLY_LINES=""
 if [ "$MODE" = "release" ] && [ "$PLATFORM" != "ios" ]; then
   POLLY_PLUGIN="${POLLY_PLUGIN_PATH:-}"
   if [ -z "$POLLY_PLUGIN" ] || [ ! -f "$POLLY_PLUGIN" ]; then
-    POLLY_CANDIDATES=(
-      "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/LLVMPolly.so"
-      "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/libLLVMPolly.so"
-    )
-
-    # Android NDK ships LLVMPolly.so in its bundled clang toolchain.  Locate
-    # the NDK from the common environment variables and standard locations.
-    NDK_CANDIDATES=()
-    for ndk in \
-      "${ANDROID_NDK_ROOT:-}" \
-      "${ANDROID_NDK_HOME:-}" \
-      "${ANDROID_NDK:-}" \
-      "${NDK_ROOT:-}" \
-      "/opt/android-ndk" \
-      "${ANDROID_HOME:-}/ndk-bundle" \
-      "${ANDROID_SDK_ROOT:-}/ndk-bundle" \
-      "${ANDROID_HOME:-}"/ndk/* \
-      "${ANDROID_SDK_ROOT:-}"/ndk/*; do
-      [ -n "$ndk" ] && [ -d "$ndk" ] && NDK_CANDIDATES+=("$ndk")
-    done
-    for ndk in "${NDK_CANDIDATES[@]}"; do
-      for prebuilt in "$ndk"/toolchains/llvm/prebuilt/*; do
-        [ -d "$prebuilt" ] || continue
-        POLLY_CANDIDATES+=(
-          "$prebuilt/lib/LLVMPolly.so"
-          "$prebuilt/lib/libLLVMPolly.so"
-          "$prebuilt/lib64/LLVMPolly.so"
-          "$prebuilt/lib64/libLLVMPolly.so"
-        )
-      done
-    done
-
-    POLLY_CANDIDATES+=(
-      "/usr/lib/LLVMPolly.so"
-      "/usr/lib64/LLVMPolly.so"
-    )
-
-    for f in "${POLLY_CANDIDATES[@]}"; do
+    for f in \
+      "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/LLVMPolly.so" \
+      "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/libLLVMPolly.so"; do
       if [ -f "$f" ]; then POLLY_PLUGIN="$f"; break; fi
     done
   fi
