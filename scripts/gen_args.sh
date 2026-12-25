@@ -171,6 +171,8 @@ END {
 #   插件路径优先级：
 #     1) 环境变量 POLLY_PLUGIN_PATH
 #     2) chromium llvm-build 内置 LLVMPolly.so / libLLVMPolly.so
+#   只允许与当前 Chromium clang 同源的插件；不得扫描系统/NDK 路径，
+#   否则会把针对其它 LLVM 版本构建的插件传给 clang，导致加载失败。
 #   找不到则视为无 polly（占位行删除）
 # ============================================================
 POLLY_LINES=""
