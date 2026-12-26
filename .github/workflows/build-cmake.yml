@@ -21,6 +21,12 @@ on:
         description: 'iOS arch (all | arm64 | arm64e | x86_64)'
         required: false
         default: 'arm64'
+      ios_runner:
+        description: 'macOS runner for iOS builds'
+        required: false
+        default: 'macos-15'
+        type: choice
+        options: ['macos-15', 'macos-15-intel']
 
 jobs:
   android:
@@ -63,7 +69,7 @@ jobs:
 
   ios:
     if: ${{ inputs.platform == 'ios' || inputs.platform == 'all' }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.ios_runner || 'macos-15' }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
