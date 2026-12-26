@@ -859,7 +859,6 @@ void ProgramExecutable::reset()
     mUniformMappedNames.clear();
     mUniformBlocks.clear();
     mUniformLocations.clear();
-    mUniformLocationMap.clear();
     mShaderStorageBlocks.clear();
     mAtomicCounterBuffers.clear();
     mBufferVariables.clear();
@@ -888,7 +887,6 @@ void ProgramExecutable::load(gl::BinaryInputStream *stream)
 
     LoadProgramInputs(stream, &mProgramInputs);
     LoadUniforms(stream, &mUniforms, &mUniformNames, &mUniformMappedNames, &mUniformLocations);
-    buildUniformLocationMap();
 
     size_t uniformBlockCount = stream->readInt<size_t>();
     ASSERT(getUniformBlocks().empty());
@@ -1878,7 +1876,6 @@ bool ProgramExecutable::linkUniforms(
 
     linker.getResults(&mUniforms, &mUniformNames, &mUniformMappedNames, unusedUniformsOutOrNull,
                       &mUniformLocations);
-    buildUniformLocationMap();
 
     linkSamplerAndImageBindings(combinedImageUniformsCountOut);
 
@@ -2153,7 +2150,6 @@ void ProgramExecutable::copyUniformsFromProgramMap(
 
     // Note: uniforms are set through the program, and the program pipeline never needs it.
     ASSERT(mUniformLocations.empty());
-    mUniformLocationMap.clear();
 }
 
 void ProgramExecutable::getResourceName(const std::string name,
@@ -2536,61 +2532,9 @@ const VariableLocation &ProgramExecutable::getUniformLocation(UniformLocation lo
     return mUniformLocations[location.value];
 }
 
-void ProgramExecutable::buildUniformLocationMap()
-{
-    mUniformLocationMap.clear();
-    if (mUniformLocations.empty())
-    {
-        return;
-    }
-    mUniformLocationMap.reserve(mUniformLocations.size() * 2);
-
-    for (size_t location = 0; location < mUniformLocations.size(); ++location)
-    {
-        const VariableLocation &variableLocation = mUniformLocations[location];
-        if (!variableLocation.used())
-        {
-            continue;
-        }
-
-        const LinkedUniform &variable  = mUniforms[variableLocation.index];
-        const std::string &uniformName = mUniformNames[variableLocation.index];
-
-        if (!variable.isArray())
-        {
-            mUniformLocationMap.emplace(uniformName, static_cast<GLint>(location));
-            continue;
-        }
-
-        // uniformName for an array is stored in canonical "name[0]" form.
-        size_t baseLength = uniformName.size();
-        if (baseLength >= 3 && uniformName.compare(baseLength - 3, 3, "[0]") == 0)
-        {
-            baseLength -= 3;
-        }
-        const std::string baseName = uniformName.substr(0, baseLength);
-
-        // Queries may use the base name or an indexed element name.
-        if (variableLocation.arrayIndex == 0)
-        {
-            mUniformLocationMap.emplace(baseName, static_cast<GLint>(location));
-        }
-        std::string elementName = baseName;
-        elementName += '[';
-        elementName += std::to_string(variableLocation.arrayIndex);
-        elementName += ']';
-        mUniformLocationMap.emplace(std::move(elementName), static_cast<GLint>(location));
-    }
-}
-
 UniformLocation ProgramExecutable::getUniformLocation(const std::string &name) const
 {
-    const auto iter = mUniformLocationMap.find(name);
-    if (ANGLE_LIKELY(iter != mUniformLocationMap.end()))
-    {
-        return {iter->second};
-    }
-    return {-1};
+    return {GetUniformLocation(mUniforms, mUniformNames, mUniformLocations, name)};
 }
 
 GLuint ProgramExecutable::getUniformIndex(const std::string &name) const

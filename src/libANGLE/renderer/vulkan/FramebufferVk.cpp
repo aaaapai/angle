@@ -8,6 +8,7 @@
 //
 
 #include "libANGLE/renderer/vulkan/FramebufferVk.h"
+#include "common/perf_tracker.h"
 #include "common/unsafe_buffers.h"
 
 #include <array>
@@ -2636,6 +2637,7 @@ angle::Result FramebufferVk::syncState(const gl::Context *context,
                                        const gl::Framebuffer::DirtyBits &dirtyBits,
                                        gl::Command command)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "FramebufferVk::syncState");
     ContextVk *contextVk = vk::GetImpl(context);
 
     vk::FramebufferDesc priorFramebufferDesc = mCurrentFramebufferDesc;

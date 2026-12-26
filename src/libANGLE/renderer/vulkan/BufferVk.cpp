@@ -451,6 +451,7 @@ angle::Result BufferVk::setDataWithUsageFlags(const gl::Context *context,
                                               BufferFeedback *feedback,
                                               gl::ZeroFillRequired zeroFillRequired)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "BufferVk::setDataWithUsageFlags");
     ContextVk *contextVk                      = vk::GetImpl(context);
     VkMemoryPropertyFlags memoryPropertyFlags = 0;
     bool persistentMapRequired                = false;
@@ -510,6 +511,7 @@ angle::Result BufferVk::setDataWithMemoryType(const gl::Context *context,
                                               gl::BufferUsage usage,
                                               BufferFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "BufferVk::setDataWithMemoryType");
     ContextVk *contextVk   = vk::GetImpl(context);
     vk::Renderer *renderer = contextVk->getRenderer();
 
@@ -596,6 +598,7 @@ angle::Result BufferVk::setSubData(const gl::Context *context,
                                    size_t offset,
                                    BufferFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "BufferVk::setSubData");
     ASSERT(mBuffer.valid());
 
     BufferDataSource dataSource = {};
@@ -1058,6 +1061,7 @@ angle::Result BufferVk::directUpdate(ContextVk *contextVk,
                                      size_t size,
                                      size_t offset)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "BufferVk::directUpdate");
     vk::Renderer *renderer    = contextVk->getRenderer();
     uint8_t *srcPointerMapped = nullptr;
     const uint8_t *srcPointer = nullptr;
@@ -1112,6 +1116,7 @@ angle::Result BufferVk::stagedUpdate(ContextVk *contextVk,
                                      size_t size,
                                      size_t offset)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "BufferVk::stagedUpdate");
     // If data is coming from a CPU pointer, stage it in a temporary staging buffer.
     // Otherwise, do a GPU copy directly from the given buffer.
     if (dataSource.data != nullptr)
@@ -1160,6 +1165,7 @@ angle::Result BufferVk::acquireAndUpdate(ContextVk *contextVk,
                                          BufferUpdateType updateType,
                                          BufferFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "BufferVk::acquireAndUpdate");
     // We shouldn't get here if this is external memory
     ASSERT(!isExternalBuffer());
     // If StorageRedefined, we cannot use mState.getSize() to allocate a new buffer.
