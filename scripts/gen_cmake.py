@@ -1974,7 +1974,7 @@ def gen_cmake(argv):
     if pbool("is_debug", False):
         defines.append("ANGLE_GENERATE_SHADER_DEBUG_INFO")
     if EN_VULKAN == 1:
-        defines.append("ANGLE_ENABLE_VULKAN=1")
+        defines.append("ANGLE_ENABLE_VULKAN")
     # GN angle_shared_libvulkan 默认在所有当前支持的平台（Android/Linux/iOS）开启：
     # 通过 volk 动态加载 Vulkan 入口，必须与 angle_volk 静态库成对使用。
     if NEED_VULKAN_DEPS == 1:
@@ -1987,15 +1987,15 @@ def gen_cmake(argv):
         if pbool("angle_use_gbm", False):
             defines.append("ANGLE_USE_GBM")
     if EN_GLSL == 1:
-        defines.append("ANGLE_ENABLE_GLSL=1")
+        defines.append("ANGLE_ENABLE_GLSL")
     if EN_ESSL == 1:
-        defines.append("ANGLE_ENABLE_ESSL=1")
+        defines.append("ANGLE_ENABLE_ESSL")
     if pbool("angle_enable_null", False):
         defines.append("ANGLE_ENABLE_NULL")
     if EN_METAL == 1:
-        defines.append("ANGLE_ENABLE_METAL=1")
+        defines.append("ANGLE_ENABLE_METAL")
     if EN_MSL == 1:
-        defines.append("ANGLE_ENABLE_MSL=1")
+        defines.append("ANGLE_ENABLE_MSL")
     if EN_VULKAN == 1:
         if pbool("angle_enable_swiftshader", False):
             defines.append("ANGLE_ENABLE_SWIFTSHADER")
@@ -2003,6 +2003,32 @@ def gen_cmake(argv):
             defines.append("ANGLE_ENABLE_LAVAPIPE")
         defines.append("ANGLE_VULKAN_API_PERF_COUNTERS_MODE=%s" %
                        prop("angle_vulkan_api_perf_counters_mode", "0"))
+        # GN src/libANGLE/renderer/vulkan/BUILD.gn 默认开启自定义 secondary
+        # command buffer；args.gn 可覆盖。
+        custom_vk_cmd_buffers = pbool("angle_enable_custom_vulkan_cmd_buffers", True)
+        if pbool("angle_enable_custom_vulkan_outside_render_pass_cmd_buffers",
+                 custom_vk_cmd_buffers):
+            defines.append("ANGLE_USE_CUSTOM_VULKAN_OUTSIDE_RENDER_PASS_CMD_BUFFERS=1")
+        if pbool("angle_enable_custom_vulkan_render_pass_cmd_buffers",
+                 custom_vk_cmd_buffers):
+            defines.append("ANGLE_USE_CUSTOM_VULKAN_RENDER_PASS_CMD_BUFFERS=1")
+        # GN vulkan/BUILD.gn declare_args 默认 true，args.gn 可显式关闭。
+        if pbool("angle_enable_crc_for_pipeline_cache", True):
+            defines.append("ANGLE_ENABLE_CRC_FOR_PIPELINE_CACHE")
+    # GN internal_config 的 Vulkan display 选择，基于 args.gn 并回退到 GN 默认值。
+    use_vulkan_null_display = pbool("angle_use_vulkan_null_display", False)
+    use_vulkan_display = pbool("angle_use_vulkan_display", PLATFORM == "linux")
+    if use_vulkan_null_display:
+        defines.append("ANGLE_USE_VULKAN_NULL_DISPLAY")
+    elif use_vulkan_display:
+        defines.append("ANGLE_USE_VULKAN_DISPLAY")
+        vk_display_mode = prop("angle_vulkan_display_mode", "simple")
+        if vk_display_mode == "simple":
+            defines.append("ANGLE_VULKAN_DISPLAY_MODE_SIMPLE")
+        elif vk_display_mode == "headless":
+            defines.append("ANGLE_VULKAN_DISPLAY_MODE_HEADLESS")
+        elif vk_display_mode == "offscreen":
+            defines.append("ANGLE_VULKAN_DISPLAY_MODE_OFFSCREEN")
     # GN internal_config: 上下文锁 / 全局锁 / 平台宏。
     share_context_lock = pbool("angle_enable_share_context_lock", True) and not pbool("build_with_chromium", False)
     force_context_check = pbool("angle_force_context_check_every_call", False)
@@ -2050,12 +2076,12 @@ def gen_cmake(argv):
     if pbool("dcheck_always_on", False):
         defines.append("DCHECK_ALWAYS_ON=1")
     if pbool("angle_enable_vulkan_validation_layers", False):
-        defines.append("ANGLE_ENABLE_VULKAN_VALIDATION_LAYERS=1")
+        defines.append("ANGLE_ENABLE_VULKAN_VALIDATION_LAYERS")
         defines.append("ANGLE_ENABLE_VULKAN_VALIDATION_LAYERS_BY_DEFAULT")
     if pbool("angle_enable_vulkan_api_dump_layer", False):
-        defines.append("ANGLE_ENABLE_VULKAN_API_DUMP_LAYER=1")
+        defines.append("ANGLE_ENABLE_VULKAN_API_DUMP_LAYER")
     if pbool("angle_always_log_info", False):
-        defines.append("ANGLE_ALWAYS_LOG_INFO=1")
+        defines.append("ANGLE_ALWAYS_LOG_INFO")
     if pbool("angle_always_log_gles_errors", False):
         defines.append("ANGLE_ALWAYS_LOG_GLES_ERRORS")
     if pbool("angle_dump_pipeline_cache_graph", False):
@@ -2066,8 +2092,6 @@ def gen_cmake(argv):
         defines.append("ANGLE_LOG_PERF_COUNTERS=1")
     if pbool("angle_enable_memory_alloc_logging", False):
         defines.append("ANGLE_ENABLE_MEMORY_ALLOC_LOGGING=1")
-    if pbool("angle_enable_crc_for_pipeline_cache", False):
-        defines.append("ANGLE_ENABLE_CRC_FOR_PIPELINE_CACHE")
     if pbool("angle_enable_vulkan_system_info", False):
         defines.append("ANGLE_USE_VULKAN_SYSTEM_INFO")
     if pbool("angle_enable_annotator_run_time_checks", False):
@@ -2082,7 +2106,8 @@ def gen_cmake(argv):
     standalone = pbool("angle_standalone", not pbool("build_with_chromium", False))
     if standalone or pbool("build_with_chromium", False):
         defines.append("ANGLE_OUTSIDE_WEBKIT")
-    if PLATFORM == "android" and standalone:
+    if pbool("angle_trace_events_ignore_timestamp",
+             PLATFORM == "android" and standalone):
         defines.append("ANGLE_TRACE_EVENTS_IGNORE_TIMESTAMP")
     if pbool("angle_use_crypto_hasher", pbool("build_with_chromium", False)):
         defines.append("ANGLE_USE_CRYPTO_HASHER=1")
@@ -2119,8 +2144,7 @@ def gen_cmake(argv):
             defines.append("__x86_64__=1")
     elif PLATFORM == "linux":
         defines += ["PLATFORM_LINUX=1", "LINUX=1", "ANGLE_IS_LINUX",
-                    "ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1",
-                    "ANGLE_USE_VULKAN_DISPLAY", "ANGLE_VULKAN_DISPLAY_MODE_SIMPLE"]
+                    "ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1"]
         if pbool("angle_use_x11", False):
             defines.append("ANGLE_USE_X11")
         else:
