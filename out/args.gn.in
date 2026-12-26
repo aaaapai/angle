@@ -394,6 +394,13 @@ arm_use_neon = true
 arm_version = 8
 
 
+# ==SECTION:arch-arm64e==
+# Apple pointer-authentication ABI (pac-ret / ptrauth); iOS device only.
+target_cpu = "arm64e"
+arm_use_neon = true
+arm_version = 8
+
+
 # ==SECTION:arch-arm32==
 target_cpu = "arm"
 arm_use_neon = true
