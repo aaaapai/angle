@@ -25,7 +25,7 @@ cd "$SCRIPT_DIR"
 # ---------- 可配置项 ----------
 NDK_ROOT="${NDK_ROOT:-/home/aaaapai/项目/OpenJDK-Builder/android-ndk}"
 OUTPUT_ROOT="${OUTPUT_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)/build}"
-JOBS="${JOBS:-$(( $(nproc) * 2 ))}"
+JOBS="${JOBS:-$(( $(nproc) + 2 ))}"
 SKIP_DEPS="${SKIP_DEPS:-0}"
 
 # ---------- 参数 ----------
