@@ -95,6 +95,10 @@ runs:
         variant: 'ccache'
         save: true
         append-timestamp: true
+        # macOS 26 是最后一代支持 Intel 的系统；Apple 已宣布终止 Intel 支持，
+        # GitHub 计划于 2027-08-02 弃用 macOS 15 Intel runner（macos-15-intel），
+        # 2027-11-29 退役；待 macOS 15 Intel 弃用后升级至 macOS 26 Intel，
+        # 待 GitHub 彻底移除 macOS Intel runner 后，届时会移除对 macOS Intel 的支持。
         # Homebrew has no bottles for macOS 15 Intel and builds ccache/cmake from source.
         install: ${{ runner.os == 'macOS' && runner.arch == 'X64' && 'binary' || 'yes' }}
         job-summary: 'CCache Statistics'
