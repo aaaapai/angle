@@ -22,9 +22,11 @@ _Files: `SharedRingBufferAllocator.cpp`, `SharedRingBufferAllocator.h`, and
 `AllocatorHelperPool.cpp` / `AllocatorHelperPool.h`_
 
 The shared ring buffer is owned by the Vulkan renderer and is shared by all command buffer helpers in
-that renderer. Each helper gets a `Handle` that records its ring allocations and releases all of them
-when the helper is reset. If the ring is temporarily full, the handle falls back to a private pool
-allocator, so command recording does not fail.
+that renderer. Its default backing storage is 64 blocks of 1360 bytes (~85 KiB) per renderer. Each
+helper gets a `Handle` that records its ring allocations and releases all of them when the helper is
+reset. The backing state is reference counted between the allocator and its handles. If the ring is
+temporarily full or fragmented, the handle falls back to a private pool allocator, which also
+supports multi-page allocations for large commands, so command recording does not fail.
 
 The feature is built when `ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC=1` is defined (enabled
 by default via the `angle_enable_vulkan_shared_ring_buffer_cmd_alloc` GN arg / CMake property). When

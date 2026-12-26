@@ -15,18 +15,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <vector>
 
 #include "common/PoolAlloc.h"
-#include "common/SimpleMutex.h"
 #include "common/angleutils.h"
-#include "common/debug.h"
 
 namespace angle
 {
 class SharedRingBufferAllocator final : angle::NonCopyable
 {
+  private:
+    struct State;
+
   public:
     // A contiguous range of blocks in the ring. The range never wraps around the end of the
     // backing buffer so the returned pointer is always contiguous.
@@ -45,17 +45,22 @@ class SharedRingBufferAllocator final : angle::NonCopyable
         Handle() = default;
         ~Handle();
 
+        // The allocator and its Handles share ownership of the backing state, so destroying the
+        // allocator while a Handle is still alive is safe. Re-initializing an existing Handle
+        // releases its previous allocations first.
         void initialize(SharedRingBufferAllocator *sharedAllocator);
         void reset();
 
         uint8_t *fastAllocate(size_t numBytes);
 
-        bool valid() const { return mSharedAllocator != nullptr; }
+        bool valid() const { return mState != nullptr; }
 
       private:
-        SharedRingBufferAllocator *mSharedAllocator = nullptr;
+        static constexpr int kOverflowPoolPageSize = 16 * 1024;
+
+        std::shared_ptr<State> mState;
         std::vector<BlockRange> mBlockRanges;
-        PoolAllocator mOverflowAllocator{16 * 1024, 1};
+        PoolAllocator mOverflowAllocator{kOverflowPoolPageSize, 1};
     };
 
     // The default backing storage is 64 * 1360 bytes (~85 KiB) per renderer.
@@ -76,25 +81,16 @@ class SharedRingBufferAllocator final : angle::NonCopyable
     // Frees the backing storage. All handles must have been reset before this is called.
     void release();
 
-    size_t getBlockSize() const { return mBlockSize; }
-    size_t getBlockCount() const { return mBlockCount; }
-    size_t getCapacity() const { return mCapacity; }
+    size_t getBlockSize() const;
+    size_t getBlockCount() const;
+    size_t getCapacity() const;
 
     // Returns the number of blocks currently allocated from the ring. Intended for diagnostics
     // and tests; internal allocations are protected by the ring mutex.
     size_t getUsedBlockCount();
 
   private:
-    bool findFreeRange(size_t blockCount, uint32_t *firstBlockOut);
-
-    angle::SimpleMutex mMutex;
-    std::unique_ptr<uint8_t[]> mBuffer;
-    std::vector<uint8_t> mUsedBlocks;
-    size_t mBlockSize;
-    size_t mBlockCount;
-    size_t mCapacity;
-    size_t mUsedBlockCount = 0;
-    uint32_t mNextBlock    = 0;
+    std::shared_ptr<State> mState;
 };
 }  // namespace angle
 

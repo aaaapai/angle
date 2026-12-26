@@ -73,7 +73,9 @@ class PoolAllocator : angle::NonCopyable
     void *allocate(size_t numBytes);
 
     //
-    // Call fastAllocate() for a faster allocate function that does minimal bookkeeping
+    // Call fastAllocate() for a faster allocate function that does minimal bookkeeping.
+    // Requests larger than half a page fall back to allocate(), which supports multi-page
+    // allocations and debug guard-block overhead.
     // preCondition: Allocator must have been created w/ alignment of 1
     ANGLE_INLINE uint8_t *fastAllocate(size_t numBytes)
     {
@@ -81,8 +83,14 @@ class PoolAllocator : angle::NonCopyable
         return reinterpret_cast<uint8_t *>(allocate(numBytes));
 #else
         ASSERT(mAlignment == 1);
-        // No multi-page allocations
-        ASSERT(numBytes <= (mPageSize - mPageHeaderSkip));
+        // Keep the inline fast path for requests that are comfortably smaller than a page.
+        // Larger requests use allocate(), which supports multi-page allocations and debug
+        // guard-block overhead.
+        if (ANGLE_UNLIKELY(numBytes > (mPageSize - mPageHeaderSkip) / 2))
+        {
+            return static_cast<uint8_t *>(allocate(numBytes));
+        }
+        ASSERT(numBytes <= (mPageSize - mPageHeaderSkip) / 2);
         //
         // Do the allocation, most likely case inline first, for efficiency.
         //

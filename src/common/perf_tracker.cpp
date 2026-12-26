@@ -8,6 +8,8 @@
 
 #include "common/perf_tracker.h"
 
+#include "common/string_utils.h"
+
 #if defined(ANGLE_ENABLE_PERF_BENCHMARK)
 
 #include <algorithm>
@@ -205,11 +207,7 @@ uint64_t ReadGpuBusyNs()
 bool EnvEnabled()
 {
     const char *env = getenv("ANGLE_PERF_ENABLE");
-    if (env == nullptr || env[0] == '\0')
-    {
-        return false;
-    }
-    return strcmp(env, "1") == 0 || strcmp(env, "on") == 0 || strcmp(env, "true") == 0;
+    return env != nullptr && IsTruthyString(env);
 }
 
 void ReportAtExit()

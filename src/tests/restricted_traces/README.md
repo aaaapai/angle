@@ -230,7 +230,7 @@ export LABEL=angry_birds_2
 
 Note: If running an executable, not an application/APK, these settings don't apply.
 
-Next, opt the application into using your ANGLE with capture enabled by default:
+Next, opt the application into using your ANGLE APK built with frame capture support:
 ```
 adb shell settings put global angle_debug_package org.chromium.angle
 adb shell settings put global angle_gl_driver_selection_pkgs $PACKAGE_NAME

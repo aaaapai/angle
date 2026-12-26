@@ -10,6 +10,10 @@
 #include "common/SharedRingBufferAllocator.h"
 
 #include <limits>
+#include <mutex>
+
+#include "common/SimpleMutex.h"
+#include "common/debug.h"
 
 namespace angle
 {
@@ -18,24 +22,44 @@ namespace
 constexpr size_t kBlockAlignment = alignof(std::max_align_t);
 }  // namespace
 
+struct SharedRingBufferAllocator::State
+{
+    State(size_t blockSizeIn, size_t blockCountIn)
+        : blockSize(blockSizeIn),
+          blockCount(blockCountIn),
+          capacity(blockSizeIn * blockCountIn)
+    {}
+
+    bool findFreeRange(size_t requestedBlockCount, uint32_t *firstBlockOut);
+    uint8_t *tryAllocate(size_t numBytes, BlockRange *rangeOut);
+    void freeBlocks(const BlockRange *ranges, size_t rangeCount);
+    void release();
+    size_t getUsedBlockCount();
+
+    angle::SimpleMutex mutex;
+    std::unique_ptr<uint8_t[]> buffer;
+    std::vector<uint8_t> usedBlocks;
+    const size_t blockSize;
+    const size_t blockCount;
+    const size_t capacity;
+    size_t usedBlockCount = 0;
+    uint32_t nextBlock    = 0;
+};
+
 SharedRingBufferAllocator::SharedRingBufferAllocator(size_t blockSize, size_t blockCount)
-    : mBlockSize(blockSize == 0
-                     ? kBlockAlignment
-                     : (blockSize + kBlockAlignment - 1) / kBlockAlignment * kBlockAlignment),
-      mBlockCount(blockCount),
-      mCapacity(0)
 {
     ASSERT(blockSize > 0);
     ASSERT(blockCount > 0);
     ASSERT(blockCount <= std::numeric_limits<uint32_t>::max());
-    ASSERT(mBlockCount <= std::numeric_limits<size_t>::max() / mBlockSize);
-    mCapacity = mBlockSize * mBlockCount;
+
+    const size_t alignedBlockSize =
+        blockSize == 0 ? kBlockAlignment
+                       : (blockSize + kBlockAlignment - 1) / kBlockAlignment * kBlockAlignment;
+    ASSERT(blockCount <= std::numeric_limits<size_t>::max() / alignedBlockSize);
+    mState = std::make_shared<State>(alignedBlockSize, blockCount);
 }
 
-SharedRingBufferAllocator::~SharedRingBufferAllocator()
-{
-    release();
-}
+SharedRingBufferAllocator::~SharedRingBufferAllocator() = default;
 
 SharedRingBufferAllocator::Handle::~Handle()
 {
@@ -45,16 +69,19 @@ SharedRingBufferAllocator::Handle::~Handle()
 void SharedRingBufferAllocator::Handle::initialize(SharedRingBufferAllocator *sharedAllocator)
 {
     ASSERT(sharedAllocator != nullptr);
-    ASSERT(mSharedAllocator == nullptr);
-    ASSERT(mBlockRanges.empty());
-    mSharedAllocator = sharedAllocator;
+    if (sharedAllocator == nullptr)
+    {
+        return;
+    }
+    reset();
+    mState = sharedAllocator->mState;
 }
 
 void SharedRingBufferAllocator::Handle::reset()
 {
-    if (mSharedAllocator != nullptr && !mBlockRanges.empty())
+    if (mState != nullptr && !mBlockRanges.empty())
     {
-        mSharedAllocator->freeBlocks(mBlockRanges.data(), mBlockRanges.size());
+        mState->freeBlocks(mBlockRanges.data(), mBlockRanges.size());
     }
     mBlockRanges.clear();
     mOverflowAllocator.reset();
@@ -62,10 +89,10 @@ void SharedRingBufferAllocator::Handle::reset()
 
 uint8_t *SharedRingBufferAllocator::Handle::fastAllocate(size_t numBytes)
 {
-    if (mSharedAllocator != nullptr)
+    if (mState != nullptr)
     {
         BlockRange range;
-        if (uint8_t *memory = mSharedAllocator->tryAllocate(numBytes, &range))
+        if (uint8_t *memory = mState->tryAllocate(numBytes, &range))
         {
             mBlockRanges.push_back(range);
             return memory;
@@ -75,19 +102,20 @@ uint8_t *SharedRingBufferAllocator::Handle::fastAllocate(size_t numBytes)
     return mOverflowAllocator.fastAllocate(numBytes);
 }
 
-bool SharedRingBufferAllocator::findFreeRange(size_t blockCount, uint32_t *firstBlockOut)
+bool SharedRingBufferAllocator::State::findFreeRange(size_t requestedBlockCount,
+                                                     uint32_t *firstBlockOut)
 {
-    if (blockCount > mBlockCount)
+    if (requestedBlockCount > blockCount)
     {
         return false;
     }
 
-    if (blockCount == 1u)
+    if (requestedBlockCount == 1u)
     {
-        for (size_t offset = 0; offset < mBlockCount; ++offset)
+        for (size_t offset = 0; offset < blockCount; ++offset)
         {
-            const uint32_t block = static_cast<uint32_t>((mNextBlock + offset) % mBlockCount);
-            if (mUsedBlocks[block] == 0)
+            const uint32_t block = static_cast<uint32_t>((nextBlock + offset) % blockCount);
+            if (usedBlocks[block] == 0)
             {
                 *firstBlockOut = block;
                 return true;
@@ -96,11 +124,11 @@ bool SharedRingBufferAllocator::findFreeRange(size_t blockCount, uint32_t *first
         return false;
     }
 
-    const uint32_t count = static_cast<uint32_t>(blockCount);
-    for (size_t offset = 0; offset < mBlockCount; ++offset)
+    const uint32_t count = static_cast<uint32_t>(requestedBlockCount);
+    for (size_t offset = 0; offset < blockCount; ++offset)
     {
-        const uint32_t start = static_cast<uint32_t>((mNextBlock + offset) % mBlockCount);
-        if (static_cast<size_t>(start) + blockCount > mBlockCount)
+        const uint32_t start = static_cast<uint32_t>((nextBlock + offset) % blockCount);
+        if (static_cast<size_t>(start) + requestedBlockCount > blockCount)
         {
             // A multi-block allocation must stay contiguous, so don't wrap around the end.
             continue;
@@ -109,7 +137,7 @@ bool SharedRingBufferAllocator::findFreeRange(size_t blockCount, uint32_t *first
         bool fits = true;
         for (uint32_t i = 0; i < count; ++i)
         {
-            if (mUsedBlocks[start + i] != 0)
+            if (usedBlocks[start + i] != 0)
             {
                 fits = false;
                 break;
@@ -126,7 +154,7 @@ bool SharedRingBufferAllocator::findFreeRange(size_t blockCount, uint32_t *first
     return false;
 }
 
-uint8_t *SharedRingBufferAllocator::tryAllocate(size_t numBytes, BlockRange *rangeOut)
+uint8_t *SharedRingBufferAllocator::State::tryAllocate(size_t numBytes, BlockRange *rangeOut)
 {
     ASSERT(rangeOut != nullptr);
 
@@ -134,85 +162,120 @@ uint8_t *SharedRingBufferAllocator::tryAllocate(size_t numBytes, BlockRange *ran
     {
         numBytes = 1;
     }
-    if (numBytes > mCapacity)
+    if (numBytes > capacity)
     {
         return nullptr;
     }
 
-    const size_t blockCount = (numBytes + mBlockSize - 1) / mBlockSize;
+    const size_t requestedBlockCount = (numBytes + blockSize - 1) / blockSize;
 
-    std::lock_guard<angle::SimpleMutex> lock(mMutex);
+    std::lock_guard<angle::SimpleMutex> lock(mutex);
 
-    if (!mBuffer)
+    if (!buffer)
     {
-        mBuffer = std::unique_ptr<uint8_t[]>(new uint8_t[mCapacity]);
-        mUsedBlocks.assign(mBlockCount, 0);
+        buffer = std::unique_ptr<uint8_t[]>(new uint8_t[capacity]);
+        usedBlocks.assign(blockCount, 0);
     }
 
     uint32_t firstBlock = 0;
-    if (!findFreeRange(blockCount, &firstBlock))
+    if (!findFreeRange(requestedBlockCount, &firstBlock))
     {
         return nullptr;
     }
 
-    for (size_t i = 0; i < blockCount; ++i)
+    for (size_t i = 0; i < requestedBlockCount; ++i)
     {
-        mUsedBlocks[firstBlock + i] = 1;
+        usedBlocks[firstBlock + i] = 1;
     }
-    mUsedBlockCount += blockCount;
-    mNextBlock = static_cast<uint32_t>((firstBlock + blockCount) % mBlockCount);
+    usedBlockCount += requestedBlockCount;
+    nextBlock = static_cast<uint32_t>((firstBlock + requestedBlockCount) % blockCount);
 
     rangeOut->firstBlock = firstBlock;
-    rangeOut->blockCount = static_cast<uint32_t>(blockCount);
+    rangeOut->blockCount = static_cast<uint32_t>(requestedBlockCount);
 
-    return mBuffer.get() + static_cast<size_t>(firstBlock) * mBlockSize;
+    return buffer.get() + static_cast<size_t>(firstBlock) * blockSize;
 }
 
-void SharedRingBufferAllocator::freeBlocks(const BlockRange *ranges, size_t rangeCount)
+void SharedRingBufferAllocator::State::freeBlocks(const BlockRange *ranges, size_t rangeCount)
 {
     if (rangeCount == 0)
     {
         return;
     }
 
-    std::lock_guard<angle::SimpleMutex> lock(mMutex);
+    std::lock_guard<angle::SimpleMutex> lock(mutex);
 
     for (size_t i = 0; i < rangeCount; ++i)
     {
         const BlockRange &range = ranges[i];
         ASSERT(range.blockCount > 0);
-        ASSERT(range.firstBlock < mBlockCount);
-        ASSERT(static_cast<size_t>(range.firstBlock) + range.blockCount <= mBlockCount);
+        ASSERT(range.firstBlock < blockCount);
+        ASSERT(static_cast<size_t>(range.firstBlock) + range.blockCount <= blockCount);
 
         const uint32_t endBlock = range.firstBlock + range.blockCount;
         for (uint32_t block = range.firstBlock; block < endBlock; ++block)
         {
-            ASSERT(mUsedBlocks[block] != 0);
-            mUsedBlocks[block] = 0;
+            ASSERT(usedBlocks[block] != 0);
+            usedBlocks[block] = 0;
         }
-        ASSERT(mUsedBlockCount >= range.blockCount);
-        mUsedBlockCount -= range.blockCount;
+        ASSERT(usedBlockCount >= range.blockCount);
+        usedBlockCount -= range.blockCount;
     }
+}
+
+void SharedRingBufferAllocator::State::release()
+{
+    std::lock_guard<angle::SimpleMutex> lock(mutex);
+    if (usedBlockCount != 0)
+    {
+        // All handles must be reset first. In release builds keep the existing storage intact
+        // instead of clearing state that outstanding handles still reference.
+        ASSERT(usedBlockCount == 0);
+        return;
+    }
+    buffer.reset();
+    usedBlocks.clear();
+    nextBlock = 0;
+}
+
+size_t SharedRingBufferAllocator::State::getUsedBlockCount()
+{
+    std::lock_guard<angle::SimpleMutex> lock(mutex);
+    return usedBlockCount;
+}
+
+uint8_t *SharedRingBufferAllocator::tryAllocate(size_t numBytes, BlockRange *rangeOut)
+{
+    return mState->tryAllocate(numBytes, rangeOut);
+}
+
+void SharedRingBufferAllocator::freeBlocks(const BlockRange *ranges, size_t rangeCount)
+{
+    mState->freeBlocks(ranges, rangeCount);
 }
 
 void SharedRingBufferAllocator::release()
 {
-    std::lock_guard<angle::SimpleMutex> lock(mMutex);
-    if (mUsedBlockCount != 0)
-    {
-        // All handles must be reset first. In release builds keep the existing storage intact
-        // instead of clearing state that outstanding handles still reference.
-        ASSERT(mUsedBlockCount == 0);
-        return;
-    }
-    mBuffer.reset();
-    mUsedBlocks.clear();
-    mNextBlock = 0;
+    mState->release();
+}
+
+size_t SharedRingBufferAllocator::getBlockSize() const
+{
+    return mState->blockSize;
+}
+
+size_t SharedRingBufferAllocator::getBlockCount() const
+{
+    return mState->blockCount;
+}
+
+size_t SharedRingBufferAllocator::getCapacity() const
+{
+    return mState->capacity;
 }
 
 size_t SharedRingBufferAllocator::getUsedBlockCount()
 {
-    std::lock_guard<angle::SimpleMutex> lock(mMutex);
-    return mUsedBlockCount;
+    return mState->getUsedBlockCount();
 }
 }  // namespace angle

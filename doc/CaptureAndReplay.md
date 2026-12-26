@@ -20,10 +20,11 @@ angle_with_capture_by_default = true
 ```
 
 Once built with capture support, ANGLE supports capturing OpenGL ES calls to CPP replay files. To
-enable capture, set `ANGLE_CAPTURE_ENABLED=1` and set the `ANGLE_CAPTURE_FRAME_START` and
-`ANGLE_CAPTURE_FRAME_END` environment variables to define a capture frame range, or use the
-[capture trigger property][CaptureTrigger] on Android. By default the replay will be stored in the
-current working directory. The capture files will be named according to the pattern
+enable capture, set `ANGLE_CAPTURE_ENABLED` to `1`, `true`, or `on` and set the
+`ANGLE_CAPTURE_FRAME_START` and `ANGLE_CAPTURE_FRAME_END` environment variables to define a capture
+frame range, or use the [capture trigger property][CaptureTrigger] on Android. By default the replay
+will be stored in the current working directory. The capture files will be named according to the
+pattern
 `angle_capture_context{id}_frame{n}.cpp`. Each GL Context currently has its own replay sources.
 ANGLE will write out data binary blobs for large Texture or Buffer contents to
 `angle_capture_context{id}_frame{n}.angledata`. Replay programs must be able to load data from the
@@ -34,7 +35,7 @@ corresponding `angledata` files.
 Some simple environment variables control frame capture:
 
  * `ANGLE_CAPTURE_ENABLED`:
-   * Set to `1` to enable capture. Default is `0` (disabled).
+   * Set to `1`, `true`, or `on` to enable capture. Default is `0` (disabled).
  * `ANGLE_CAPTURE_COMPRESSION`:
    * Set to `0` to disable capture compression. Default is `1`.
  * `ANGLE_CAPTURE_OUT_DIR=<path>`:
@@ -125,7 +126,7 @@ Note it includes a version with the string.  Just use the number `1` for local c
 Now you should be able to compile and run the perf test including your trace:
 ```
 autoninja -C out/Debug angle_perftests
-ANGLE_CAPTURE_ENABLED=0 out/Debug/angle_perftests --gtest_filter="*desktop_test*" --verbose
+out/Debug/angle_perftests --gtest_filter="*desktop_test*" --verbose
 ```
 ## Capturing an Android application
 

@@ -10,7 +10,10 @@
 #include "common/SharedRingBufferAllocator.h"
 
 #include <cstdint>
+#include <cstring>
+#include <memory>
 
+#include "common/unsafe_buffers.h"
 #include "gtest/gtest.h"
 
 namespace angle
@@ -128,6 +131,63 @@ TEST(SharedRingBufferAllocatorTest, FullRingFallsBackAndRecovers)
     ASSERT_NE(recovered, nullptr);
     EXPECT_EQ(allocator.getUsedBlockCount(), 1u);
     handle.reset();
+}
+
+TEST(SharedRingBufferAllocatorTest, LargeOverflowAllocation)
+{
+    SharedRingBufferAllocator allocator(kTestBlockSize, 1);
+    SharedRingBufferAllocator::Handle handle;
+    handle.initialize(&allocator);
+
+    ASSERT_NE(handle.fastAllocate(kTestBlockSize), nullptr);
+    EXPECT_EQ(allocator.getUsedBlockCount(), 1u);
+
+    // The ring is full, so this request uses the private overflow allocator. It is larger than
+    // one overflow page and must not be truncated to a single page.
+    constexpr size_t kLargeSize = 32 * 1024;
+    uint8_t *large = handle.fastAllocate(kLargeSize);
+    ASSERT_NE(large, nullptr);
+    EXPECT_EQ(allocator.getUsedBlockCount(), 1u);
+    ANGLE_UNSAFE_TODO(memset(large, 0x5a, kLargeSize));
+
+    handle.reset();
+    EXPECT_EQ(allocator.getUsedBlockCount(), 0u);
+}
+
+TEST(SharedRingBufferAllocatorTest, HandleOutlivesAllocator)
+{
+    auto allocator = std::make_unique<SharedRingBufferAllocator>(kTestBlockSize, kTestBlockCount);
+    SharedRingBufferAllocator::Handle handle;
+    handle.initialize(allocator.get());
+
+    uint8_t *memory = handle.fastAllocate(kTestBlockSize);
+    ASSERT_NE(memory, nullptr);
+    memory[0] = 0x5a;
+
+    allocator.reset();
+    EXPECT_EQ(memory[0], 0x5a);
+
+    handle.reset();
+}
+
+TEST(SharedRingBufferAllocatorTest, ReinitializeHandleReleasesPreviousAllocations)
+{
+    SharedRingBufferAllocator firstAllocator(kTestBlockSize, kTestBlockCount);
+    SharedRingBufferAllocator secondAllocator(kTestBlockSize, kTestBlockCount);
+    SharedRingBufferAllocator::Handle handle;
+    handle.initialize(&firstAllocator);
+
+    ASSERT_NE(handle.fastAllocate(kTestBlockSize), nullptr);
+    EXPECT_EQ(firstAllocator.getUsedBlockCount(), 1u);
+
+    handle.initialize(&secondAllocator);
+    EXPECT_EQ(firstAllocator.getUsedBlockCount(), 0u);
+
+    ASSERT_NE(handle.fastAllocate(kTestBlockSize), nullptr);
+    EXPECT_EQ(secondAllocator.getUsedBlockCount(), 1u);
+
+    handle.reset();
+    EXPECT_EQ(secondAllocator.getUsedBlockCount(), 0u);
 }
 
 TEST(SharedRingBufferAllocatorTest, ReleaseAndReuseStorage)

@@ -18,10 +18,19 @@ namespace vk
 void CommandMemoryAllocator::initialize(angle::SharedRingBufferAllocator *sharedAllocator)
 {
 #if ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC
-    mUseSharedAllocator = sharedAllocator != nullptr;
-    if (mUseSharedAllocator)
+    if (sharedAllocator != nullptr)
     {
+        // Handle::initialize() also releases any allocations from a previous binding.
         mSharedAllocator.initialize(sharedAllocator);
+        mUseSharedAllocator = true;
+    }
+    else
+    {
+        if (mUseSharedAllocator)
+        {
+            mSharedAllocator.reset();
+        }
+        mUseSharedAllocator = false;
     }
 #else
     (void)sharedAllocator;
