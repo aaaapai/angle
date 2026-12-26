@@ -138,6 +138,10 @@ if [ "$MODE" != "release" ]; then
 fi
 
 if [ "$PLATFORM" = "android" ]; then
+  ANDROID_STL="c++_static"
+  if grep -q '^# ANGLE_USE_CUSTOM_LIBCXX=1$' "$OUT_DIR/CMakeLists.txt"; then
+    ANDROID_STL="none"
+  fi
   case "$ARCH" in
     arm64)  ABI=arm64-v8a ;;
     arm32)  ABI=armeabi-v7a ;;
@@ -148,7 +152,7 @@ if [ "$PLATFORM" = "android" ]; then
     -DCMAKE_TOOLCHAIN_FILE="$NDK_ROOT/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$ABI" \
     -DANDROID_PLATFORM=android-26 \
-    -DANDROID_STL=c++_static \
+    -DANDROID_STL="$ANDROID_STL" \
     -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
     -DANGLE_SRC_DIR="$SCRIPT_DIR" \
     -G Ninja ..

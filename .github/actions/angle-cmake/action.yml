@@ -112,13 +112,17 @@ runs:
               NDK_ROOT="$(ls -d "${ANDROID_HOME}"/ndk/* 2>/dev/null | sort -V | tail -1)"
             fi
             [ -f "$NDK_ROOT/build/cmake/android.toolchain.cmake" ] || { echo "找不到 NDK: $NDK_ROOT" >&2; exit 1; }
+            ANDROID_STL="c++_static"
+            if grep -q '^# ANGLE_USE_CUSTOM_LIBCXX=1$' "$OUT/CMakeLists.txt"; then
+              ANDROID_STL="none"
+            fi
             cmake \
               -DCMAKE_TOOLCHAIN_FILE="$NDK_ROOT/build/cmake/android.toolchain.cmake" \
               -DCMAKE_C_COMPILER_LAUNCHER=ccache \
               -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
               -DANDROID_ABI="$ABI" \
               -DANDROID_PLATFORM=android-26 \
-              -DANDROID_STL=c++_static \
+              -DANDROID_STL="$ANDROID_STL" \
               -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
               -G Ninja ..
             ;;

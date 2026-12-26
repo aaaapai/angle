@@ -369,15 +369,22 @@ init_backends() {
     fi
     [ "$_unstable" = "true" ] && EN_LIBCXX_UNSTABLE=1
   fi
-  is_bundled_libcxx_available() {
-    [ -f "$REPO_ROOT/third_party/libc++/src/include/new" ] && \
-    [ -f "$REPO_ROOT/third_party/libc++abi/src/include/__cxxabi_config.h" ]
-  }
-  if [ "$EN_LIBCXX_UNSTABLE" = 1 ] && ! is_bundled_libcxx_available; then
-    echo "[gen_cmake] [warn] 未找到 bundled libc++ 源码，回退到 NDK 自带 libc++" >&2
-    EN_LIBCXX_UNSTABLE=0
-  fi
   return 0
+}
+
+finalize_libcxx() {
+  # 依赖拉取之后再确认 bundled libc++ 是否就绪，避免先回退导致永不拉取。
+  local ok=1
+  [ -f "$REPO_ROOT/third_party/libc++/src/include/new" ] || ok=0
+  [ -f "$REPO_ROOT/third_party/libc++abi/src/include/__cxxabi_config.h" ] || ok=0
+  if [ "$PLATFORM" = android ] && \
+     [ ! -f "$REPO_ROOT/third_party/libunwind/src/src/libunwind.cpp" ]; then
+    ok=0
+  fi
+  if [ "$EN_LIBCXX_UNSTABLE" = 1 ] && [ "$ok" != 1 ]; then
+    echo "[gen_cmake] [error] 已请求 libcxx unstable，但 bundled libc++ 源码缺失；请允许拉取依赖后重试" >&2
+    exit 1
+  fi
 }
 
 # ============================================================
@@ -957,8 +964,7 @@ fetch_deps() {
     third_party/android_platform third_party/android_sdk third_party/ijar \
     third_party/flatbuffers/src third_party/requests/src third_party/cpu_features/src \
     third_party/libpng/src third_party/colorama/src \
-    third_party/libc++/src third_party/libc++abi/src third_party/libunwind/src \
-    third_party/llvm-libc/src third_party/rust third_party/partition_alloc \
+    third_party/rust third_party/partition_alloc \
     third_party/clang-format/script third_party/VK-GL-CTS/src third_party/gles1_conform \
     third_party/googletest/src third_party/vulkan-tools/src \
     third_party/vulkan-validation-layers/src third_party/lunarg-vulkantools/src \
@@ -991,6 +997,10 @@ fetch_deps() {
   fi
   if [ "$EN_LIBCXX_UNSTABLE" != 1 ]; then
     assoc_set EXCLUDES "buildtools" 1
+    assoc_set EXCLUDES "third_party/libc++/src" 1
+    assoc_set EXCLUDES "third_party/libc++abi/src" 1
+    assoc_set EXCLUDES "third_party/libunwind/src" 1
+    assoc_set EXCLUDES "third_party/llvm-libc/src" 1
   fi
 
   local -a EXTRA_INCLUDE_KEYS=() EXTRA_INCLUDE_VALS=()
@@ -1099,12 +1109,15 @@ fetch_deps() {
     if [[ "$u" =~ ^https://chromium\.googlesource\.com/external/github\.com/(.+)$ ]]; then
       local p="${BASH_REMATCH[1]}"
       p="${p%.git}"
+      # Chromium 的 llvm-project/<subproject> 镜像仓库按 pinned SHA 拉取，
+      # 不能映射到 llvm-project 单体仓库的默认分支。
       if [[ "$p" == llvm/llvm-project/* ]]; then
-        MAPPED_URL="https://github.com/llvm/llvm-project.git"
+        MAPPED_URL="$u"
+        MAPPED_IS_GH=0
       else
         MAPPED_URL="https://github.com/${p}.git"
+        MAPPED_IS_GH=1
       fi
-      MAPPED_IS_GH=1
       return 0
     fi
     if [[ "$u" == https://chromium.googlesource.com/chromium/src/* ]]; then
@@ -1596,8 +1609,11 @@ add_flags() {
       "-nostdinc++"
       '-isystem${ANGLE_ROOT}/third_party/libc++/src/include'
       '-isystem${ANGLE_ROOT}/third_party/libc++abi/src/include'
+      '-isystem${ANGLE_ROOT}/third_party/llvm-libc/src'
       '-I${ANGLE_ROOT}/buildtools/third_party/libc++'
     )
+    LDFLAGS+=("-nostdlib++")
+    [ "$PLATFORM" = android ] && LDFLAGS+=("--unwindlib=none")
   fi
 }
 
@@ -1613,6 +1629,7 @@ gen_cmake() {
   read_properties
   init_backends
   fetch_deps
+  finalize_libcxx
   read_gni_lists
   collect_sources
   add_flags
@@ -1715,6 +1732,7 @@ gen_cmake() {
   mkdir -p "$(dirname "$OUT")"
   local cxxstd=20; pbool use_cxx23 false && cxxstd=23
   local build_type=Debug; [ "$MODE" = release ] && build_type=Release
+  local _libcxx_link_targets=""
   {
     cat <<'EOF'
 # 自动生成，请勿手工修改。
@@ -1724,6 +1742,14 @@ EOF
     cat <<'EOF'
 
 cmake_minimum_required(VERSION 3.16)
+EOF
+    if [ "$EN_LIBCXX_UNSTABLE" = 1 ]; then
+      echo "# ANGLE_USE_CUSTOM_LIBCXX=1"
+      if [ "$PLATFORM" = android ]; then
+        echo 'set(ANDROID_STL none CACHE STRING "" FORCE)'
+      fi
+    fi
+    cat <<'EOF'
 project(angle LANGUAGES C CXX)
 
 if(APPLE)
@@ -1790,6 +1816,190 @@ add_custom_command(
   COMMENT "Generating angle_commit.h")
 add_custom_target(angle_generated_headers DEPENDS
   "${ANGLE_VERSION_HEADER}" "${ANGLE_COMMIT_HEADER}")
+EOF
+    if [ "$EN_LIBCXX_UNSTABLE" = 1 ]; then
+      cat <<'EOF'
+
+# Chromium bundled libc++ (use_custom_libcxx + libcxx_abi_unstable)
+include_directories(BEFORE SYSTEM
+  "${ANGLE_ROOT}/third_party/libc++/src/include"
+  "${ANGLE_ROOT}/third_party/libc++abi/src/include"
+  "${ANGLE_ROOT}/third_party/llvm-libc/src"
+  "${ANGLE_ROOT}/buildtools/third_party/libc++")
+add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-nostdinc++>")
+add_compile_definitions(
+  _LIBCPP_ABI_UNSTABLE
+  _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_NONE
+  _LIBCPP_DISABLE_VISIBILITY_ANNOTATIONS
+  _LIBCXXABI_DISABLE_VISIBILITY_ANNOTATIONS
+  _LIBCPP_INSTRUMENTED_WITH_ASAN=0
+  LIBC_NAMESPACE=__llvm_libc_cr)
+EOF
+      if [ "$PLATFORM" = android ]; then
+        echo "add_compile_definitions(_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE)"
+      fi
+      cat <<'EOF'
+
+add_library(angle_libcxx STATIC
+  ${ANGLE_ROOT}/third_party/libc++/src/src/algorithm.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/any.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/atomic.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/barrier.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/bind.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/call_once.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/charconv.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/chrono.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/condition_variable.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/condition_variable_destructor.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/debugging.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/error_category.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/exception.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/directory_iterator.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/filesystem_clock.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/filesystem_error.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/operations.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/path.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/functional.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/future.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/hash.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/ios.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/ios.instantiations.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/iostream.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/locale.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/memory.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/mutex.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/mutex_destructor.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/new.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/new_handler.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/new_helpers.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/optional.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/random.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/random_shuffle.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/regex.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/ryu/d2fixed.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/ryu/d2s.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/ryu/f2s.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/shared_mutex.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/stdexcept.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/string.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/strstream.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/system_error.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/thread.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/typeinfo.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/valarray.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/variant.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/vector.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/verbose_abort.cpp
+EOF
+      if [ "$PLATFORM" = linux ]; then
+        echo '  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/directory_entry.cpp'
+      fi
+      cat <<'EOF'
+)
+target_include_directories(angle_libcxx PRIVATE
+  ${ANGLE_ROOT}/third_party/libc++/src/include
+  ${ANGLE_ROOT}/third_party/libc++/src/src
+  ${ANGLE_ROOT}/third_party/libc++abi/src/include
+  ${ANGLE_ROOT}/third_party/llvm-libc/src
+  ${ANGLE_ROOT}/buildtools/third_party/libc++)
+target_compile_definitions(angle_libcxx PRIVATE
+  _LIBCPP_BUILDING_LIBRARY
+EOF
+      if [ "$PLATFORM" != ios ]; then
+        cat <<'EOF'
+  LIBCXX_BUILDING_LIBCXXABI
+  "_LIBCPP_OVERRIDABLE_FUNC_VIS=__attribute__((__visibility__(\"default\")))"
+EOF
+      fi
+      cat <<'EOF'
+)
+target_compile_options(angle_libcxx PRIVATE -std=c++26 -fPIC -fstrict-aliasing
+  -fexceptions -frtti -Wno-everything -Wno-pragma-clang-attribute -Wno-ignored-attributes)
+EOF
+      if [ "$PLATFORM" = ios ]; then
+        echo "target_compile_options(angle_libcxx PRIVATE -fvisibility-global-new-delete=force-hidden)"
+      fi
+      if [ "$PLATFORM" != ios ]; then
+        cat <<'EOF'
+
+add_library(angle_libcxxabi STATIC
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/abort_message.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_aux_runtime.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_default_handlers.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_exception.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_exception_storage.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_guard.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_handlers.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_personality.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_thread_atexit.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_vector.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_virtual.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/fallback_malloc.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/private_typeinfo.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/stdlib_exception.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/stdlib_stdexcept.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/stdlib_typeinfo.cpp
+EOF
+        if [ "$PLATFORM" = android ]; then
+          echo '  ${ANGLE_ROOT}/buildtools/third_party/libc++abi/cxa_demangle_stub.cc'
+        else
+          echo '  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_demangle.cpp'
+        fi
+        cat <<'EOF'
+)
+target_include_directories(angle_libcxxabi PRIVATE
+  ${ANGLE_ROOT}/third_party/libc++abi/src/include
+  ${ANGLE_ROOT}/third_party/libc++/src/include
+  ${ANGLE_ROOT}/third_party/libc++/src/src
+  ${ANGLE_ROOT}/third_party/llvm-libc/src
+  ${ANGLE_ROOT}/buildtools/third_party/libc++)
+target_compile_definitions(angle_libcxxabi PRIVATE
+  _LIBCPP_BUILDING_LIBRARY
+  LIBCXXABI_SILENT_TERMINATE
+  _LIBCXXABI_USE_FUTEX
+EOF
+        if [ "$PLATFORM" = android ]; then
+          echo "  HAVE___CXA_THREAD_ATEXIT_IMPL"
+        fi
+        cat <<'EOF'
+)
+target_compile_options(angle_libcxxabi PRIVATE -std=c++26 -fPIC -fstrict-aliasing
+  -fexceptions -frtti -Wno-everything -Wno-pragma-clang-attribute -Wno-ignored-attributes)
+EOF
+      fi
+      if [ "$PLATFORM" = android ]; then
+        cat <<'EOF'
+
+enable_language(ASM)
+add_library(angle_libunwind STATIC
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/Unwind-EHABI.cpp
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/libunwind.cpp
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/Unwind-sjlj.c
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/UnwindLevel1-gcc-ext.c
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/UnwindLevel1.c
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/UnwindRegistersRestore.S
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/UnwindRegistersSave.S)
+target_include_directories(angle_libunwind PRIVATE
+  ${ANGLE_ROOT}/third_party/libunwind/src/include
+  ${ANGLE_ROOT}/third_party/libc++/src/include
+  ${ANGLE_ROOT}/third_party/libc++/src/src
+  ${ANGLE_ROOT}/buildtools/third_party/libc++)
+target_compile_definitions(angle_libunwind PRIVATE
+  _LIBUNWIND_IS_NATIVE_ONLY
+  _LIBUNWIND_DISABLE_VISIBILITY_ANNOTATIONS)
+target_compile_options(angle_libunwind PRIVATE -fPIC -fstrict-aliasing
+  -funwind-tables -Wno-everything)
+EOF
+      fi
+      if [ "$PLATFORM" = ios ]; then
+        _libcxx_link_targets=" angle_libcxx c++abi"
+      elif [ "$PLATFORM" = android ]; then
+        _libcxx_link_targets=" -Wl,--start-group angle_libcxx angle_libcxxabi angle_libunwind -Wl,--end-group"
+      else
+        _libcxx_link_targets=" -Wl,--start-group angle_libcxx angle_libcxxabi -Wl,--end-group"
+      fi
+    fi
+    cat <<'EOF'
 
 add_library(angle_compression STATIC
   ${ANGLE_ROOT}/third_party/zlib/google/compression_utils_portable.cc)
@@ -1981,7 +2191,7 @@ EOF
     fi
     cat <<EOF
 foreach(lib angle_egl_shared angle_glesv2_shared)
-  target_link_libraries(\${lib} PRIVATE angle_zlib${_vulkan_libs})
+  target_link_libraries(\${lib} PRIVATE angle_zlib${_vulkan_libs}${_libcxx_link_targets})
 endforeach()
 set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME "EGL${ANGLE_LIBS_SUFFIX}")
 set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME "GLESv2${ANGLE_LIBS_SUFFIX}")
