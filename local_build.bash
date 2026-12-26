@@ -10,7 +10,7 @@
 #   * 不再使用 gclient / depot_tools / GN；
 #   * 依赖由 tools/fetch_deps.py 从 GitHub 镜像按需拉取（googlesource 不可达时
 #     仍可构建）；
-#   * 构建文件由 scripts/gen_cmake.py 从 ANGLE 的 GN 定义自动生成；
+#   * 构建文件由 scripts/gen_cmake.bash 从 ANGLE 的 GN 定义和 args.gn 属性自动生成；
 #   * 产物输出到 <repo>/../build/<platform>-<arch>[-<mode>]。
 #
 # 用法：
@@ -119,24 +119,10 @@ if [ "$PLATFORM" = "ios" ] && [ "$(uname -s)" != "Darwin" ]; then
   exit 1
 fi
 
-# ---------- 依赖 ----------
-if [ "$SKIP_DEPS" != "1" ]; then
-  echo ">>> 拉取依赖 (GitHub 镜像，跳过 googlesource)..."
-  # 依赖拉取失败不中断构建：部分依赖（如 vma、buildtools）对当前配置不是必需的，
-  # 真正缺什么会在编译阶段报出来。
-  if ! python3 tools/fetch_deps.py \
-      --platform "$PLATFORM" --arch "$ARCH" --mode "$MODE"; then
-    echo ""
-    echo "[warn] 部分依赖拉取失败，继续构建（缺失项会在编译阶段报错）"
-  fi
-else
-  echo ">>> 跳过依赖拉取 (SKIP_DEPS=1)"
-fi
-
-# ---------- 生成 CMakeLists ----------
+# ---------- 生成 CMakeLists（内部按需拉取依赖） ----------
 echo ">>> 生成 CMakeLists.txt..."
 mkdir -p "$OUT_DIR"
-python3 scripts/gen_cmake.py \
+SKIP_DEPS="$SKIP_DEPS" bash scripts/gen_cmake.bash \
   --platform "$PLATFORM" --arch "$ARCH" --mode "$MODE" \
   --out "$OUT_DIR/CMakeLists.txt"
 
