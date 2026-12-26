@@ -2586,7 +2586,11 @@ void ProgramExecutable::buildUniformLocationMap()
 UniformLocation ProgramExecutable::getUniformLocation(const std::string &name) const
 {
     const auto iter = mUniformLocationMap.find(name);
-    return {iter == mUniformLocationMap.end() ? -1 : iter->second};
+    if (ANGLE_LIKELY(iter != mUniformLocationMap.end()))
+    {
+        return {iter->second};
+    }
+    return {-1};
 }
 
 GLuint ProgramExecutable::getUniformIndex(const std::string &name) const

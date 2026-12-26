@@ -1159,14 +1159,15 @@ void Framebuffer::setDrawBuffers(size_t count, const GLenum *buffers)
     bool unchanged = true;
     for (size_t index = 0; index < drawStates.size(); ++index)
     {
-        const GLenum newState = index < count ? ANGLE_UNSAFE_TODO(buffers[index]) : GL_NONE;
-        if (drawStates[index] != newState)
+        const GLenum newState =
+            ANGLE_LIKELY(index < count) ? ANGLE_UNSAFE_TODO(buffers[index]) : GL_NONE;
+        if (ANGLE_UNLIKELY(drawStates[index] != newState))
         {
             unchanged = false;
             break;
         }
     }
-    if (unchanged)
+    if (ANGLE_LIKELY(unchanged))
     {
         return;
     }
