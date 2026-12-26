@@ -7,6 +7,7 @@
 
 #include <unordered_set>
 
+#include "common/hash_containers.h"
 #include "common/mathutil.h"
 #include "test_utils/ANGLETest.h"
 #include "test_utils/gl_raii.h"
@@ -250,8 +251,8 @@ void main()
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rbo);
         ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
 
-        std::unordered_set<GLfloat> positionX;
-        std::unordered_set<GLfloat> positionY;
+        angle::HashSet<GLfloat> positionX;
+        angle::HashSet<GLfloat> positionY;
         for (int sample = 0; sample < std::max(sampleCount, 1); sample++)
         {
             glUniform1i(glGetUniformLocation(program, "id"), sample);

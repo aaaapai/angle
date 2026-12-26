@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "common/hash_containers.h"
 #include "GPUTestConfig.h"
 
 namespace angle
@@ -98,7 +99,7 @@ class GPUTestExpectationsParser
     int32_t getTestExpectationImpl(const GPUTestConfig *config, const std::string &testName);
 
     std::vector<GPUTestExpectationEntry> mEntries;
-    std::unordered_map<std::string, std::vector<size_t>> mExactEntriesIndex;
+    angle::HashMap<std::string, std::vector<size_t>> mExactEntriesIndex;
     std::vector<size_t> mWildcardEntriesIndex;
     std::vector<std::string> mErrorMessages;
 

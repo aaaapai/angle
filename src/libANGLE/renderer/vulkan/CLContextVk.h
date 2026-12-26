@@ -11,6 +11,7 @@
 #include "libANGLE/renderer/CLContextImpl.h"
 #include "libANGLE/renderer/vulkan/CLPlatformVk.h"
 #include "libANGLE/renderer/vulkan/cl_types.h"
+#include "common/hash_containers.h"
 #include "libANGLE/renderer/vulkan/vk_cache_utils.h"
 #include "libANGLE/renderer/vulkan/vk_helpers.h"
 
@@ -122,7 +123,7 @@ class CLContextVk : public CLContextImpl, public vk::Context
     // Have the CL Context keep tabs on associated CL objects
     struct Mutable
     {
-        std::unordered_set<const _cl_mem *> mMemories;
+        angle::HashSet<const _cl_mem *> mMemories;
     };
     using MutableData = angle::SynchronizedValue<Mutable>;
     MutableData mAssociatedObjects;

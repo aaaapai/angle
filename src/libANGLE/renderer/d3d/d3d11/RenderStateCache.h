@@ -17,7 +17,6 @@
 #include "libANGLE/angletypes.h"
 #include "libANGLE/renderer/d3d/d3d11/renderer11_utils.h"
 
-#include <unordered_map>
 
 namespace std
 {

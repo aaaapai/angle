@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <iostream>
 #include <memory>
-#include <unordered_map>
 #include "common/unsafe_buffers.h"
 
 #include "angle_gl.h"

@@ -421,7 +421,7 @@ std::vector<TestIdentifier> FilterTests(std::map<TestIdentifier, FileLine> *file
 struct TestFilter
 {
     std::vector<std::string_view> globPatterns;
-    std::unordered_set<std::string_view> exactMatches;
+    angle::HashSet<std::string_view> exactMatches;
 };
 
 TestFilter ParseTestFilter(const std::string_view &filterString)

@@ -8,6 +8,7 @@
 
 #include <array>
 #include <unordered_set>
+#include "common/hash_containers.h"
 #include "common/unsafe_buffers.h"
 
 #include "gmock/gmock.h"
@@ -172,8 +173,8 @@ TEST(HandleAllocatorTest, ResetAndReallocate)
 {
     // Allocates handles - [1, 3]
     gl::HandleAllocator allocator(3);
-    const std::unordered_set<GLuint> expectedHandles = {1, 2, 3};
-    std::unordered_set<GLuint> handles;
+    const angle::HashSet<GLuint> expectedHandles = {1, 2, 3};
+    angle::HashSet<GLuint> handles;
 
     auto allocateHandle = [&]() {
         GLuint handle = 0;

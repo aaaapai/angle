@@ -9,6 +9,7 @@
 #ifndef LIBANGLE_RENDERER_VULKAN_VK_HELPERS_H_
 #define LIBANGLE_RENDERER_VULKAN_VK_HELPERS_H_
 
+#include "common/hash_containers.h"
 #include "common/MemoryBuffer.h"
 #include "common/SimpleMutex.h"
 #include "common/span.h"
@@ -477,7 +478,7 @@ class MetaDescriptorPool final : angle::NonCopyable
     }
 
   private:
-    std::unordered_map<DescriptorSetLayoutDesc, DynamicDescriptorPoolPointer> mPayload;
+    angle::HashMap<DescriptorSetLayoutDesc, DynamicDescriptorPoolPointer> mPayload;
 };
 
 template <typename Pool>

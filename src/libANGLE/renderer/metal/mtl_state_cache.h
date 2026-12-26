@@ -13,7 +13,6 @@
 
 #import <Metal/Metal.h>
 
-#include <unordered_map>
 
 #include "common/hash_utils.h"
 #include "common/unsafe_buffers.h"
