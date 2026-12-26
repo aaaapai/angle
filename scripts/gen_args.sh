@@ -300,16 +300,17 @@ if [ "$MODE" = "release" ] && [ "$PLATFORM" != "ios" ]; then
   # 有些 clang（如 Android NDK 自带 clang）已内置 Polly pass；
   # 再加载 LLVMPolly.so 会因 LLVM cl::Option 重复注册导致编译器崩溃
   # （"Option 'polly-...' registered more than once"）。
-  # 用对应的 clang++ 探测 -mllvm=-polly 是否可直接使用：可用则不加插件。
+  # 探测必须使用实际执行编译的编译器：GN 使用的是 Chromium 自带 LLVM
+  # 工具链（third_party/llvm-build，存在时）；不能按插件路径反推 clang，
+  # 否则可能拿 NDK clang 探测成功、却把 -mllvm -polly 传给没有 Polly 的
+  # Chromium clang，导致 "Unknown command line argument '-polly'"。
   POLLY_BUILTIN=0
   _polly_cxx=""
-  if [ -n "$POLLY_PLUGIN" ]; then
-    _pdir="$(dirname "$POLLY_PLUGIN")"
-    for _c in "$_pdir/../bin/clang++" "$REPO_ROOT/third_party/llvm-build/Release+Asserts/bin/clang++"; do
-      if [ -x "$_c" ]; then _polly_cxx="$_c"; break; fi
-    done
-  fi
-  [ -n "$_polly_cxx" ] || _polly_cxx="$(command -v clang++ 2>/dev/null || true)"
+  for _c in \
+    "$REPO_ROOT/third_party/llvm-build/Release+Asserts/bin/clang++" \
+    "$(command -v clang++ 2>/dev/null || true)"; do
+    if [ -n "$_c" ] && [ -x "$_c" ]; then _polly_cxx="$_c"; break; fi
+  done
   if [ -n "$_polly_cxx" ] && "$_polly_cxx" -x c++ -c -mllvm=-polly -o /dev/null /dev/null >/dev/null 2>&1; then
     POLLY_BUILTIN=1
   fi
@@ -324,7 +325,10 @@ if [ "$MODE" = "release" ] && [ "$PLATFORM" != "ios" ]; then
   "-polly-vectorizer=stripmine",
 EOF
 )
-  elif [ -n "$POLLY_PLUGIN" ] && [ -f "$POLLY_PLUGIN" ]; then
+  elif [ -n "$_polly_cxx" ] && [ -n "$POLLY_PLUGIN" ] && [ -f "$POLLY_PLUGIN" ] && \
+       printf 'int polly_probe;\n' | "$_polly_cxx" -x c++ -c \
+         "-fpass-plugin=$POLLY_PLUGIN" -mllvm -polly \
+         -mllvm -polly-vectorizer=stripmine -o /dev/null - >/dev/null 2>&1; then
     case "$POLLY_PLUGIN" in
       "$REPO_ROOT"/third_party/llvm-build/*)
         echo "[gen_args] polly: 使用 Chromium LLVM 插件 $POLLY_PLUGIN" ;;
@@ -341,7 +345,7 @@ EOF
 EOF
 )
   else
-    echo "[gen_args] polly: 未找到与当前编译器匹配的 LLVMPolly.so，跳过（可通过 POLLY_PLUGIN_PATH 指定）" >&2
+    echo "[gen_args] polly: 当前编译器不支持 Polly 或插件不匹配，跳过（可通过 POLLY_PLUGIN_PATH 指定）" >&2
   fi
 fi
 
