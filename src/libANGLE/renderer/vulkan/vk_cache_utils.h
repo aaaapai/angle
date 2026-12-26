@@ -2532,8 +2532,6 @@ class FramebufferCache final : angle::NonCopyable
   private:
     angle::HashMap<vk::FramebufferDesc, vk::Framebuffer> mPayload;
     angle::HashMap<vk::ImagelessFramebufferDesc, vk::Framebuffer> mImagelessPayload;
-    // Insertion order of imageless entries, used for simple FIFO eviction to bound memory.
-    std::deque<vk::ImagelessFramebufferDesc> mImagelessOrder;
     CacheStats mCacheStats;
 };
 

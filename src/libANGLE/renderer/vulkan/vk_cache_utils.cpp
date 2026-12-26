@@ -7335,7 +7335,6 @@ void FramebufferCache::destroy(vk::Renderer *renderer)
         tmpFB.destroy(device);
     }
     mImagelessPayload.clear();
-    mImagelessOrder.clear();
 }
 
 bool FramebufferCache::getImageless(ContextVk *contextVk,
@@ -7362,24 +7361,10 @@ void FramebufferCache::insertImageless(ContextVk *contextVk,
 {
     ASSERT(contextVk->getFeatures().supportsImagelessFramebuffer.enabled);
 
-    // Bound the number of cached imageless framebuffers.  Evicted framebuffers are deferred to
-    // garbage so an in-flight render pass that still references one remains valid until the GPU
-    // is done with it.
-    constexpr size_t kMaxImagelessFramebuffers = 128;
-    while (mImagelessPayload.size() >= kMaxImagelessFramebuffers && !mImagelessOrder.empty())
-    {
-        const vk::ImagelessFramebufferDesc oldest = std::move(mImagelessOrder.front());
-        mImagelessOrder.pop_front();
-        auto iter = mImagelessPayload.find(oldest);
-        if (iter != mImagelessPayload.end())
-        {
-            vk::Framebuffer &tmpFB = iter->second;
-            contextVk->addGarbage(&tmpFB);
-            mImagelessPayload.erase(iter);
-        }
-    }
-
-    mImagelessOrder.push_back(desc);
+    // Entries stay cached for the lifetime of the context, like the compatible render pass and
+    // sampler/pipeline caches; evicting one while another FramebufferVk still holds a copy of its
+    // handle would leave a dangling handle.
+    (void)contextVk;
     mImagelessPayload.emplace(desc, std::move(framebuffer));
 }
 
