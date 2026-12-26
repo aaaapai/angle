@@ -7258,6 +7258,66 @@ void UpdateDescriptorSetsBuilder::updateWriteDescriptorSet(
     }
 }
 
+// ImagelessFramebufferDesc implementation.
+size_t vk::ImagelessFramebufferDesc::Attachment::hash() const
+{
+    size_t seed = 0;
+    angle::HashCombine(seed, flags, usage, width, height, layerCount,
+                       static_cast<uint64_t>(viewFormats.size()));
+    for (VkFormat format : viewFormats)
+    {
+        angle::HashCombine(seed, static_cast<uint64_t>(format));
+    }
+    return seed;
+}
+
+bool vk::ImagelessFramebufferDesc::Attachment::operator==(const Attachment &other) const
+{
+    return flags == other.flags && usage == other.usage && width == other.width &&
+           height == other.height && layerCount == other.layerCount &&
+           viewFormats == other.viewFormats;
+}
+
+void vk::ImagelessFramebufferDesc::addAttachment(VkImageCreateFlags flags,
+                                             VkImageUsageFlags usage,
+                                             uint32_t width,
+                                             uint32_t height,
+                                             uint32_t layerCount,
+                                             uint32_t viewFormatCount,
+                                             const VkFormat *viewFormats)
+{
+    Attachment attachment;
+    attachment.flags      = flags;
+    attachment.usage      = usage;
+    attachment.width      = width;
+    attachment.height     = height;
+    attachment.layerCount = layerCount;
+    if (viewFormatCount > 0 && viewFormats != nullptr)
+    {
+        attachment.viewFormats.assign(viewFormats, viewFormats + viewFormatCount);
+    }
+    mAttachments.push_back(std::move(attachment));
+}
+
+size_t vk::ImagelessFramebufferDesc::hash() const
+{
+    size_t seed = 0;
+    angle::HashCombine(seed, mRenderPass.hash(), mWidth, mHeight, mLayers,
+                       static_cast<uint64_t>(mAttachments.size()));
+    for (const Attachment &attachment : mAttachments)
+    {
+        angle::HashCombine(seed, attachment.hash());
+    }
+    return seed;
+}
+
+bool vk::ImagelessFramebufferDesc::operator==(const ImagelessFramebufferDesc &other) const
+{
+    return mRenderPass == other.mRenderPass && mWidth == other.mWidth &&
+           mHeight == other.mHeight && mLayers == other.mLayers &&
+           mAttachments == other.mAttachments;
+}
+
 // FramebufferCache implementation.
 void FramebufferCache::destroy(vk::Renderer *renderer)
 {
@@ -7269,6 +7329,58 @@ void FramebufferCache::destroy(vk::Renderer *renderer)
         tmpFB.destroy(device);
     }
     mPayload.clear();
+    for (auto &entry : mImagelessPayload)
+    {
+        vk::Framebuffer &tmpFB = entry.second;
+        tmpFB.destroy(device);
+    }
+    mImagelessPayload.clear();
+    mImagelessOrder.clear();
+}
+
+bool FramebufferCache::getImageless(ContextVk *contextVk,
+                                    const vk::ImagelessFramebufferDesc &desc,
+                                    vk::Framebuffer &framebuffer)
+{
+    ASSERT(contextVk->getFeatures().supportsImagelessFramebuffer.enabled);
+
+    auto iter = mImagelessPayload.find(desc);
+    if (iter != mImagelessPayload.end())
+    {
+        framebuffer.setHandle(iter->second.getHandle());
+        mCacheStats.hit();
+        return true;
+    }
+
+    mCacheStats.miss();
+    return false;
+}
+
+void FramebufferCache::insertImageless(ContextVk *contextVk,
+                                       const vk::ImagelessFramebufferDesc &desc,
+                                       vk::Framebuffer &&framebuffer)
+{
+    ASSERT(contextVk->getFeatures().supportsImagelessFramebuffer.enabled);
+
+    // Bound the number of cached imageless framebuffers.  Evicted framebuffers are deferred to
+    // garbage so an in-flight render pass that still references one remains valid until the GPU
+    // is done with it.
+    constexpr size_t kMaxImagelessFramebuffers = 128;
+    while (mImagelessPayload.size() >= kMaxImagelessFramebuffers && !mImagelessOrder.empty())
+    {
+        const vk::ImagelessFramebufferDesc oldest = std::move(mImagelessOrder.front());
+        mImagelessOrder.pop_front();
+        auto iter = mImagelessPayload.find(oldest);
+        if (iter != mImagelessPayload.end())
+        {
+            vk::Framebuffer &tmpFB = iter->second;
+            contextVk->addGarbage(&tmpFB);
+            mImagelessPayload.erase(iter);
+        }
+    }
+
+    mImagelessOrder.push_back(desc);
+    mImagelessPayload.emplace(desc, std::move(framebuffer));
 }
 
 bool FramebufferCache::get(ContextVk *contextVk,

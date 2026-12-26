@@ -3262,6 +3262,31 @@ angle::Result FramebufferVk::createNewFramebuffer(ContextVk *contextVk,
         attachmentInfo.pViewFormats    = image->getViewFormats().data();
     }
 
+    // An imageless framebuffer's identity is fully described by its render pass and the shape of
+    // its attachments; the actual image views are supplied at render pass begin time.  Cache it on
+    // that shape so attachment recreation / FBO rebinding does not have to create and destroy a
+    // VkFramebuffer every time.  The render pass desc is part of the key to guarantee render pass
+    // compatibility.
+    vk::ImagelessFramebufferDesc imagelessDesc;
+    imagelessDesc.updateRenderPassDesc(mRenderPassDesc);
+    imagelessDesc.setDimensions(framebufferWidth, framebufferHeight, framebufferLayers);
+    for (size_t index = 0; index < attachmentImageInfos.size(); ++index)
+    {
+        const VkFramebufferAttachmentImageInfo &attachmentInfo = attachmentImageInfos[index];
+        imagelessDesc.addAttachment(attachmentInfo.flags, attachmentInfo.usage,
+                                    attachmentInfo.width, attachmentInfo.height,
+                                    attachmentInfo.layerCount, attachmentInfo.viewFormatCount,
+                                    attachmentInfo.pViewFormats);
+    }
+
+    if (contextVk->getFramebufferCache().getImageless(contextVk, imagelessDesc,
+                                                      mCurrentFramebuffer))
+    {
+        ASSERT(mCurrentFramebuffer.valid());
+        mIsCurrentFramebufferCached = true;
+        return angle::Result::Continue;
+    }
+
     VkFramebufferAttachmentsCreateInfo attachmentsCreateInfo = {};
     attachmentsCreateInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_ATTACHMENTS_CREATE_INFO;
     attachmentsCreateInfo.attachmentImageInfoCount =
@@ -3272,7 +3297,13 @@ angle::Result FramebufferVk::createNewFramebuffer(ContextVk *contextVk,
     vk::AddToPNextChain(&framebufferInfo, &attachmentsCreateInfo);
 
     ANGLE_VK_TRY(contextVk, newFramebuffer.init(contextVk->getDevice(), framebufferInfo));
-    mCurrentFramebuffer = std::move(newFramebuffer);
+    const VkFramebuffer newHandle = newFramebuffer.getHandle();
+    contextVk->getFramebufferCache().insertImageless(contextVk, imagelessDesc,
+                                                     std::move(newFramebuffer));
+    // The cache owns the VkFramebuffer; keep a non-owning handle.  On release, the cached path only
+    // drops the handle instead of destroying the framebuffer.
+    mCurrentFramebuffer.setHandle(newHandle);
+    mIsCurrentFramebufferCached = true;
 
     return angle::Result::Continue;
 }

@@ -2127,6 +2127,60 @@ static_assert(sizeof(FramebufferDesc) == 312, "Size check failed");
 // Disable warnings about struct padding.
 ANGLE_DISABLE_STRUCT_PADDING_WARNINGS
 
+// Key for caching imageless framebuffers.  Unlike a regular framebuffer, an imageless framebuffer
+// does not reference any VkImageView at creation time; it only depends on the render pass it is
+// compatible with and the shape of its attachments (dimensions, layer count, format, usage, create
+// flags and view formats).  Keying on that shape instead of the attachment subresource serials
+// lets the same VkFramebuffer be reused when the underlying images are recreated with identical
+// properties, avoiding a create/destroy pair per attachment change.
+class ImagelessFramebufferDesc
+{
+  public:
+    struct Attachment
+    {
+        VkImageCreateFlags flags   = 0;
+        VkImageUsageFlags usage    = 0;
+        uint32_t width             = 0;
+        uint32_t height            = 0;
+        uint32_t layerCount        = 0;
+        std::vector<VkFormat> viewFormats;
+
+        size_t hash() const;
+        bool operator==(const Attachment &other) const;
+    };
+
+    ImagelessFramebufferDesc() = default;
+    ~ImagelessFramebufferDesc() = default;
+
+    void updateRenderPassDesc(const RenderPassDesc &renderPassDesc)
+    {
+        mRenderPass = renderPassDesc;
+    }
+    void setDimensions(uint32_t width, uint32_t height, uint32_t layers)
+    {
+        mWidth  = width;
+        mHeight = height;
+        mLayers = layers;
+    }
+    void addAttachment(VkImageCreateFlags flags,
+                       VkImageUsageFlags usage,
+                       uint32_t width,
+                       uint32_t height,
+                       uint32_t layerCount,
+                       uint32_t viewFormatCount,
+                       const VkFormat *viewFormats);
+
+    size_t hash() const;
+    bool operator==(const ImagelessFramebufferDesc &other) const;
+
+  private:
+    RenderPassDesc mRenderPass;
+    uint32_t mWidth  = 0;
+    uint32_t mHeight = 0;
+    uint32_t mLayers = 0;
+    std::vector<Attachment> mAttachments;
+};
+
 using SharedFramebufferCacheKey = SharedPtr<FramebufferDesc>;
 ANGLE_INLINE const SharedFramebufferCacheKey
 CreateSharedFramebufferCacheKey(const FramebufferDesc &desc)
@@ -2295,6 +2349,12 @@ struct hash<rx::vk::FramebufferDesc>
 };
 
 template <>
+struct hash<rx::vk::ImagelessFramebufferDesc>
+{
+    size_t operator()(const rx::vk::ImagelessFramebufferDesc &key) const { return key.hash(); }
+};
+
+template <>
 struct hash<rx::vk::YcbcrConversionDesc>
 {
     size_t operator()(const rx::vk::YcbcrConversionDesc &key) const { return key.hash(); }
@@ -2458,11 +2518,22 @@ class FramebufferCache final : angle::NonCopyable
                 vk::Framebuffer &&framebuffer);
     void erase(ContextVk *contextVk, const vk::FramebufferDesc &desc);
 
-    size_t getSize() const { return mPayload.size(); }
-    bool empty() const { return mPayload.empty(); }
+    // Imageless framebuffers are keyed by attachment shape rather than by view serials.
+    bool getImageless(ContextVk *contextVk,
+                      const vk::ImagelessFramebufferDesc &desc,
+                      vk::Framebuffer &framebuffer);
+    void insertImageless(ContextVk *contextVk,
+                         const vk::ImagelessFramebufferDesc &desc,
+                         vk::Framebuffer &&framebuffer);
+
+    size_t getSize() const { return mPayload.size() + mImagelessPayload.size(); }
+    bool empty() const { return mPayload.empty() && mImagelessPayload.empty(); }
 
   private:
     angle::HashMap<vk::FramebufferDesc, vk::Framebuffer> mPayload;
+    angle::HashMap<vk::ImagelessFramebufferDesc, vk::Framebuffer> mImagelessPayload;
+    // Insertion order of imageless entries, used for simple FIFO eviction to bound memory.
+    std::deque<vk::ImagelessFramebufferDesc> mImagelessOrder;
     CacheStats mCacheStats;
 };
 
