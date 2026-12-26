@@ -2141,6 +2141,9 @@ def gen_cmake(argv):
     w("set(CMAKE_CXX_STANDARD %d)" % cxxstd)
     w("set(CMAKE_CXX_STANDARD_REQUIRED ON)")
     w("set(CMAKE_POSITION_INDEPENDENT_CODE ON)")
+    if LDFLAGS:
+        w("# out/args.gn 的 angle_extra_ldflags 也应用于所有依赖/目标")
+        w("add_link_options(" + " ".join(cmake_quote(x) for x in LDFLAGS) + ")")
     w("if(NOT CMAKE_BUILD_TYPE)")
     w("  set(CMAKE_BUILD_TYPE %s)" % build_type)
     w("endif()")
@@ -2377,48 +2380,27 @@ def gen_cmake(argv):
     if ARCH in ("arm64", "arm64e"):
         dep_defines.append("__ARM_NEON__=1")
 
-    cxx_only = (
-        "-fcomplete-member-pointers",
-        "-fexperimental-relative-c++-abi-vtables",
-        "-gsimple-template-names",
-        "-Wenum-compare-conditional",
-        "-Wno-invalid-offsetof",
-        "-Wno-nullability-completeness",
-        "-fsanitize=return",
-        "-fsanitize-trap=return",
-        "-fsanitize=unreachable",
-        "-fsanitize-trap=unreachable",
-    )
-    dep_c_safe_opts = [o for o in COMPILE_OPTS if o not in cxx_only]
-    dep_libcxx_opts = [
-        o for o in dep_c_safe_opts
-        if o not in ("-fno-strict-aliasing", "-fno-unwind-tables",
-                     "-fno-asynchronous-unwind-tables")
-        and not o.startswith("-fsanitize=")
-        and not o.startswith("-fsanitize-trap=")
-    ]
-    dep_targets = []
-    dep_targets.append(("angle_compression", COMPILE_OPTS))
-    dep_targets.append(("angle_zlib", dep_c_safe_opts))
+    # 依赖库与 ANGLE 主体使用完全相同的 angle_extra_cflags / cflags_cc 参数
+    # （含 out/args.gn 里的 -O3、-flto=thin、-mllvm、-D_FILE_OFFSET_BITS 等）。
+    dep_targets = ["angle_compression", "angle_zlib"]
     if EN_LIBCXX_UNSTABLE == 1:
-        dep_targets.append(("angle_libcxx", dep_libcxx_opts))
+        dep_targets.append("angle_libcxx")
         if PLATFORM != "ios":
-            dep_targets.append(("angle_libcxxabi", dep_libcxx_opts))
+            dep_targets.append("angle_libcxxabi")
         if PLATFORM == "android":
-            dep_targets.append(("angle_libunwind", dep_libcxx_opts))
+            dep_targets.append("angle_libunwind")
     if NEED_VULKAN_DEPS == 1:
-        dep_targets.append(("angle_volk", dep_c_safe_opts))
-        dep_targets.append(("angle_vma", COMPILE_OPTS))
+        dep_targets += ["angle_volk", "angle_vma"]
     w("")
     w("# 依赖库共用编译定义/参数")
-    for tname, topts in dep_targets:
+    for tname in dep_targets:
         w("target_compile_definitions(%s PRIVATE" % tname)
         for d in dep_defines:
             w("  %s" % d)
         w(")")
-        if topts:
+        if COMPILE_OPTS:
             w("target_compile_options(%s PRIVATE" % tname)
-            for o in topts:
+            for o in COMPILE_OPTS:
                 w("  %s" % cmake_quote(o))
             w(")")
     if NEED_VULKAN_DEPS == 1:
@@ -2428,10 +2410,11 @@ def gen_cmake(argv):
         for d in dep_defines:
             w("      %s" % d)
         w("    )")
-        w("    target_compile_options(${_spirv_lib} PRIVATE")
-        for o in dep_c_safe_opts:
-            w("      %s" % cmake_quote(o))
-        w("    )")
+        if COMPILE_OPTS:
+            w("    target_compile_options(${_spirv_lib} PRIVATE")
+            for o in COMPILE_OPTS:
+                w("      %s" % cmake_quote(o))
+            w("    )")
         w("  endif()")
         w("endforeach()")
 
@@ -2511,12 +2494,9 @@ def gen_cmake(argv):
         w("  " + " ".join(cmake_quote(x) for x in COMPILE_OPTS))
     w("  )")
     if PLATFORM == "ios":
-        line = '  target_link_options(${lib} PRIVATE "-Wl,-dead_strip"'
+        w('  target_link_options(${lib} PRIVATE "-Wl,-dead_strip")')
     else:
-        line = '  target_link_options(${lib} PRIVATE "-Wl,--gc-sections" "-Wl,--exclude-libs,ALL"'
-    for o in LDFLAGS:
-        line += " " + cmake_quote(o)
-    w(line + ")")
+        w('  target_link_options(${lib} PRIVATE "-Wl,--gc-sections" "-Wl,--exclude-libs,ALL")')
     w("endforeach()")
     w('target_compile_definitions(angle_egl_shared PRIVATE LIBEGL_IMPLEMENTATION)')
     w('target_compile_definitions(angle_glesv2_shared PRIVATE LIBGLESV2_IMPLEMENTATION)')
