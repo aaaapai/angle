@@ -35,9 +35,6 @@ jobs:
       - uses: actions/checkout@main
         with:
           fetch-depth: 1
-      - uses: actions/setup-python@main
-        with:
-          python-version: '3.12'
       - uses: ./.github/actions/angle-cmake
         with:
           platform: android
@@ -57,9 +54,6 @@ jobs:
       - uses: actions/checkout@main
         with:
           fetch-depth: 1
-      - uses: actions/setup-python@main
-        with:
-          python-version: '3.12'
       - uses: ./.github/actions/angle-cmake
         with:
           platform: linux
@@ -79,9 +73,6 @@ jobs:
       - uses: actions/checkout@main
         with:
           fetch-depth: 1
-      - uses: actions/setup-python@main
-        with:
-          python-version: '3.12'
       - uses: ./.github/actions/angle-cmake
         with:
           platform: ios

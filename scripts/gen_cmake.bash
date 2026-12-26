@@ -1335,7 +1335,7 @@ ensure_android_ndk() {
     local installed_root=""
     if [ -n "$sdkmanager" ]; then
       echo "[ndk] 使用 sdkmanager 安装 ndk;${pinned}"
-      (set +o pipefail; yes | "$sdkmanager" --sdk_root="$sdk_root" --install "ndk;${pinned}" >/dev/null 2>&1) || true
+      (set +o pipefail; yes | "$sdkmanager" --sdk_root="$sdk_root" --channel=1 --install "ndk;${pinned}" >/dev/null 2>&1) || true
       if [ -f "$sdk_root/ndk/$pinned/source.properties" ]; then
         installed_root="$sdk_root/ndk/$pinned"
       fi
@@ -1344,19 +1344,71 @@ ensure_android_ndk() {
     if [ -z "$installed_root" ]; then
       # 直接下载 Google 官方 NDK 归档作为回退（可用 ANGLE_NDK_DOWNLOAD_URL 覆盖）
       local major="${pinned%%.*}"
-      local dl_url="${ANGLE_NDK_DOWNLOAD_URL:-https://dl.google.com/android/repository/android-ndk-r${major}-linux.zip}"
       local dl_dir="${HOME}/.cache/angle-ndk"
       mkdir -p "$dl_dir"
-      local zip_file="$dl_dir/android-ndk-r${major}-linux.zip"
-      echo "[ndk] 回退下载: $dl_url"
-      rm -f "$zip_file"
-      local dl_ok=0
-      if command -v curl >/dev/null 2>&1; then
-        if curl -fL --retry 3 -o "$zip_file" "$dl_url"; then dl_ok=1; fi
-      elif command -v wget >/dev/null 2>&1; then
-        if wget -q -O "$zip_file" "$dl_url"; then dl_ok=1; fi
+      local -a dl_urls=()
+      if [ -n "${ANGLE_NDK_DOWNLOAD_URL:-}" ]; then
+        dl_urls+=("$ANGLE_NDK_DOWNLOAD_URL")
+      else
+        local repo_base="https://dl.google.com/android/repository"
+        local mirror_base="https://googledownloads.cn/android/repository"
+        local manifest=""
+        local archive_name=""
+        local base
+        for base in "$repo_base" "$mirror_base"; do
+          if command -v curl >/dev/null 2>&1; then
+            manifest=$(curl -fsSL --connect-timeout 15 --retry 1 --max-time 30 "$base/repository2-3.xml" 2>/dev/null || true)
+          elif command -v wget >/dev/null 2>&1; then
+            manifest=$(wget -qO- --timeout=30 "$base/repository2-3.xml" 2>/dev/null || true)
+          fi
+          [ -n "$manifest" ] && break
+        done
+        if [ -n "$manifest" ]; then
+          # 从 SDK 仓库清单解析该版本在当前平台的实际归档名，
+          # 例如 31.0.16996043 对应 android-ndk-r31-beta1-linux-x86_64.zip。
+          local host_arch="x64"
+          [ "$(uname -m)" = "aarch64" ] && host_arch="aarch64"
+          archive_name=$(printf '%s\n' "$manifest" | awk -v pkg="ndk;${pinned}" -v arch="$host_arch" '
+            BEGIN { in_pkg=0; in_arch=0; url=""; os=""; harch=""; found=""; any_linux="" }
+            index($0, "<remotePackage path=\"" pkg "\">") > 0 { in_pkg=1; next }
+            !in_pkg { next }
+            /<\/remotePackage>/ { in_pkg=0; in_arch=0; next }
+            /<archive>/ { in_arch=1; url=""; os=""; harch=""; next }
+            /<\/archive>/ {
+              if (in_arch && os == "linux" && url != "") {
+                if (harch == arch) { found=url; exit }
+                if (any_linux == "") any_linux=url
+              }
+              in_arch=0; next
+            }
+            in_arch && /<url>/ { line=$0; sub(/.*<url>/, "", line); sub(/<\/url>.*/, "", line); url=line }
+            in_arch && /<host-os>/ { line=$0; sub(/.*<host-os>/, "", line); sub(/<\/host-os>.*/, "", line); os=line }
+            in_arch && /<host-arch>/ { line=$0; sub(/.*<host-arch>/, "", line); sub(/<\/host-arch>.*/, "", line); harch=line }
+            END { if (found != "") print found; else if (any_linux != "") print any_linux }
+          ') || archive_name=""
+        fi
+        if [ -n "$archive_name" ]; then
+          dl_urls+=("$repo_base/$archive_name")
+          dl_urls+=("$mirror_base/$archive_name")
+        fi
+        # 兼容旧版 NDK 归档命名（android-ndk-rXX-linux.zip）
+        dl_urls+=("$repo_base/android-ndk-r${major}-linux.zip")
+        dl_urls+=("$mirror_base/android-ndk-r${major}-linux.zip")
       fi
-      if [ "$dl_ok" = 1 ] && [ -f "$zip_file" ] && command -v unzip >/dev/null 2>&1; then
+      local dl_url=""
+      local zip_file=""
+      local dl_ok=0
+      for dl_url in "${dl_urls[@]}"; do
+        zip_file="$dl_dir/$(basename "$dl_url")"
+        echo "[ndk] 回退下载: $dl_url"
+        rm -f "$zip_file"
+        if command -v curl >/dev/null 2>&1; then
+          if curl -fL --retry 3 --connect-timeout 30 -o "$zip_file" "$dl_url"; then dl_ok=1; break; fi
+        elif command -v wget >/dev/null 2>&1; then
+          if wget -q -O "$zip_file" "$dl_url"; then dl_ok=1; break; fi
+        fi
+      done
+      if [ "$dl_ok" = 1 ] && [ -n "$zip_file" ] && [ -f "$zip_file" ] && command -v unzip >/dev/null 2>&1; then
         rm -rf "$dl_dir/extract"
         mkdir -p "$dl_dir/extract"
         unzip -q -o "$zip_file" -d "$dl_dir/extract" || true
