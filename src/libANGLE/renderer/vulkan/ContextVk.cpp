@@ -4875,9 +4875,13 @@ angle::Result ContextVk::multiDrawElements(const gl::Context *context,
                                            const GLvoid *const *indices,
                                            GLsizei drawcount)
 {
-    if (canUseMultiDrawExt(context, mode, type, counts, indices, drawcount, false)) [[likely]]
+    if (canBatchMultiDraw(context, mode, type, counts, indices, drawcount, false)) [[likely]]
     {
-        return multiDrawElementsExt(context, mode, counts, type, indices, drawcount, nullptr);
+        if (supportsMultiDrawExt()) [[likely]]
+        {
+            return multiDrawElementsExt(context, mode, counts, type, indices, drawcount, nullptr);
+        }
+        return multiDrawElementsBatched(context, mode, counts, type, indices, drawcount, nullptr);
     }
 
     // Inlined MultiDrawElementsGeneral; see multiDrawArrays() above.
@@ -4949,20 +4953,14 @@ angle::Result ContextVk::multiDrawElementsInstanced(const gl::Context *context,
     return angle::Result::Continue;
 }
 
-bool ContextVk::canUseMultiDrawExt(const gl::Context *context,
-                                   gl::PrimitiveMode mode,
-                                   gl::DrawElementsType type,
-                                   const GLsizei *counts,
-                                   const GLvoid *const *indices,
-                                   GLsizei drawcount,
-                                   bool perDrawBaseVertex) const
+bool ContextVk::canBatchMultiDraw(const gl::Context *context,
+                                  gl::PrimitiveMode mode,
+                                  gl::DrawElementsType type,
+                                  const GLsizei *counts,
+                                  const GLvoid *const *indices,
+                                  GLsizei drawcount,
+                                  bool perDrawBaseVertex) const
 {
-    if (!mRenderer->getFeatures().supportsMultiDraw.enabled ||
-        mRenderer->getMaxMultiDrawCount() <= 1) [[unlikely]]
-    {
-        return false;
-    }
-
     // A single draw is cheaper through the regular indexed path, and LineLoop requires index buffer
     // rewriting, which is incompatible with a single multi-draw command.
     if (drawcount <= 1 || mode == gl::PrimitiveMode::LineLoop) [[unlikely]]
@@ -5036,9 +5034,15 @@ angle::Result ContextVk::multiDrawElementsBaseVertex(const gl::Context *context,
                                                      GLsizei drawcount,
                                                      const GLint *baseVertices)
 {
-    if (canUseMultiDrawExt(context, mode, type, counts, indices, drawcount, true)) [[likely]]
+    if (canBatchMultiDraw(context, mode, type, counts, indices, drawcount, true)) [[likely]]
     {
-        return multiDrawElementsExt(context, mode, counts, type, indices, drawcount, baseVertices);
+        if (supportsMultiDrawExt()) [[likely]]
+        {
+            return multiDrawElementsExt(context, mode, counts, type, indices, drawcount,
+                                        baseVertices);
+        }
+        return multiDrawElementsBatched(context, mode, counts, type, indices, drawcount,
+                                        baseVertices);
     }
 
     // Inlined MultiDrawElementsBaseVertexGeneral; see multiDrawArrays() above.
@@ -5146,6 +5150,58 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
 
         mRenderPassCommandBuffer->drawIndexedMulti(indexInfo, batchCount, 1, 0,
                                                    sizeof(VkMultiDrawIndexedInfoEXT));
+    }
+
+    return angle::Result::Continue;
+}
+
+angle::Result ContextVk::multiDrawElementsBatched(const gl::Context *context,
+                                                  gl::PrimitiveMode mode,
+                                                  const GLsizei *counts,
+                                                  gl::DrawElementsType type,
+                                                  const GLvoid *const *indices,
+                                                  GLsizei drawcount,
+                                                  const GLint *baseVertices)
+{
+    VertexArrayVk *vertexArrayVk = getVertexArray();
+
+    if (type != mCurrentDrawElementsType) [[unlikely]]
+    {
+        mCurrentDrawElementsType = type;
+        ANGLE_TRY(onIndexBufferChange(nullptr));
+    }
+
+    // Every draw indexes the same element array buffer, so bind it once at offset 0 and encode
+    // the per-draw byte offsets as firstIndex values.  The generic per-draw fallback instead goes
+    // through drawElementsBaseVertex() every iteration, which rebinds the index buffer and
+    // re-runs the dirty-bit setup per sub-draw.
+    mCurrentIndexBufferOffset = 0;
+    mLastIndexBufferOffset    = nullptr;
+    mGraphicsDirtyBits.set(DIRTY_BIT_INDEX_BUFFER);
+    vertexArrayVk->updateCurrentElementArrayBuffer();
+    mCurrentIndexBuffer = vertexArrayVk->getCurrentElementArrayBuffer();
+    ASSERT(mCurrentIndexBuffer != nullptr);
+
+    ANGLE_TRY(setupDraw(context, mode, 0, 0, 0, 1, type, nullptr, mIndexedDirtyBitsMask));
+
+    const uint32_t indexShift = static_cast<uint32_t>(gl::log2(gl::GetDrawElementsTypeSize(type)));
+
+    // Emit each valid sub-draw as a single indexed draw.  count <= 0 entries are no-ops and are
+    // skipped, matching the emulated loop (and the spec for draws with no primitives).
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        const GLsizei count = counts[drawID];
+        if (count <= 0)
+        {
+            continue;
+        }
+
+        const uint32_t firstIndex = static_cast<uint32_t>(
+            reinterpret_cast<uintptr_t>(indices[drawID]) >> indexShift);
+        const int32_t vertexOffset = baseVertices != nullptr ? baseVertices[drawID] : 0;
+
+        mRenderPassCommandBuffer->drawIndexedInstancedBaseVertexBaseInstance(
+            static_cast<uint32_t>(count), 1, firstIndex, vertexOffset, 0);
     }
 
     return angle::Result::Continue;
