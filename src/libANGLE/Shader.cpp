@@ -208,7 +208,15 @@ angle::Result CompileTask::postTranslate()
 {
     mCompiledState->buildCompiledShaderState(mCompilerHandle, mOutputType);
 
-    ASSERT(!mCompiledState->translatedSource->empty() || !mCompiledState->compiledBinary.empty());
+    // A compiled shader must always carry some output (translated source or compiled binary).
+    // Treat a translation that produced nothing as a failure instead of handing an empty shader
+    // binary to the backend (Vulkan would call vkCreateShaderModule with codeSize == 0).
+    if (mCompiledState->translatedSource->empty() && mCompiledState->compiledBinary.empty())
+    {
+        ASSERT(false);
+        mInfoLog += "\nShader translation produced no output.";
+        return angle::Result::Stop;
+    }
 
     // Validation checks for compute shaders
     if (mCompiledState->shaderType == ShaderType::Compute && mCompiledState->localSize.isDeclared())

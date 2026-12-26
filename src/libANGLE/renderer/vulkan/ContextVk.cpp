@@ -22,6 +22,9 @@
 #include "libANGLE/Semaphore.h"
 #include "libANGLE/ShareGroup.h"
 #include "libANGLE/Surface.h"
+#include "libANGLE/Texture.h"
+#include "libANGLE/ResourceManager.h"
+#include "libANGLE/ResourceMap.h"
 #include "libANGLE/angletypes.h"
 #include "libANGLE/renderer/renderer_utils.h"
 #include "libANGLE/renderer/vulkan/BufferVk.h"
@@ -1893,6 +1896,11 @@ angle::Result ContextVk::onFrameBoundary(const gl::Context *contextGL)
     // submission during the frame.
     mRenderPassBatchBudget = 1;
     mShareGroupVk->onFrameBoundary();
+    if (mRenderer->isMemoryUnderPressure())
+    {
+        mRenderer->cleanupGarbage(nullptr);
+        mShareGroupVk->pruneDefaultBufferPools();
+    }
     return mRenderer->onFrameBoundary(contextGL);
 }
 
@@ -4332,6 +4340,81 @@ void ContextVk::clearAllGarbage()
         garbage.destroy(mRenderer);
     }
     mCurrentGarbage.clear();
+}
+
+void ContextVk::trimMemory(const gl::Context * /*context*/, gl::MemoryTrimLevel trimLevel)
+{
+    trimMemoryInternal(trimLevel, false);
+}
+
+void ContextVk::trimMemoryInternal(gl::MemoryTrimLevel trimLevel, bool forceWarning)
+{
+    ANGLE_TRACE_EVENT0("gpu.angle", "ContextVk::trimMemoryInternal");
+
+    if (mRenderer->isDeviceLost())
+    {
+        return;
+    }
+
+    // Low: free garbage that is already safe to release and prune empty buffer pool blocks.
+    mRenderer->cleanupPendingSubmissionGarbage();
+    mRenderer->cleanupGarbage(nullptr);
+    mShareGroupVk->pruneDefaultBufferPools();
+
+    if (trimLevel == gl::MemoryTrimLevel::Low)
+    {
+        return;
+    }
+
+    // Medium: wait for pending GPU work, then free all completed garbage and render pass cache
+    // entries.  This is still lossless for application-visible resources.
+    if (finishInternal(QueueSubmitReason::OutOfMemory) == angle::Result::Continue)
+    {
+        clearAllGarbage();
+        mShareGroupVk->pruneDefaultBufferPools();
+    }
+    mRenderPassCache.clear(this);
+
+    if (trimLevel != gl::MemoryTrimLevel::High)
+    {
+        return;
+    }
+
+    // High: aggressive trimming.  Release texture backing images; texture state/metadata is kept
+    // and images are recreated (with undefined contents) if the application uses them again.
+    // This can cause rendering errors by design, so always warn when it is used.
+    WARN() << "Vulkan memory pressure: aggressively releasing texture images. Rendering errors "
+              "may occur because texture contents can be lost.";
+    (void)forceWarning;
+
+    const gl::TextureManager &textureManager = mState.getTextureManagerForCapture();
+    for (const auto &textureEntry : gl::UnsafeResourceMapIter(textureManager.getResourcesForCapture()))
+    {
+        const gl::Texture *texture = textureEntry.second;
+        if (texture == nullptr || texture->isEGLImageTarget())
+        {
+            continue;
+        }
+        TextureVk *textureVk = vk::GetImpl(texture);
+        if (textureVk != nullptr)
+        {
+            textureVk->releaseImage(this);
+        }
+    }
+
+    mRenderer->cleanupPendingSubmissionGarbage();
+    mRenderer->cleanupGarbage(nullptr);
+    mShareGroupVk->pruneDefaultBufferPools();
+}
+
+void ContextVk::forceContextLostForOutOfMemory()
+{
+    WARN() << "Vulkan out-of-memory could not be resolved after aggressive trimming; forcing "
+              "context loss and rebuild. The application must recreate the context.";
+    if (mErrors != nullptr && !mErrors->isContextLost())
+    {
+        mErrors->markContextLost(gl::GraphicsResetStatus::UnknownContextReset);
+    }
 }
 
 angle::Result ContextVk::drawArrays(const gl::Context *context,
@@ -8445,6 +8528,20 @@ angle::Result ContextVk::initBufferAllocation(vk::BufferHelper *bufferHelper,
                                                  bufferUsageType, pool);
     }
 
+    // Still failing: aggressively trim live resources (warn) and retry once before forcing the
+    // context to be lost/rebuilt.
+    if (result != VK_SUCCESS)
+    {
+        trimMemoryInternal(gl::MemoryTrimLevel::High, true);
+        result = bufferHelper->initSuballocation(this, memoryTypeIndex, allocationSize, alignment,
+                                                 bufferUsageType, pool);
+    }
+
+    if (result != VK_SUCCESS)
+    {
+        forceContextLostForOutOfMemory();
+    }
+
     // If the allocation continues to fail despite all the fallback options, the error must be
     // returned.
     ANGLE_VK_CHECK(this, result == VK_SUCCESS, result);
@@ -8576,6 +8673,20 @@ angle::Result ContextVk::initImageAllocation(vk::ImageHelper *imageHelper,
 
             getPerfCounters().deviceMemoryImageAllocationFallbacks++;
         }
+    }
+
+    // Last-chance recollection: aggressively trim live resources and retry the normal allocation
+    // before giving up and forcing context loss/rebuild.
+    if (result != VK_SUCCESS)
+    {
+        trimMemoryInternal(gl::MemoryTrimLevel::High, true);
+        result = imageHelper->initMemory(this, flags, 0, &memoryRequirements, allocationType,
+                                         &outputFlags, &outputSize);
+    }
+
+    if (result != VK_SUCCESS)
+    {
+        forceContextLostForOutOfMemory();
     }
 
     // If the allocation continues to fail despite all the fallback options, the error must be

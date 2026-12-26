@@ -895,7 +895,7 @@ void DisplayMtl::ensureCapsInitialized() const
     // `device T *p [[buffer(ssboBindingIndexStart + binding)]]`, and runtime binding is done
     // in ProgramExecutableMtl::bindShaderStorageBuffers.  Advertise the real SSBO limits so
     // ES 3.1/3.2 shaders (e.g. Iris/Iss compute shaderpacks) can declare buffer blocks.
-    const uint32_t maxPerStageStorageBuffers                     = mtl::kMaxShaderSSBOs;
+    const uint32_t maxPerStageStorageBuffers                     = mtl::kMaxShaderStorageBuffers;
     mNativeCaps.maxShaderStorageBlocks[gl::ShaderType::Vertex]   = maxPerStageStorageBuffers;
     mNativeCaps.maxShaderStorageBlocks[gl::ShaderType::Fragment] = maxPerStageStorageBuffers;
     mNativeCaps.maxShaderStorageBlocks[gl::ShaderType::Compute]  = maxPerStageStorageBuffers;
@@ -928,7 +928,7 @@ void DisplayMtl::ensureCapsInitialized() const
             256;  // constant buffers on all other GPUs must be aligned to 256.
     }
 
-    mNativeCaps.maxShaderStorageBufferBindings     = mtl::kMaxShaderSSBOs;
+    mNativeCaps.maxShaderStorageBufferBindings     = mtl::kMaxShaderStorageBuffers;
     mNativeCaps.maxShaderStorageBlockSize          = 1 << 27;
     mNativeCaps.shaderStorageBufferOffsetAlignment = 16;
 
@@ -955,10 +955,12 @@ void DisplayMtl::ensureCapsInitialized() const
     mNativeCaps.maxShaderUniformBlocks[gl::ShaderType::Compute]     = mtl::kMaxShaderUBOs;
     mNativeCaps.maxShaderTextureImageUnits[gl::ShaderType::Compute] = mtl::kMaxShaderSamplers;
 
-    // Metal has no atomic counters; ANGLE's Metal backend does not emulate them either, so these
-    // stay at zero.  ES 3.1 shaders that actually declare atomic_uint will fail to link.
-    mNativeCaps.maxShaderAtomicCounters[gl::ShaderType::Compute]    = 0;
-    mNativeCaps.maxShaderAtomicCounterBuffers[gl::ShaderType::Compute] = 0;
+    // ES 3.1 atomic counters are lowered into one storage buffer by RewriteAtomicCounters and
+    // bound by ProgramExecutableMtl at kAtomicCounterBindingIndex.  Only one atomic counter
+    // buffer binding is supported.
+    constexpr uint32_t kMaxAtomicCountersPerShader = 8;
+    mNativeCaps.maxShaderAtomicCounters[gl::ShaderType::Compute] = kMaxAtomicCountersPerShader;
+    mNativeCaps.maxShaderAtomicCounterBuffers[gl::ShaderType::Compute] = 1;
     mNativeCaps.maxCombinedShaderUniformComponents[gl::ShaderType::Compute] =
         maxCombinedUniformComponents;
 
@@ -1006,10 +1008,10 @@ void DisplayMtl::ensureCapsInitialized() const
     // 通常为 Varying 向量数 * 4
     mNativeCaps.maxVaryingComponents = mNativeCaps.maxVaryingVectors * 4;
     // Compute 和 Image 支持
-    mNativeCaps.maxAtomicCounterBufferBindings  = 0;
-    mNativeCaps.maxAtomicCounterBufferSize      = 0;
-    mNativeCaps.maxCombinedAtomicCounterBuffers = 0;
-    mNativeCaps.maxCombinedAtomicCounters       = 0;
+    mNativeCaps.maxAtomicCounterBufferBindings  = 1;
+    mNativeCaps.maxAtomicCounterBufferSize      = 4096;
+    mNativeCaps.maxCombinedAtomicCounterBuffers = 1;
+    mNativeCaps.maxCombinedAtomicCounters       = kMaxAtomicCountersPerShader;
     // GL_MAX_IMAGE_UNITS is a per-stage limit; GL_MAX_COMBINED_IMAGE_UNIFORMS spans all stages.
     // Three stages can each see the full slot range (compute, vertex, fragment).
     mNativeCaps.maxImageUnits            = kMetalImageUnits;

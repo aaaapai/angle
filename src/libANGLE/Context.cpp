@@ -76,14 +76,16 @@ namespace
 // the backend cannot render to. Warn once but never reject the allocation.
 GLenum GetRenderableFallbackFormat(const Context *context, GLenum internalFormat)
 {
-    if (context->getTextureCaps().get(internalFormat).textureAttachment)
+    const InternalFormat &info = GetInternalFormatInfo(internalFormat, GL_NONE);
+    const GLenum resolvedFormat =
+        info.sizedInternalFormat != GL_NONE ? info.sizedInternalFormat : internalFormat;
+    if (context->getTextureCaps().get(resolvedFormat).textureAttachment)
     {
-        return internalFormat;
+        return resolvedFormat;
     }
 
     ALWAYS_WARN_ONCE("Texture storage format 0x" << std::hex << internalFormat << std::dec
                                                  << " is not renderable; using a renderable fallback");
-    const InternalFormat &info = GetInternalFormatInfo(internalFormat, GL_NONE);
     GLenum candidates[4]  = {GL_NONE, GL_NONE, GL_NONE, GL_NONE};
     if (info.depthBits > 0 && info.stencilBits > 0)
     {

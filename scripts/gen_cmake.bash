@@ -1464,8 +1464,10 @@ gen_cmake() {
   add_flags
 
   # ---- 编译宏 ----
+  # 布尔功能宏仅在启用时定义，与 GN 的 `defines += [ "ANGLE_ENABLE_..." ]`
+  # 语义一致。代码中不少地方用 `#ifdef` / `#if defined(...)` 判断，
+  # 定义为 0 仍会被视为已定义（例如 ANGLE_ENABLE_METAL=0 会误编译 Metal 路径）。
   DEFINES=(
-    "ANGLE_ENABLE_ASSERTS=$(pbool angle_assert_always_on false && echo 1 || { [ "$MODE" = release ] && echo 0 || echo 1; })"
     "ANGLE_STATIC=0" "ANGLE_EXPORT=" "ANGLE_UTIL_EXPORT=" "EGLAPI=" "GL_APICALL=" "GL_API="
     'ANGLE_EGL_LIBRARY_NAME="libEGL"'
     'ANGLE_GLESV2_LIBRARY_NAME="libGLESv2"'
@@ -1473,14 +1475,6 @@ gen_cmake() {
     'ANGLE_VULKAN_SECONDARIES_GLESV2_LIBRARY_NAME="libGLESv2_vulkan_secondaries"'
     "USE_ANGLE=1"
     "ANGLE_VULKAN_ENABLED=$(boolv $EN_VULKAN)"
-    "ANGLE_ENABLE_VULKAN=$(boolv $EN_VULKAN)"
-    "ANGLE_ENABLE_GL=$(boolv $EN_GL)"
-    "ANGLE_ENABLE_GLSL=$(boolv $EN_GLSL)"
-    "ANGLE_ENABLE_ESSL=$(boolv $EN_ESSL)"
-    "ANGLE_ENABLE_METAL=$(boolv $EN_METAL)"
-    "ANGLE_ENABLE_MSL=$(boolv $EN_MSL)"
-    "ANGLE_ENABLE_TRACE=$(pbool angle_enable_trace false && echo 1 || echo 0)"
-    "ANGLE_ENABLE_PERF_COUNTER_OUTPUT=$(pbool angle_enable_perf_counter_output false && echo 1 || echo 0)"
     "ANGLE_HAS_FRAME_CAPTURE=$(boolv $FRAME_CAPTURE)"
     "ANGLE_CAPTURE_ENABLED=$(boolv $FRAME_CAPTURE)"
     "TYPEDEF_OGL_EGLIMAGE_H_" "ANGLE_SOUND=0" "ANGLE_EVENT_TRACKING=0"
@@ -1489,6 +1483,17 @@ gen_cmake() {
     "ANGLE_FEATURE_PROGRAM_CACHE=0" "ANGLE_FEATURE_GL_ANGLE_robustness=0"
     "GL_ANGLE_no_alias_multitexture=1"
   )
+  if pbool angle_assert_always_on false || [ "$MODE" != release ]; then
+    DEFINES+=("ANGLE_ENABLE_ASSERTS=1")
+  fi
+  [ "$EN_VULKAN" = 1 ] && DEFINES+=("ANGLE_ENABLE_VULKAN=1")
+  [ "$EN_GL" = 1 ] && DEFINES+=("ANGLE_ENABLE_GL=1")
+  [ "$EN_GLSL" = 1 ] && DEFINES+=("ANGLE_ENABLE_GLSL=1")
+  [ "$EN_ESSL" = 1 ] && DEFINES+=("ANGLE_ENABLE_ESSL=1")
+  [ "$EN_METAL" = 1 ] && DEFINES+=("ANGLE_ENABLE_METAL=1")
+  [ "$EN_MSL" = 1 ] && DEFINES+=("ANGLE_ENABLE_MSL=1")
+  pbool angle_enable_trace false && DEFINES+=("ANGLE_ENABLE_TRACE=1")
+  pbool angle_enable_perf_counter_output false && DEFINES+=("ANGLE_ENABLE_PERF_COUNTER_OUTPUT=1")
   [ "$EN_EXPLICIT_CONTEXT" = 1 ] && DEFINES+=("ANGLE_ENABLE_EXPLICIT_CONTEXT=1")
   [ "$FRAME_CAPTURE" = 1 ] && DEFINES+=("ANGLE_HAS_RAPIDJSON=1")
   pbool dcheck_always_on false && DEFINES+=("DCHECK_ALWAYS_ON=1")
@@ -1535,10 +1540,6 @@ gen_cmake() {
     fi
   fi
   if pbool is_debug false; then DEFINES+=(NDEBUG=0); else DEFINES+=(NDEBUG=1); fi
-  if pbool angle_assert_always_on false && [ "$MODE" = release ]; then
-    for d in "${DEFINES[@]}"; do [ "$d" = "ANGLE_ENABLE_ASSERTS=1" ] && continue 2; done
-    DEFINES+=(ANGLE_ENABLE_ASSERTS=1)
-  fi
 
   # ---- 链接库 ----
   LIBS=()
@@ -1676,6 +1677,8 @@ target_include_directories(angle_volk PRIVATE
 EOF
       if [ "$PLATFORM" = ios ]; then
         echo "target_compile_definitions(angle_volk PRIVATE VK_USE_PLATFORM_METAL_EXT=1)"
+      elif [ "$PLATFORM" = android ]; then
+        echo "target_compile_definitions(angle_volk PRIVATE VK_USE_PLATFORM_ANDROID_KHR=1)"
       fi
       cat <<'EOF'
 

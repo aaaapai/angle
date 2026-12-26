@@ -30,6 +30,29 @@ static void InsertExtensionString(const std::string &extension,
 namespace gl
 {
 
+namespace
+{
+
+angle::FormatID GetFormatIDForInternalFormat(GLenum internalFormat)
+{
+    angle::FormatID formatID = angle::Format::InternalFormatToID(internalFormat);
+    if (formatID == angle::FormatID::NONE)
+    {
+        // Some compatibility formats exist in the internal format map only as aliases of a real
+        // sized format (for example GL_R3_G3_B2 is emulated with GL_RGB8). Resolve those aliases
+        // so they use the same texture caps as the canonical format.
+        const InternalFormat &formatInfo = GetSizedInternalFormatInfo(internalFormat);
+        if (formatInfo.sizedInternalFormat != GL_NONE &&
+            formatInfo.sizedInternalFormat != internalFormat)
+        {
+            formatID = angle::Format::InternalFormatToID(formatInfo.sizedInternalFormat);
+        }
+    }
+    return formatID;
+}
+
+}  // namespace
+
 TextureCaps::TextureCaps() = default;
 
 TextureCaps::TextureCaps(const TextureCaps &other) = default;
@@ -69,7 +92,7 @@ TextureCapsMap::~TextureCapsMap() {}
 
 void TextureCapsMap::insert(GLenum internalFormat, const TextureCaps &caps)
 {
-    angle::FormatID formatID = angle::Format::InternalFormatToID(internalFormat);
+    angle::FormatID formatID = GetFormatIDForInternalFormat(internalFormat);
     get(formatID)            = caps;
 }
 
@@ -80,7 +103,7 @@ void TextureCapsMap::clear()
 
 const TextureCaps &TextureCapsMap::get(GLenum internalFormat) const
 {
-    angle::FormatID formatID = angle::Format::InternalFormatToID(internalFormat);
+    angle::FormatID formatID = GetFormatIDForInternalFormat(internalFormat);
     return get(formatID);
 }
 

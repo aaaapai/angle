@@ -11,6 +11,7 @@
 
 #include <array>
 
+#include "common/gl_enum_utils.h"
 #include "common/span.h"
 #include "common/spirv/spirv_instruction_builder_autogen.h"
 #include "common/unsafe_buffers.h"
@@ -3230,7 +3231,7 @@ angle::Result UtilsVk::clearImage(ContextVk *contextVk,
                                        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
     {
         WARN() << "clearImage requires a renderable color format ("
-               << dstActualFormat.name << ")";
+               << gl::GLinternalFormatToString(dstActualFormat.glInternalFormat) << ")";
         return angle::Result::Continue;
     }
 

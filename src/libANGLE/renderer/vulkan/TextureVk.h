@@ -240,6 +240,10 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
 
     void releaseOwnershipOfImage(const gl::Context *context);
 
+    // Aggressive memory trim: release the backing image.  The image is recreated lazily if used
+    // again, with undefined contents.
+    void releaseImage(ContextVk *contextVk);
+
     const vk::ImageView &getReadImageView(GLenum srgbDecode,
                                           bool texelFetchStaticUse,
                                           bool samplerExternal2DY2YEXT) const;
@@ -535,7 +539,6 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
                             ImageMipLevels mipLevels);
     // Initialize the image with enabled mipmap level counts if not already.
     angle::Result ensureImageInitialized(ContextVk *contextVk, ImageMipLevels mipLevels);
-    void releaseImage(ContextVk *contextVk);
     void releaseImageViews(ContextVk *contextVk);
     void releaseStagedUpdates(ContextVk *contextVk);
     uint32_t getMipLevelCount(ImageMipLevels mipLevels) const;

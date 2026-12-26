@@ -109,6 +109,7 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     angle::Result flush(const gl::Context *context) override;
     angle::Result finish(const gl::Context *context) override;
     angle::Result finishImmutable(const gl::Context *context) override;
+    void trimMemory(const gl::Context *context, gl::MemoryTrimLevel trimLevel) override;
 
     // Drawing methods.
     angle::Result drawArrays(const gl::Context *context,
@@ -1005,6 +1006,16 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     void updateCurrentActiveStreamingAttribsMask(const gl::Context *context);
     
     void clearAllGarbage();
+
+    // Memory-pressure escalation:
+    //  - cleans completed/unsubmitted garbage and prunes buffer pools first;
+    //  - Medium additionally waits for GPU work and clears render-pass cache;
+    //  - High aggressively releases live texture images (contents are lost; callers are warned).
+    void trimMemoryInternal(gl::MemoryTrimLevel trimLevel, bool forceWarning);
+
+    // Marks the context lost so the application must recreate it; used as the last resort when
+    // memory cannot be recovered by trimming.
+    void forceContextLostForOutOfMemory();
 
   private:
     // Dirty bits.

@@ -304,6 +304,9 @@ void Renderer::ensureCapsInitialized() const
     // Enable GL_EXT_buffer_storage
     mNativeExtensions.bufferStorageEXT = true;
 
+    // Enable GL_ANGLE_trim_memory
+    mNativeExtensions.trimMemoryANGLE = true;
+
     // If the BC compression formats device feature is not explicitly enabled, ensure that either
     // all S3TC formats are supported or none to guarantee availability of their sRGB variants.
     if (mPhysicalDeviceFeatures.textureCompressionBC == VK_FALSE)

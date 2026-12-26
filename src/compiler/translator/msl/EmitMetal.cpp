@@ -22,6 +22,7 @@
 #include "compiler/translator/msl/RewritePipelines.h"
 #include "compiler/translator/msl/TranslatorMSL.h"
 #include "compiler/translator/tree_util/IntermTraverse.h"
+#include "compiler/translator/tree_ops/RewriteAtomicCounters.h"
 #include "common/hash_containers.h"
 
 using namespace sh;
@@ -2283,15 +2284,24 @@ void GenMetalTraverser::emitFunctionParameter(const TFunction &func, const TVari
         type.getBasicType() == TBasicType::EbtInterfaceBlock)
     {
         const TInterfaceBlock *ib = type.getInterfaceBlock();
+        const bool isAtomicCountersBlock = ib->name() == sh::kAtomicCountersBlockName;
         mOut << "device ";
         emitBlockNameOf(*ib);
         mOut << " *";
         emitNameOf(param);
-        // SSBO slots start at the compute SSBO binding index and grow with the block's binding
-        mOut << " [[buffer(" << (mSSBOBindingIndexStart + ib->blockBinding()) << ")]]";
+        // SSBO slots start at the compute SSBO binding index and grow with the block's binding.
+        // The emulated atomic counter block uses a dedicated slot reserved by the backend.
+        const uint32_t bufferIndex =
+            isAtomicCountersBlock
+                ? static_cast<uint32_t>(mCompileOptions.metal.atomicCounterBindingIndex)
+                : (mSSBOBindingIndexStart + ib->blockBinding());
+        mOut << " [[buffer(" << bufferIndex << ")]]";
 
-        TranslatorMetalReflection *reflection = mtl::getTranslatorMetalReflection(&mCompiler);
-        reflection->addInterfaceBlockBinding(ib->name().data(), ib->blockBinding());
+        if (!isAtomicCountersBlock)
+        {
+            TranslatorMetalReflection *reflection = mtl::getTranslatorMetalReflection(&mCompiler);
+            reflection->addInterfaceBlockBinding(ib->name().data(), ib->blockBinding());
+        }
         return;
     }
 

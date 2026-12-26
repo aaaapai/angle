@@ -26,7 +26,8 @@ constexpr ImmutableString kAtomicCountersBlockName = ImmutableString("ANGLEAtomi
                                          TIntermBlock *root,
                                          TSymbolTable *symbolTable,
                                          const TIntermTyped *acbBufferOffsets,
-                                         const TVariable **atomicCountersOut);
+                                         const TVariable **atomicCountersOut,
+                                         bool singleBinding = false);
 }  // namespace sh
 
 #endif  // COMPILER_TRANSLATOR_TREEOPS_REWRITEATOMICCOUNTERS_H_

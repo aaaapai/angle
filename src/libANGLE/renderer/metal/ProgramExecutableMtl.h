@@ -201,11 +201,18 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
                                         const mtl::BufferRef &indirectBuffer,
                                         size_t indirectBufferOffset);
 
+    // Link a program pipeline executable from the per-stage separable program MSL info.
+    angle::Result linkForProgramPipeline(
+        ContextMtl *context,
+        const gl::ShaderMap<gl::SharedCompiledShaderState> &attachedShaders);
+
   private:
     // Bind every active shader storage block at its shader-declared binding slot.
     // Used by both glDispatchCompute and glDispatchComputeIndirect.
     angle::Result bindShaderStorageBuffers(ContextMtl *context,
                                            mtl::ComputeCommandEncoder *cmdEncoder);
+    angle::Result bindAtomicCounterBuffer(ContextMtl *context,
+                                          mtl::ComputeCommandEncoder *cmdEncoder);
     friend class ProgramMtl;
 
     void reset(ContextMtl *context);

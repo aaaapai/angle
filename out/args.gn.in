@@ -232,10 +232,10 @@ angle_enable_vulkan_api_dump_layer = true       # 编译 API 转储层（运行�
 angle_enable_unwind_backtrace_support = true    # 错误附带调用栈
 
 # --- 跟踪与日志：全量开启，不走 logcat ---
-angle_enable_trace = true                       # 记录每条 GLES/EGL API 命令
+angle_enable_trace = false                       # 记录每条 GLES/EGL API 命令
 angle_enable_trace_events = true                # 启用 Perfetto/platform trace events
 angle_enable_trace_android_logcat = false       # 明确切断 logcat 路径
-angle_always_log_info = true                    # 输出 INFO 级上下文，淹没关键错误也接受
+angle_always_log_info = false                    # 输出 INFO 级上下文，淹没关键错误也接受
 
 # --- 帧捕获（RenderDoc 依赖 Vulkan 验证层）---
 angle_enable_renderdoc = true                   # 编译 RenderDoc 捕获支持

@@ -78,7 +78,8 @@ TIntermTyped *CreateUniformBufferOffset(const TIntermTyped *uniformBufferOffsets
 
 TIntermBinary *CreateAtomicCounterRef(TIntermTyped *atomicCounterExpression,
                                       const TVariable *atomicCounters,
-                                      const TIntermTyped *uniformBufferOffsets)
+                                      const TIntermTyped *uniformBufferOffsets,
+                                      bool singleBinding)
 {
     // The atomic counters storage buffer declaration looks as such:
     //
@@ -147,7 +148,9 @@ TIntermBinary *CreateAtomicCounterRef(TIntermTyped *atomicCounterExpression,
 
     offset += atomicCounterConstIndex;
 
-    TIntermTyped *index = CreateUniformBufferOffset(uniformBufferOffsets, binding);
+    TIntermTyped *index = uniformBufferOffsets != nullptr
+                               ? CreateUniformBufferOffset(uniformBufferOffsets, binding)
+                               : CreateUIntNode(0);
     if (atomicCounterIndex != nullptr)
     {
         index = new TIntermBinary(EOpAdd, index, atomicCounterIndex);
@@ -164,8 +167,8 @@ TIntermBinary *CreateAtomicCounterRef(TIntermTyped *atomicCounterExpression,
     TIntermSymbol *atomicCountersRef = new TIntermSymbol(atomicCounters);
 
     // atomicCounters[binding]
-    TIntermBinary *countersBlock =
-        new TIntermBinary(EOpIndexDirect, atomicCountersRef, CreateIndexNode(binding));
+    TIntermBinary *countersBlock = new TIntermBinary(
+        EOpIndexDirect, atomicCountersRef, CreateIndexNode(singleBinding ? 0 : binding));
 
     // atomicCounters[binding].counters
     TIntermBinary *counters =
@@ -183,10 +186,12 @@ class RewriteAtomicCountersTraverser : public TIntermTraverser
   public:
     RewriteAtomicCountersTraverser(TSymbolTable *symbolTable,
                                    const TVariable *atomicCounters,
-                                   const TIntermTyped *acbBufferOffsets)
+                                   const TIntermTyped *acbBufferOffsets,
+                                   bool singleBinding)
         : TIntermTraverser(true, false, false, symbolTable),
           mAtomicCounters(atomicCounters),
-          mAcbBufferOffsets(acbBufferOffsets)
+          mAcbBufferOffsets(acbBufferOffsets),
+          mSingleBinding(singleBinding)
     {}
 
     bool visitDeclaration(Visit visit, TIntermDeclaration *node) override
@@ -277,7 +282,7 @@ class RewriteAtomicCountersTraverser : public TIntermTraverser
 
         TIntermTyped *param = (*node->getSequence())[0]->getAsTyped();
         TIntermSequence args;
-        args.push_back(CreateAtomicCounterRef(param, mAtomicCounters, mAcbBufferOffsets));
+        args.push_back(CreateAtomicCounterRef(param, mAtomicCounters, mAcbBufferOffsets, mSingleBinding));
 
         if (op == EOpAtomicCompSwap)
         {
@@ -337,7 +342,7 @@ class RewriteAtomicCountersTraverser : public TIntermTraverser
     
             TIntermSequence substituteArguments;
             substituteArguments.push_back(
-                CreateAtomicCounterRef(param, mAtomicCounters, mAcbBufferOffsets));
+                CreateAtomicCounterRef(param, mAtomicCounters, mAcbBufferOffsets, mSingleBinding));
             substituteArguments.push_back(CreateUIntNode(valueChange));
 
             TIntermTyped *substituteCall =
@@ -396,7 +401,7 @@ class RewriteAtomicCountersTraverser : public TIntermTraverser
         TIntermTyped *param = (*node->getSequence())[0]->getAsTyped();
         TIntermSequence substituteArguments;
         substituteArguments.push_back(
-            CreateAtomicCounterRef(param, mAtomicCounters, mAcbBufferOffsets));
+            CreateAtomicCounterRef(param, mAtomicCounters, mAcbBufferOffsets, mSingleBinding));
 
         if (op == EOpAtomicCounterCompSwap)
         {
@@ -426,6 +431,29 @@ class RewriteAtomicCountersTraverser : public TIntermTraverser
 
     const TVariable *mAtomicCounters;
     const TIntermTyped *mAcbBufferOffsets;
+    const bool mSingleBinding;
+};
+
+class AtomicCounterDetector : public TIntermTraverser
+{
+  public:
+    AtomicCounterDetector() : TIntermTraverser(true, false, false, nullptr) {}
+
+    bool visitDeclaration(Visit visit, TIntermDeclaration *node) override
+    {
+        const TIntermSequence &sequence = *(node->getSequence());
+        if (!sequence.empty())
+        {
+            const TIntermTyped *variable = sequence.front()->getAsTyped();
+            if (variable != nullptr && variable->getType().isAtomicCounter())
+            {
+                found = true;
+            }
+        }
+        return true;
+    }
+
+    bool found = false;
 };
 
 }  // anonymous namespace
@@ -434,15 +462,29 @@ bool RewriteAtomicCounters(TCompiler *compiler,
                            TIntermBlock *root,
                            TSymbolTable *symbolTable,
                            const TIntermTyped *acbBufferOffsets,
-                           const TVariable **atomicCountersOut)
+                           const TVariable **atomicCountersOut,
+                           bool singleBinding)
 {
+    // Shaders without atomic counters must not gain a spurious storage block.
+    AtomicCounterDetector detector;
+    root->traverse(&detector);
+    if (!detector.found)
+    {
+        if (atomicCountersOut)
+        {
+            *atomicCountersOut = nullptr;
+        }
+        return true;
+    }
+
     const TVariable *atomicCounters = DeclareAtomicCountersBuffers(root, symbolTable);
     if (atomicCountersOut)
     {
         *atomicCountersOut = atomicCounters;
     }
 
-    RewriteAtomicCountersTraverser traverser(symbolTable, atomicCounters, acbBufferOffsets);
+    RewriteAtomicCountersTraverser traverser(symbolTable, atomicCounters, acbBufferOffsets,
+                                             singleBinding);
     root->traverse(&traverser);
     return traverser.updateTree(compiler, root);
 }

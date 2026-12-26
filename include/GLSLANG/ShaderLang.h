@@ -91,6 +91,8 @@ struct ShCompileOptionsMetal
     int UBOArgumentBufferBindingIndex = 0;
     // First buffer binding index available for compute shader SSBOs:
     int ssboBindingIndexStart = 0;
+    // Dedicated buffer binding index used for the emulated atomic counter block:
+    int atomicCounterBindingIndex = 0;
 
     // Emulate sample_compare with gradients in shadow textureGrad functions by converting the
     // gradients to an explicit level of detail.

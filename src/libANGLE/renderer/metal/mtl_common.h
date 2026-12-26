@@ -175,6 +175,10 @@ constexpr uint32_t kUBOArgumentBufferBindingIndex = kTransformFeedbackBindingInd
 // UBO argument buffer can grow later if needed.
 constexpr uint32_t kSSBOBindingIndexStart = kUBOArgumentBufferBindingIndex + 2;
 constexpr uint32_t kMaxShaderSSBOs        = kMaxShaderBuffers - kSSBOBindingIndexStart;
+// Emulated atomic counter buffers are bound through a single storage buffer at the last SSBO
+// slot, so that slot is not advertised as a user SSBO binding.
+constexpr uint32_t kAtomicCounterBindingIndex = kSSBOBindingIndexStart + kMaxShaderSSBOs - 1;
+constexpr uint32_t kMaxShaderStorageBuffers   = kMaxShaderSSBOs - 1;
 
 constexpr uint32_t kStencilMaskAll = 0xff;  // Only 8 bits stencil is supported
 

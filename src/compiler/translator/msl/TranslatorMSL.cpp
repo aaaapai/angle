@@ -25,6 +25,7 @@
 #include "compiler/translator/tree_ops/ReduceInterfaceBlocks.h"
 #include "compiler/translator/tree_ops/RewriteArrayOfArrayOfOpaqueUniforms.h"
 #include "compiler/translator/tree_ops/RewriteDfdy.h"
+#include "compiler/translator/tree_ops/RewriteAtomicCounters.h"
 #include "compiler/translator/tree_ops/RewriteStructSamplers.h"
 #include "compiler/translator/tree_ops/UseGeneratedNamesForAnonymousStructs.h"
 #include "compiler/translator/tree_ops/msl/AddExplicitTypeCasts.h"
@@ -1597,6 +1598,17 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
     if (!RewriteOutArgs(*this, *root, symbolEnv))
     {
         return false;
+    }
+
+    if (getShaderType() == GL_COMPUTE_SHADER)
+    {
+        const TVariable *atomicCounters = nullptr;
+        // Metal has no atomic counter storage class; lower them into a single storage buffer.
+        if (!RewriteAtomicCounters(this, root, &getSymbolTable(), nullptr, &atomicCounters,
+                                   /*singleBinding=*/true))
+        {
+            return false;
+        }
     }
     if (!FixTypeConstructors(*this, symbolEnv, *root))
     {

@@ -8632,14 +8632,6 @@ bool ValidateTexStorageMultisample(const Context *context,
         return false;
     }
 
-    const TextureCaps &formatCaps = context->getTextureCaps().get(internalFormat);
-    if (!formatCaps.textureAttachment)
-    {
-        ALWAYS_WARN_ONCE("ValidateTexStorageMultisample: internalFormat 0x"
-                         << std::hex << internalFormat << std::dec
-                         << " is not renderable; storage falls back to a renderable format");
-    }
-
     // The ES3.1 spec(section 8.8) states that an INVALID_ENUM error is generated if internalformat
     // is one of the unsized base internalformats listed in table 8.11.
     const InternalFormat &formatInfo = GetSizedInternalFormatInfo(internalFormat);
@@ -8649,10 +8641,36 @@ bool ValidateTexStorageMultisample(const Context *context,
         return false;
     }
 
-    if (static_cast<GLuint>(samples) > formatCaps.sampleCounts.getMaxSamples())
+    if (samples < 0)
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kSamplesOutOfRange);
         return false;
+    }
+
+    // Resolve compatibility aliases (for example GL_R3_G3_B2 emulated as GL_RGB8) so their caps
+    // are looked up through the canonical sized format.
+    const GLenum capsFormat = formatInfo.sizedInternalFormat != GL_NONE
+                                  ? formatInfo.sizedInternalFormat
+                                  : static_cast<GLenum>(internalFormat);
+    const TextureCaps &formatCaps = context->getTextureCaps().get(capsFormat);
+    if (!formatCaps.textureAttachment)
+    {
+        ALWAYS_WARN_ONCE("ValidateTexStorageMultisample: internalFormat 0x"
+                         << std::hex << internalFormat << std::dec
+                         << " is not renderable; storage falls back to a renderable format");
+    }
+
+    // Compatibility: clamp unsupported sample counts in the texture storage path rather than
+    // generating GL_INVALID_OPERATION. The storage path selects the nearest supported count.
+    const GLuint maxSamples  = formatCaps.sampleCounts.getMaxSamples();
+    GLsizei effectiveSamples = samples;
+    if (static_cast<GLuint>(samples) > maxSamples)
+    {
+        ALWAYS_WARN_ONCE("ValidateTexStorageMultisample: samples "
+                         << samples << " exceeds maximum supported sample count " << maxSamples
+                         << " for internalFormat 0x" << std::hex << internalFormat << std::dec
+                         << "; clamping to a supported sample count");
+        effectiveSamples = maxSamples > 0 ? static_cast<GLsizei>(maxSamples) : 1;
     }
 
     Texture *texture = context->getTextureByType(target);
@@ -8668,8 +8686,8 @@ bool ValidateTexStorageMultisample(const Context *context,
         return false;
     }
 
-    if (!ValidImageAllocationSize(context, entryPoint, target, width, height, depth, samples,
-                                  internalFormat))
+    if (!ValidImageAllocationSize(context, entryPoint, target, width, height, depth,
+                                  effectiveSamples, capsFormat))
     {
         // Error already generated.
         return false;

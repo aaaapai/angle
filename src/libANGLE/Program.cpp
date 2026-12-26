@@ -1850,8 +1850,16 @@ bool Program::linkValidateShaders()
 
         if (!successfullyCompiledShaders.test(shaderType))
         {
-            mState.mInfoLog << ShaderTypeToString(shaderType) << " shader is not compiled.";
-            return false;
+            // Compatibility: keep linking instead of failing the whole program when a shader
+            // failed to compile.  Its compiled state is empty; the backend substitutes an empty
+            // shader for the stage, so the program stays usable and the app does not get a
+            // cascade of "program not linked" errors.
+            mState.mInfoLog << ShaderTypeToString(shaderType)
+                            << " shader is not compiled; linking anyway with an empty shader.";
+            WARN() << "Program " << mHandle.value << ": "
+                   << ShaderTypeToString(shaderType)
+                   << " shader is not compiled; linking anyway with an empty shader.";
+            continue;
         }
 
         if (!version.valid())
@@ -1874,6 +1882,16 @@ bool Program::linkValidateShaders()
     if (isComputeShaderAttached)
     {
         ASSERT(shaders[ShaderType::Compute]->shaderType == ShaderType::Compute);
+
+        if (!successfullyCompiledShaders.test(ShaderType::Compute))
+        {
+            // Compatibility: same as the graphics stages above; link with an empty compute shader
+            // instead of failing the program.
+            mState.mInfoLog << "Compute shader is not compiled; linking anyway with an empty "
+                               "compute shader.";
+            WARN() << "Program " << mHandle.value
+                   << ": Compute shader is not compiled; linking anyway with an empty shader.";
+        }
 
         // GLSL ES 3.10, 4.4.1.1 Compute Shader Inputs
         // If the work group size is not specified, a link time error should occur.

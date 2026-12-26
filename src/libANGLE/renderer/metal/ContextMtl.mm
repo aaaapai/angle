@@ -26,6 +26,7 @@
 #include "libANGLE/renderer/metal/FrameBufferMtl.h"
 #include "libANGLE/renderer/metal/ProgramExecutableMtl.h"
 #include "libANGLE/renderer/metal/ProgramMtl.h"
+#include "libANGLE/renderer/metal/ProgramPipelineMtl.h"
 #include "libANGLE/renderer/metal/QueryMtl.h"
 #include "libANGLE/renderer/metal/RenderBufferMtl.h"
 #include "libANGLE/renderer/metal/RenderTargetMtl.h"
@@ -1756,9 +1757,7 @@ SamplerImpl *ContextMtl::createSampler(const gl::SamplerState &state)
 // Program Pipeline object creation
 ProgramPipelineImpl *ContextMtl::createProgramPipeline(const gl::ProgramPipelineState &data)
 {
-    // NOTE(hqle): Metal builds monolithic pipelines; program pipeline objects are not supported.
-    WARN() << "Program pipelines are not supported on the Metal backend.";
-    return nullptr;
+    return new ProgramPipelineMtl(data);
 }
 
 // Memory object creation.
