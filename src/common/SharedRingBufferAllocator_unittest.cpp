@@ -36,6 +36,18 @@ TEST(SharedRingBufferAllocatorTest, AllocateAndReset)
     EXPECT_EQ(allocator.getUsedBlockCount(), 0u);
 }
 
+TEST(SharedRingBufferAllocatorTest, HandleDestructorReleasesBlocks)
+{
+    SharedRingBufferAllocator allocator(kTestBlockSize, kTestBlockCount);
+    {
+        SharedRingBufferAllocator::Handle handle;
+        handle.initialize(&allocator);
+        ASSERT_NE(handle.fastAllocate(kTestBlockSize * 2), nullptr);
+        EXPECT_EQ(allocator.getUsedBlockCount(), 2u);
+    }
+    EXPECT_EQ(allocator.getUsedBlockCount(), 0u);
+}
+
 TEST(SharedRingBufferAllocatorTest, HandlesReleaseIndependently)
 {
     SharedRingBufferAllocator allocator(kTestBlockSize, kTestBlockCount);

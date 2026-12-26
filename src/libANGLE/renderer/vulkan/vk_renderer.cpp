@@ -2645,6 +2645,17 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
         vk::ScopedVulkanApiPerfTimer::TryEnable();
     }
 
+#if ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC
+    const std::string enableSharedRingBufferProp = angle::GetEnvironmentVarOrAndroidProperty(
+        "ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC",
+        "debug.angle.enable_vulkan_shared_ring_buffer_cmd_alloc");
+    mSharedCommandBufferAllocatorEnabled = enableSharedRingBufferProp == "1" ||
+                                           enableSharedRingBufferProp == "true" ||
+                                           enableSharedRingBufferProp == "on";
+#else
+    mSharedCommandBufferAllocatorEnabled = false;
+#endif  // ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC
+
     mBlobCacheSizeLimit = GetBlobCacheSizeLimit();
 
     bool canLoadDebugUtils = true;

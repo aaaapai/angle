@@ -42,7 +42,7 @@ class CommandMemoryAllocator final : angle::NonCopyable
     static constexpr size_t kDefaultPoolAllocatorPageSize = 16 * 1024;
 
     angle::PoolAllocator mDedicatedAllocator{kDefaultPoolAllocatorPageSize, 1};
-#if defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
+#if ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC
     angle::SharedRingBufferAllocator::Handle mSharedAllocator;
     bool mUseSharedAllocator = false;
 #endif

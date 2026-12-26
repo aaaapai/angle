@@ -61,6 +61,10 @@ class SecondaryCommandPool final : angle::NonCopyable
     // Idle command buffers ready for reuse. Only accessed on the Context thread.
     std::vector<VkCommandBuffer> mRecycledBuffers;
 
+    // Scratch storage for collected command buffers that cannot be recycled. Reused to avoid
+    // allocating on every SecondaryCommandPool::allocate() call.
+    std::vector<VkCommandBuffer> mBuffersToFree;
+
     // Whether the pool was created with RESET_COMMAND_BUFFER_BIT and can recycle buffers.
     bool mCanRecycle = false;
 
@@ -72,7 +76,7 @@ class SecondaryCommandPool final : angle::NonCopyable
     // Overflow vector to use in cases when FixedQueue is filled.
     std::vector<VkCommandBuffer> mCollectedBuffersOverflow;
     angle::SimpleMutex mOverflowMutex;
-    std::atomic<bool> mHasOverflow;
+    std::atomic<bool> mHasOverflow{false};
 };
 
 }  // namespace vk

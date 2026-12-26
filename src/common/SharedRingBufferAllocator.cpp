@@ -198,11 +198,16 @@ void SharedRingBufferAllocator::freeBlocks(const BlockRange *ranges, size_t rang
 void SharedRingBufferAllocator::release()
 {
     std::lock_guard<angle::SimpleMutex> lock(mMutex);
-    ASSERT(mUsedBlockCount == 0);
+    if (mUsedBlockCount != 0)
+    {
+        // All handles must be reset first. In release builds keep the existing storage intact
+        // instead of clearing state that outstanding handles still reference.
+        ASSERT(mUsedBlockCount == 0);
+        return;
+    }
     mBuffer.reset();
     mUsedBlocks.clear();
-    mNextBlock      = 0;
-    mUsedBlockCount = 0;
+    mNextBlock = 0;
 }
 
 size_t SharedRingBufferAllocator::getUsedBlockCount()

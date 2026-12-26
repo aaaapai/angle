@@ -36,5 +36,6 @@ ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC=1
 
 On Android the equivalent debug property is
 `debug.angle.enable_vulkan_shared_ring_buffer_cmd_alloc=1`. Values `1`, `true`, and `on` enable the
-shared ring; leaving the variable unset or setting `0`, `false`, or `off` uses the dedicated pool
-allocator.
+shared ring; leaving the variable unset or setting any other value uses the dedicated pool
+allocator. The switch is sampled when the renderer is initialized, so it affects all command buffer
+helpers created by that renderer consistently.

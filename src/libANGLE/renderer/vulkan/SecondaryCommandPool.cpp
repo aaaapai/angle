@@ -28,6 +28,7 @@ SecondaryCommandPool::~SecondaryCommandPool()
     ASSERT(mCollectedBuffers.empty());
     ASSERT(mCollectedBuffersOverflow.empty());
     ASSERT(mRecycledBuffers.empty());
+    ASSERT(mBuffersToFree.empty());
 }
 
 angle::Result SecondaryCommandPool::init(ErrorContext *context,
@@ -62,6 +63,7 @@ void SecondaryCommandPool::destroy(VkDevice device)
     mCollectedBuffers.clear();
     mCollectedBuffersOverflow.clear();
     mRecycledBuffers.clear();
+    mBuffersToFree.clear();
     mHasOverflow.store(false, std::memory_order_relaxed);
     mCanRecycle = false;
     mCommandPool.destroy(device);
@@ -124,16 +126,16 @@ void SecondaryCommandPool::recycleCollectedBuffers(VkDevice device)
 {
     ANGLE_TRACE_EVENT0("gpu.angle", "SecondaryCommandPool::recycleCollectedBuffers");
 
-    std::vector<VkCommandBuffer> buffersToFree;
+    mBuffersToFree.clear();
 
-    auto handleCollectedBuffer = [this, &buffersToFree](VkCommandBuffer bufferHandle) {
+    auto handleCollectedBuffer = [this](VkCommandBuffer bufferHandle) {
         if (mCanRecycle && mRecycledBuffers.size() < kMaxRecycledBuffers)
         {
             mRecycledBuffers.emplace_back(bufferHandle);
         }
         else
         {
-            buffersToFree.emplace_back(bufferHandle);
+            mBuffersToFree.emplace_back(bufferHandle);
         }
     };
 
@@ -157,10 +159,11 @@ void SecondaryCommandPool::recycleCollectedBuffers(VkDevice device)
         }
     }
 
-    if (!buffersToFree.empty())
+    if (!mBuffersToFree.empty())
     {
-        mCommandPool.freeCommandBuffers(device, static_cast<uint32_t>(buffersToFree.size()),
-                                        buffersToFree.data());
+        mCommandPool.freeCommandBuffers(device, static_cast<uint32_t>(mBuffersToFree.size()),
+                                        mBuffersToFree.data());
+        mBuffersToFree.clear();
     }
 }
 

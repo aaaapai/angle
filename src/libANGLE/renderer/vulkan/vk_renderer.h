@@ -559,7 +559,7 @@ class Renderer : angle::NonCopyable
 
     angle::SharedRingBufferAllocator *getSharedCommandBufferAllocator()
     {
-        return &mSharedCommandBufferAllocator;
+        return mSharedCommandBufferAllocatorEnabled ? &mSharedCommandBufferAllocator : nullptr;
     }
 
     // Process GPU memory reports
@@ -1159,6 +1159,7 @@ class Renderer : angle::NonCopyable
     // Shared storage for custom secondary command buffers. Declared before the command buffer
     // recyclers so that helpers release their allocations before the allocator is destroyed.
     angle::SharedRingBufferAllocator mSharedCommandBufferAllocator;
+    bool mSharedCommandBufferAllocatorEnabled = false;
 
     // Command buffer pool management.
     vk::CommandBufferRecycler<vk::OutsideRenderPassCommandBufferHelper>

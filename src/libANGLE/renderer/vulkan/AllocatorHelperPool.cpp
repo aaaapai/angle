@@ -10,32 +10,14 @@
 #include "libANGLE/renderer/vulkan/AllocatorHelperPool.h"
 #include "libANGLE/renderer/vulkan/SecondaryCommandBuffer.h"
 
-#include "common/system_utils.h"
-
 namespace rx
 {
 namespace vk
 {
-#if defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
-namespace
-{
-constexpr char kSharedRingBufferEnvVarName[] = "ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC";
-constexpr char kSharedRingBufferAndroidPropertyName[] =
-    "debug.angle.enable_vulkan_shared_ring_buffer_cmd_alloc";
-
-// Runtime opt-in: only explicit truthy values enable the shared ring allocator.
-bool IsSharedRingBufferAllocatorEnabled()
-{
-    const std::string value = angle::GetEnvironmentVarOrAndroidProperty(
-        kSharedRingBufferEnvVarName, kSharedRingBufferAndroidPropertyName);
-    return value == "1" || value == "true" || value == "on";
-}
-}  // namespace
-#endif  // defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
 
 void CommandMemoryAllocator::initialize(angle::SharedRingBufferAllocator *sharedAllocator)
 {
-#if defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
+#if ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC
     mUseSharedAllocator = sharedAllocator != nullptr;
     if (mUseSharedAllocator)
     {
@@ -48,7 +30,7 @@ void CommandMemoryAllocator::initialize(angle::SharedRingBufferAllocator *shared
 
 void CommandMemoryAllocator::reset()
 {
-#if defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
+#if ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC
     if (mUseSharedAllocator)
     {
         mSharedAllocator.reset();
@@ -60,7 +42,7 @@ void CommandMemoryAllocator::reset()
 
 uint8_t *CommandMemoryAllocator::fastAllocate(size_t numBytes)
 {
-#if defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
+#if ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC
     if (mUseSharedAllocator)
     {
         return mSharedAllocator.fastAllocate(numBytes);
@@ -71,11 +53,7 @@ uint8_t *CommandMemoryAllocator::fastAllocate(size_t numBytes)
 
 void CommandBlockAllocator::initialize(angle::SharedRingBufferAllocator *sharedAllocator)
 {
-#if defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
-    mAllocator.initialize(IsSharedRingBufferAllocatorEnabled() ? sharedAllocator : nullptr);
-#else
     mAllocator.initialize(sharedAllocator);
-#endif
 }
 
 void CommandBlockAllocator::resetAllocator()
