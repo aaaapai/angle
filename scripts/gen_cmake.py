@@ -2022,6 +2022,8 @@ def gen_cmake(argv):
 
     cxxstd = 23 if pbool("use_cxx23", False) else 20
     build_type = "Release" if MODE == "release" else "Debug"
+    # 发布构建自动 strip 共享库；debug/fastdebug 默认保留调试符号。
+    strip_release = pbool("enable_stripping", False) and pbool("strip_debug_info", False)
     libcxx_link_targets = ""
 
     w("# 自动生成，请勿手工修改。")
@@ -2363,6 +2365,17 @@ def gen_cmake(argv):
     w("endforeach()")
     w('set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME "EGL%s")' % ANGLE_LIBS_SUFFIX)
     w('set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME "GLESv2%s")' % ANGLE_LIBS_SUFFIX)
+    if strip_release:
+        w("")
+        w("# 发布构建自动 strip 共享库，减少产物体积")
+        w("if(CMAKE_STRIP)")
+        w("  foreach(lib angle_egl_shared angle_glesv2_shared)")
+        w("    add_custom_command(TARGET ${lib} POST_BUILD")
+        w("      COMMAND \"${CMAKE_STRIP}\" \"$<TARGET_FILE:${lib}>\"")
+        w("      COMMENT \"Stripping ${lib}\"")
+        w("      VERBATIM)")
+        w("  endforeach()")
+        w("endif()")
 
     out_dir = os.path.dirname(os.path.abspath(OUT))
     os.makedirs(out_dir, exist_ok=True)

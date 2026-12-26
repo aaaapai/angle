@@ -351,10 +351,6 @@ angle_enable_glsl = true
 angle_enable_essl = true
 
 
-# iOS 不 strip framework，保留完整符号
-enable_stripping = false
-strip_debug_info = false
-
 # iOS ldflags
 angle_extra_ldflags = [
   "-fuse-ld=lld",
