@@ -909,6 +909,11 @@ fetch_deps() {
   map_url_to_github() {
     local u="$1"
     MAPPED_IS_GH=0
+    if [[ "$u" == https://github.com/* ]]; then
+      MAPPED_URL="$u"
+      MAPPED_IS_GH=1
+      return 0
+    fi
     if [[ "$u" =~ ^https://chromium\.googlesource\.com/external/github\.com/(.+)$ ]]; then
       local p="${BASH_REMATCH[1]}"
       p="${p%.git}"
@@ -944,19 +949,6 @@ fetch_deps() {
     MAPPED_IS_GH=0
   }
 
-  googlesource_mirror_url() {
-    local u="$1"
-    if [[ "$u" == https://github.com/* ]]; then
-      local rest="${u#https://github.com/}"
-      rest="${rest%.git}"
-      if [[ "$rest" == */* && "${rest#*/}" != */* ]]; then
-        printf 'https://chromium.googlesource.com/external/github.com/%s' "$rest"
-        return 0
-      fi
-    fi
-    return 1
-  }
-
   pinned_sha() {
     local p="$1" line
     line=$(git ls-tree HEAD -- "$p" 2>/dev/null | head -1 || true)
@@ -965,6 +957,47 @@ fetch_deps() {
       return 0
     fi
     return 1
+  }
+
+  # GitHub 仓库：直接浅克隆默认分支，不经过 chromium.googlesource.com
+  clone_github_default() {
+    local p="$1" u="$2"
+    local full="$REPO_ROOT/$p"
+
+    if [ -e "$full" ] && [ ! -e "$full/.git" ]; then
+      echo "[clean] $p: 目录不是有效 git 仓库，重置"
+      rm -rf "$full"
+    fi
+    if [ -e "$full" ] && [ "$FORCE_DEPS" = 1 ]; then
+      echo "[reset] $p"
+      rm -rf "$full"
+    fi
+
+    git config "submodule.$p.url" "$u" >/dev/null 2>&1 || true
+
+    if [ -e "$full/.git" ]; then
+      echo "[update] $p <- $u (默认分支)"
+      if git -C "$full" remote set-url origin "$u" >/dev/null 2>&1 || \
+         git -C "$full" remote add origin "$u" >/dev/null 2>&1; then
+        if git -C "$full" fetch --depth 1 origin HEAD >/dev/null 2>&1 && \
+           git -C "$full" reset --hard -q FETCH_HEAD >/dev/null 2>&1; then
+          echo "[ok] $p @ $(git -C "$full" rev-parse --short HEAD) (默认分支)"
+          return 0
+        fi
+      fi
+      echo "[warn] $p: 更新默认分支失败，沿用现有版本" >&2
+      return 0
+    fi
+
+    mkdir -p "$(dirname "$full")"
+    echo "[clone] $p <- $u (默认分支, depth 1)"
+    if ! git clone --depth 1 "$u" "$full" >/dev/null 2>&1; then
+      rm -rf "$full"
+      echo "[fail] $p: git clone 失败" >&2
+      return 1
+    fi
+    echo "[ok] $p @ $(git -C "$full" rev-parse --short HEAD) (默认分支)"
+    return 0
   }
 
   already_ok() {
@@ -1054,11 +1087,15 @@ fetch_deps() {
     if ! evaluate_condition "$cond"; then
       continue
     fi
-    if ! sha=$(pinned_sha "$path"); then
-      echo "[skip] $path: 索引中无 pinned SHA"
-      continue
-    fi
     map_url_to_github "${MOD_URL[$path]}"
+    if [ "$MAPPED_IS_GH" = 1 ]; then
+      sha="default"
+    else
+      if ! sha=$(pinned_sha "$path"); then
+        echo "[skip] $path: 索引中无 pinned SHA"
+        continue
+      fi
+    fi
     SEL_PATH[$idx]="$path"
     SEL_URL[$idx]="$MAPPED_URL"
     SEL_SHA[$idx]="$sha"
@@ -1069,27 +1106,34 @@ fetch_deps() {
   echo "=== 计划拉取 ${idx} 个 submodule (platform=${PLATFORM} arch=${ARCH} mode=${MODE}) ==="
   local i tag
   for ((i = 0; i < idx; i++)); do
-    if [ "${SEL_GH[$i]}" = 1 ]; then tag="github"; else tag="gs    "; fi
-    printf '  [%s] %-44s %s  %s\n' "$tag" "${SEL_PATH[$i]}" "${SEL_SHA[$i]:0:10}" "${SEL_URL[$i]}"
+    if [ "${SEL_GH[$i]}" = 1 ]; then
+      tag="github"
+      printf '  [%s] %-44s %-8s %s\n' "$tag" "${SEL_PATH[$i]}" "main" "${SEL_URL[$i]}"
+    else
+      tag="gs    "
+      printf '  [%s] %-44s %s  %s\n' "$tag" "${SEL_PATH[$i]}" "${SEL_SHA[$i]:0:10}" "${SEL_URL[$i]}"
+    fi
   done
 
   if [ "${DEPS_LIST:-0}" = "1" ]; then
     return 0
   fi
 
-  local ok=0 failed=0 mirror
+  local ok=0 failed=0
   for ((i = 0; i < idx; i++)); do
     path="${SEL_PATH[$i]}"; url="${SEL_URL[$i]}"; sha="${SEL_SHA[$i]}"
-    if clone_submodule "$path" "$url" "$sha"; then
-      ok=$((ok + 1))
-      continue
-    fi
-    # GitHub 缺 pinned commit 时回退 chromium external/github.com 镜像
-    if mirror=$(googlesource_mirror_url "$url") && clone_submodule "$path" "$mirror" "$sha"; then
-      echo "[mirror] $path: 改用 chromium 镜像"
-      ok=$((ok + 1))
+    if [ "${SEL_GH[$i]}" = 1 ]; then
+      if clone_github_default "$path" "$url"; then
+        ok=$((ok + 1))
+      else
+        failed=$((failed + 1))
+      fi
     else
-      failed=$((failed + 1))
+      if clone_submodule "$path" "$url" "$sha"; then
+        ok=$((ok + 1))
+      else
+        failed=$((failed + 1))
+      fi
     fi
   done
   echo ""
