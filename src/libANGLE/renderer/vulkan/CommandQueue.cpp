@@ -24,53 +24,20 @@ namespace vk
 namespace
 {
 constexpr bool kOutputVmaStatsString = false;
-VkDeviceSize GetBufferSuballocationGarbageSize()
-{
-    const std::string env = angle::GetEnvironmentVar("ANGLE_BUFFER_SUBALLOC_GARBAGE_SIZE");
-    if (!env.empty())
-    {
-        char *end = nullptr;
-        const unsigned long long value = std::strtoull(env.c_str(), &end, 0);
-        if (end != env.c_str() && *end == '\0' && value > 0)
-        {
-            return static_cast<VkDeviceSize>(value);
-        }
-    }
-    return 15 * 1024 * 1024;
-}
-const VkDeviceSize kMaxBufferSuballocationGarbageSize = GetBufferSuballocationGarbageSize();
-
-size_t GetCommandQueueLimitFromEnv(const char *name, size_t defaultValue)
-{
-    const std::string env = angle::GetEnvironmentVar(name);
-    if (env.empty())
-    {
-        return defaultValue;
-    }
-
-    char *end = nullptr;
-    errno     = 0;
-    const unsigned long long value = std::strtoull(env.c_str(), &end, 0);
-    if (errno != 0 || end == env.c_str() || *end != '\0' || value == 0 ||
-        value > std::numeric_limits<size_t>::max())
-    {
-        return defaultValue;
-    }
-    return static_cast<size_t>(value);
-}
+// Memory-safety bounds, not performance tuning knobs: they bound how many command batches can be
+// kept alive and how much suballocation garbage can accumulate before it must be reclaimed.
+// The queue limits are fixed to the defaults so no manual environment tuning is needed.
+constexpr VkDeviceSize kMaxBufferSuballocationGarbageSize = 15 * 1024 * 1024;
 
 size_t GetInFlightCommandsLimit()
 {
-    return GetCommandQueueLimitFromEnv("ANGLE_MAX_IN_FLIGHT_COMMANDS",
-                                       kDefaultInFlightCommandsLimit);
+    return kDefaultInFlightCommandsLimit;
 }
 
 size_t GetMaxFinishedCommandsLimit(size_t inFlightCommandsLimit)
 {
-    const size_t limit = GetCommandQueueLimitFromEnv("ANGLE_MAX_FINISHED_COMMANDS",
-                                                     kDefaultMaxFinishedCommandsLimit);
     // The finished queue must be able to hold every in-flight batch.
-    return std::max(limit, inFlightCommandsLimit);
+    return std::max(kDefaultMaxFinishedCommandsLimit, inFlightCommandsLimit);
 }
 
 void InitializeSubmitInfo(VkSubmitInfo *submitInfo,

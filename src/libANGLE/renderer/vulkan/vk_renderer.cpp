@@ -147,6 +147,8 @@ constexpr angle::PackedEnumMap<QueueSubmitReason, const char *> kQueueSubmitReas
      "Queue submission imminent due to exceeding the threshold for render pass command count"},
     {QueueSubmitReason::RenderPassCommandLimitReached,
      "Queue submission imminent due to exceeding write command limit at draw time"},
+    {QueueSubmitReason::PacingGpuQueueDrained,
+     "Queue submission due to GPU queue drain at render pass boundary (self-paced submission)"},
     {QueueSubmitReason::BufferToImageUpdateLimitReached,
      "Queue submission imminent due to exceeding buffer-to-image update size limit"},
     {QueueSubmitReason::ForceSubmitStagedTexture,
@@ -5331,21 +5333,9 @@ void Renderer::calculatePendingGarbageSizeLimit()
         }
     }
 
-    // We set the limit to a portion of the heap size we found. The coefficient can be overridden
-    // once at startup for A/B testing.
-    float kGarbageSizeLimitCoefficient = 0.08f;
-    {
-        const std::string env = angle::GetEnvironmentVar("ANGLE_GARBAGE_SIZE_LIMIT_COEFF");
-        if (!env.empty())
-        {
-            char *end = nullptr;
-            const float value = std::strtof(env.c_str(), &end);
-            if (end != env.c_str() && *end == '\0' && value > 0.0f)
-            {
-                kGarbageSizeLimitCoefficient = value;
-            }
-        }
-    }
+    // Memory-safety bound scaled to the largest device heap: pending garbage above this size
+    // triggers cleanup/submission.  This is not a scheduling threshold; it scales with VRAM.
+    constexpr float kGarbageSizeLimitCoefficient = 0.08f;
     mPendingGarbageSizeLimit =
         static_cast<VkDeviceSize>(maxHeapSize * kGarbageSizeLimitCoefficient);
 }

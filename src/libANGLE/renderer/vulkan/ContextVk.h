@@ -994,6 +994,13 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
 
     bool hasExcessPendingGarbage() const;
 
+    // Probes in-flight submissions without blocking and reports whether the GPU queue has drained.
+    // Drives the self-paced submission policy: batches are submitted when the queue is observed
+    // drained, so the batch size adapts to the measured GPU/CPU speed ratio with no render pass
+    // count or command count thresholds.
+    angle::Result isGpuQueueDrained(bool *drainedOut);
+    void UpdateOutsideSerialReserve();
+
     angle::Result onFrameBoundary(const gl::Context *contextGL);
 
     uint32_t getCurrentFrameCount() const { return mShareGroupVk->getCurrentFrameCount(); }
@@ -1829,15 +1836,13 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     VkDeviceSize mTotalBufferToImageCopySize;
     VkDeviceSize mEstimatedPendingImageGarbageSize;
 
-    // The number of render passes since the last submission of all commands.
-    VkDeviceSize mRenderPassCountSinceSubmit;
-
-    // Adaptive submission budget in render passes.  Resets to 1 at every frame boundary (submit
-    // the first render pass early so the GPU starts working while the CPU records the rest of the
-    // frame) and doubles after every automatic budget-triggered submission so long frames coalesce
-    // into fewer, larger submissions.  This replaces manually tuned fixed render-pass/command
-    // count thresholds.
-    uint32_t mRenderPassBatchBudget;
+    // Self-sizing reservation of queue serials for outside-render-pass command buffers.  Outside
+    // commands flushed while a render pass is open must have a smaller serial than the render pass,
+    // so a range below the render pass serial is reserved up front.  The size follows the peak
+    // number of outside flushes observed per render pass instead of a fixed count.
+    uint32_t mOutsideSerialReserve;
+    uint32_t mOutsideSerialReserveUsed;
+    uint32_t mOutsideSerialReservePeak;
 
     // A mix of per-frame and per-run counters.
     angle::PerfMonitorCounterGroupsInfo mPerfMonitorCountersInfo;
@@ -1881,8 +1886,6 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     VulkanCacheStats mVulkanCacheStats;
 
     RangedSerialFactory mOutsideRenderPassSerialFactory;
-
-    uint32_t mCommandsPendingSubmissionCount;
 
     GraphicsDriverUniforms mGraphicsDriverUniforms;
 };

@@ -45,7 +45,6 @@
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -56,32 +55,11 @@ namespace rx
 {
 namespace
 {
-VkDeviceSize GetEnvSizeT(const char *name, VkDeviceSize defaultValue)
-{
-    const std::string env = angle::GetEnvironmentVar(name);
-    if (env.empty())
-    {
-        return defaultValue;
-    }
-    char *end = nullptr;
-    const unsigned long long value = std::strtoull(env.c_str(), &end, 0);
-    return (end != env.c_str() && *end == '\0' && value > 0) ? static_cast<VkDeviceSize>(value)
-                                                              : defaultValue;
-}
-
-// If the total size of copyBufferToImage commands in the outside command buffer reaches the
-// threshold below, the latter is flushed. Overridable at startup for A/B testing.
-static const VkDeviceSize kMaxBufferToImageCopySize =
-    GetEnvSizeT("ANGLE_MAX_BUFFER_TO_IMAGE_COPY_SIZE", 21 * 1024 * 1024);
-// Safety ceiling for the adaptive render-pass submission budget.  The budget itself starts at 1
-// at each frame boundary and doubles on every automatic budget-triggered submission; this ceiling
-// only prevents a single command buffer from growing without bound on pathological frames (host
-// command memory and GPU job duration), it is not a performance tuning knob.
-static constexpr uint32_t kMaxRenderPassBatchBudget = 64;
-// The number of queueSerials we will reserve for outsideRenderPassCommands when we generate one for
-// RenderPassCommands.
-static const size_t kMaxReservedOutsideRenderPassQueueSerials =
-    static_cast<size_t>(GetEnvSizeT("ANGLE_MAX_RESERVED_OUTSIDE_RP_SERIALS", 20));
+// Memory-safety bound for the outside command buffer: once this many bytes of buffer-to-image
+// copies accumulate before a submission, the outside commands are flushed.  This bounds host
+// staging memory and GPU copy job duration; it is not a submission scheduling threshold (the
+// submission pacing itself is derived at runtime from GPU queue drain feedback).
+static constexpr VkDeviceSize kMaxBufferToImageCopySize = 21 * 1024 * 1024;
 
 // Dumping the command stream is disabled by default.
 static constexpr bool kEnableCommandStreamDiagnostics = false;
@@ -966,10 +944,10 @@ ContextVk::ContextVk(const gl::State &state, gl::ErrorSet *errorSet, vk::Rendere
       mUseSizePointerForBindingVertexBuffers(false),
       mTotalBufferToImageCopySize(0),
       mEstimatedPendingImageGarbageSize(0),
-      mRenderPassCountSinceSubmit(0),
-      mRenderPassBatchBudget(1),
+      mOutsideSerialReserve(2),
+      mOutsideSerialReserveUsed(0),
+      mOutsideSerialReservePeak(0),
       mShareGroupVk(vk::GetImpl(state.getShareGroup())),
-      mCommandsPendingSubmissionCount(0),
       mGraphicsDriverUniforms(renderer)
 {
     ANGLE_TRACE_EVENT0("gpu.angle", "ContextVk::ContextVk");
@@ -1766,6 +1744,18 @@ bool ContextVk::hasSomethingToFlush() const
            hasForeignImagesToTransition();
 }
 
+angle::Result ContextVk::isGpuQueueDrained(bool *drainedOut)
+{
+    // Non-blocking fence query for the oldest in-flight batch; completes the bookkeeping of any
+    // finished batches so isInFlightCommandsEmpty() reflects the current queue state.
+    if (!mRenderer->isInFlightCommandsEmpty())
+    {
+        ANGLE_TRY(mRenderer->checkCompletedCommands(this));
+    }
+    *drainedOut = mRenderer->isInFlightCommandsEmpty();
+    return angle::Result::Continue;
+}
+
 angle::Result ContextVk::flushImpl(const gl::Context *context)
 {
     // Skip if there's nothing to flush.
@@ -1784,23 +1774,6 @@ angle::Result ContextVk::flushImpl(const gl::Context *context)
     const bool isSingleBufferedWindow = isSingleBufferedWindowCurrent();
     const bool frontBufferRenderingEnabled =
         isSingleBufferedWindow || drawFramebufferVk->hasFrontBufferUsage();
-
-    // If the adaptive submission budget has been reached while the device is idle, submit now to
-    // keep the device busy instead of deferring until the next render pass boundary.
-    if (mRenderPassCountSinceSubmit >= mRenderPassBatchBudget)
-    {
-        if (!mRenderer->isInFlightCommandsEmpty())
-        {
-            ANGLE_TRY(mRenderer->checkCompletedCommands(this));
-        }
-
-        // If the device is now idle, the pending work should be submitted.
-        if (mRenderer->isInFlightCommandsEmpty())
-        {
-            ANGLE_TRY(flushAndSubmitCommands(nullptr, nullptr, QueueSubmitReason::GLFlush));
-            return angle::Result::Continue;
-        }
-    }
 
     if (hasActiveRenderPass() && !frontBufferRenderingEnabled)
     {
@@ -1908,10 +1881,6 @@ angle::Result ContextVk::finishImpl(const gl::Context *context,
 
 angle::Result ContextVk::onFrameBoundary(const gl::Context *contextGL)
 {
-    // Start the next frame with a one-render-pass submission budget so the GPU begins executing
-    // while the CPU records the rest of the frame.  The budget doubles after each automatic
-    // submission during the frame.
-    mRenderPassBatchBudget = 1;
     mShareGroupVk->onFrameBoundary();
     return mRenderer->onFrameBoundary(contextGL);
 }
@@ -1934,16 +1903,6 @@ inline angle::Result ContextVk::setupDraw(const gl::Context *context,
     if (mGraphicsDriverUniforms.updateBaseInstance(baseInstance)) [[likely]]
     {
         mGraphicsDirtyBits.set(DIRTY_BIT_DRIVER_UNIFORMS);
-    }
-
-    if (mRenderPassCountSinceSubmit >= mRenderPassBatchBudget &&
-        mCommandsPendingSubmissionCount > 0 && mImageWithTileMemory == nullptr)
-    {
-        ANGLE_TRY(
-            submitCommands(nullptr, nullptr, QueueSubmitReason::RenderPassCommandLimitReached));
-        mCommandsPendingSubmissionCount = 0;
-        mRenderPassBatchBudget =
-            std::min(mRenderPassBatchBudget * 2, kMaxRenderPassBatchBudget);
     }
 
     VertexArrayVk *vertexArrayVk = getVertexArray();
@@ -6938,23 +6897,26 @@ angle::Result ContextVk::syncState(const gl::Context *context,
                 // first so that these FBO rendering will not have to wait for ANI semaphore (which
                 // draw to system frame buffer must wait for).
 
-                // To reduce CPU overhead if submission at FBO boundary is preferred, the deferred
-                // flush is triggered once the adaptive submission budget for the render pass
-                // command buffer has been reached.
-                bool allowExceptionForSubmitAtBoundary = mRenderer->isInFlightCommandsEmpty();
+                // When the GPU queue has drained, submit at this render pass boundary (by
+                // deferring a flush that takes effect when the pass ends) so the device starts
+                // executing the accumulated work while the CPU records the next target.  While
+                // the GPU is still busy, keep batching instead.
+                bool gpuQueueDrained = false;
+                if (getFeatures().preferSubmitAtFBOBoundary.enabled)
+                {
+                    ANGLE_TRY(isGpuQueueDrained(&gpuQueueDrained));
+                }
 
                 // For performance reasons, in the case of a clear or invalidate GL command, a
                 // deferred flush can be triggered if the corresponding feature flag is enabled.
                 if (getFeatures().forceSubmitExceptionsAtFBOBoundary.enabled)
                 {
-                    allowExceptionForSubmitAtBoundary |=
+                    gpuQueueDrained |=
                         command == gl::Command::Clear || command == gl::Command::Invalidate;
                 }
 
                 bool shouldSubmitAtFBOBoundary =
-                    getFeatures().preferSubmitAtFBOBoundary.enabled &&
-                    (mRenderPassCountSinceSubmit >= mRenderPassBatchBudget ||
-                     allowExceptionForSubmitAtBoundary);
+                    getFeatures().preferSubmitAtFBOBoundary.enabled && gpuQueueDrained;
 
                 // If we are using tile memory, don't enable this optimization to prevent fallback.
                 if ((shouldSubmitAtFBOBoundary || mState.getDrawFramebuffer()->isDefault()) &&
@@ -9095,8 +9057,6 @@ angle::Result ContextVk::flushAndSubmitCommandsImpl(const vk::Semaphore *signalS
 
     prepareToSubmitAllCommands();
     ANGLE_TRY(submitCommands(signalSemaphore, externalFence, queueSubmitReason));
-    mCommandsPendingSubmissionCount = 0;
-    mRenderPassCountSinceSubmit     = 0;
 
     ASSERT(!mCommandState.hasWaitSemaphoresPendingSubmission());
     ASSERT(mOutsideRenderPassCommands->getQueueSerial() > mLastSubmittedQueueSerial);
@@ -9283,7 +9243,6 @@ angle::Result ContextVk::beginNewRenderPass(
         this, std::move(framebuffer), renderArea, renderPassDesc, renderPassAttachmentOps,
         colorAttachmentCount, depthStencilAttachmentIndex, clearValues, renderPassQueueSerial,
         commandBufferOut));
-    mRenderPassCountSinceSubmit++;
 
     bool pushConstantAlreadyDirty =
         mGraphicsDirtyBits[DIRTY_BIT_DRIVER_UNIFORMS] && mGraphicsDriverUniforms.isAllDataDirty();
@@ -9501,11 +9460,6 @@ angle::Result ContextVk::flushCommandsAndEndRenderPassWithoutSubmit(RenderPassCl
         mIsAnyHostVisibleBufferWritten = true;
     }
 
-    // The counter for pending submission count is used for possible submission at FBO boundary and
-    // flush.
-    mCommandsPendingSubmissionCount +=
-        mRenderPassCommands->getCommandBuffer().getRenderPassWriteCommandCount();
-
     // Make sure the primary command buffer is valid before events are handed off to the garbage
     // recycler, so a failure here leaves them in mRenderPassCommands for abandon().
     ANGLE_TRY(ensurePrimaryCommandBufferValidAndFlushAbandonedEvents(
@@ -9580,19 +9534,22 @@ angle::Result ContextVk::flushCommandsAndEndRenderPass(RenderPassClosureReason r
         // If there is too much pending garbage, perform a flush now.
         submitReason = QueueSubmitReason::ExcessivePendingGarbage;
     }
-    else if (mRenderPassCountSinceSubmit >= mRenderPassBatchBudget)
-    {
-        // The adaptive submission budget for this command buffer is full.  Submit it and double
-        // the budget for the next batch in this frame so long frames keep coalescing work while
-        // the first batch still kicks the GPU off immediately.
-        submitReason = QueueSubmitReason::RenderPassCountLimitReached;
-        mRenderPassBatchBudget =
-            std::min(mRenderPassBatchBudget * 2, kMaxRenderPassBatchBudget);
-    }
     else
     {
-        // Let more commands accumulate before submitting the command buffer.
-        return angle::Result::Continue;
+        // Self-paced submission without count thresholds: the render pass just ended has been
+        // flushed into the primary command buffer.  Hand the accumulated batch to the GPU as soon
+        // as the queue is observed drained, so the device executes it while the CPU records the
+        // following render passes.  While the GPU is still busy (or still has queued work), keep
+        // accumulating render passes into the same submission.  The batch size therefore tracks
+        // the measured GPU/CPU pace by itself: it is one render pass when the GPU runs dry
+        // immediately, and grows geometrically when the GPU is the bottleneck.
+        bool gpuQueueDrained = false;
+        ANGLE_TRY(isGpuQueueDrained(&gpuQueueDrained));
+        if (!gpuQueueDrained)
+        {
+            return angle::Result::Continue;
+        }
+        submitReason = QueueSubmitReason::PacingGpuQueueDrained;
     }
 
     return flushAndSubmitCommands(nullptr, nullptr, submitReason);
@@ -9862,6 +9819,10 @@ angle::Result ContextVk::flushOutsideRenderPassCommands()
 
     if (mRenderPassCommands->started() && mOutsideRenderPassSerialFactory.empty())
     {
+        // The self-sized reservation was too small for this render pass.  Record that the whole
+        // range was consumed so the next reservation leaves headroom and this early render pass
+        // split stops occurring.
+        mOutsideSerialReserveUsed = std::max(mOutsideSerialReserveUsed, mOutsideSerialReserve);
         ANGLE_PERF_WARNING(
             getDebug(), GL_DEBUG_SEVERITY_HIGH,
             "Running out of reserved outsideRenderPass queueSerial. ending renderPass now.");
@@ -10616,11 +10577,14 @@ ANGLE_INLINE void ContextVk::generateOutsideRenderPassCommandsQueueSerial()
     {
         ASSERT(mRenderPassCommands->getQueueSerial().valid());
         ASSERT(mRenderPassCommands->getQueueSerial().getSerial() > serial);
+        ++mOutsideSerialReserveUsed;
         mOutsideRenderPassCommands->setQueueSerial(mCurrentQueueSerialIndex, serial);
         return;
     }
 
-    serial = mRenderer->generateQueueSerial(mCurrentQueueSerialIndex);
+    // The reservation ran out; record full consumption so the next render pass reserves more.
+    mOutsideSerialReserveUsed = std::max(mOutsideSerialReserveUsed, mOutsideSerialReserve);
+    serial                    = mRenderer->generateQueueSerial(mCurrentQueueSerialIndex);
     mOutsideRenderPassCommands->setQueueSerial(mCurrentQueueSerialIndex, serial);
 }
 
@@ -10628,14 +10592,37 @@ ANGLE_INLINE void ContextVk::generateRenderPassCommandsQueueSerial(QueueSerial *
 {
     ASSERT(mCurrentQueueSerialIndex != kInvalidQueueSerialIndex);
 
-    // We reserve some serial number for outsideRenderPassCommands in case we have to flush.
+    // Reserve queue serials for outsideRenderPassCommands that may be flushed while this render
+    // pass is open (outside copy must compare smaller than the render pass serial).  The
+    // reservation is self-sizing: it tracks the peak number of outside serials used by recent
+    // render passes with a small headroom and shrinks back when the workload changes.
+    UpdateOutsideSerialReserve();
     ASSERT(mOutsideRenderPassCommands->getQueueSerial().valid());
-    mRenderer->reserveQueueSerials(mCurrentQueueSerialIndex,
-                                   kMaxReservedOutsideRenderPassQueueSerials,
+    mRenderer->reserveQueueSerials(mCurrentQueueSerialIndex, mOutsideSerialReserve,
                                    &mOutsideRenderPassSerialFactory);
 
     Serial serial   = mRenderer->generateQueueSerial(mCurrentQueueSerialIndex);
     *queueSerialOut = QueueSerial(mCurrentQueueSerialIndex, serial);
+}
+
+ANGLE_INLINE void ContextVk::UpdateOutsideSerialReserve()
+{
+    // Peak decays by 1/8 per render pass so the reservation follows workload changes instead of
+    // staying at the all-time maximum.
+    mOutsideSerialReservePeak =
+        std::max(mOutsideSerialReserveUsed,
+                 mOutsideSerialReservePeak - mOutsideSerialReservePeak / 8);
+    const uint32_t desired = std::max<uint32_t>(mOutsideSerialReservePeak * 2, 2);
+    if (mOutsideSerialReserve < desired)
+    {
+        mOutsideSerialReserve = desired;
+    }
+    else if (mOutsideSerialReserve > desired)
+    {
+        mOutsideSerialReserve =
+            std::max(desired, mOutsideSerialReserve - mOutsideSerialReserve / 8);
+    }
+    mOutsideSerialReserveUsed = 0;
 }
 
 void ContextVk::resetPerFramePerfCounters()

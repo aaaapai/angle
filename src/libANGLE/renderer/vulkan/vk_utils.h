@@ -1824,6 +1824,10 @@ enum class QueueSubmitReason
     RenderPassCountLimitReached,
     RenderPassCommandLimitReached,
 
+    // The GPU queue was observed drained at a render pass boundary; the accumulated commands are
+    // submitted so the device keeps working while the CPU records subsequent render passes.
+    PacingGpuQueueDrained,
+
     // Outside command buffer submission
     BufferToImageUpdateLimitReached,
     ForceSubmitStagedTexture,
