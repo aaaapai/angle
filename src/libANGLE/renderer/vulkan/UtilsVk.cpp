@@ -3230,7 +3230,7 @@ angle::Result UtilsVk::clearImage(ContextVk *contextVk,
                                        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
     {
         WARN() << "clearImage requires a renderable color format ("
-               << dstActualFormat.name << ")";
+               << dstActualFormat.glInternalFormat << ")";
         return angle::Result::Continue;
     }
 
