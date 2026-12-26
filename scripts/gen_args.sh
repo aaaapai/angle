@@ -297,7 +297,34 @@ if [ "$MODE" = "release" ] && [ "$PLATFORM" != "ios" ]; then
     [ -n "$POLLY_PLUGIN" ] || POLLY_PLUGIN="$(find_clang_polly || true)"
   fi
 
-  if [ -n "$POLLY_PLUGIN" ] && [ -f "$POLLY_PLUGIN" ]; then
+  # 有些 clang（如 Android NDK 自带 clang）已内置 Polly pass；
+  # 再加载 LLVMPolly.so 会因 LLVM cl::Option 重复注册导致编译器崩溃
+  # （"Option 'polly-...' registered more than once"）。
+  # 用对应的 clang++ 探测 -mllvm=-polly 是否可直接使用：可用则不加插件。
+  POLLY_BUILTIN=0
+  _polly_cxx=""
+  if [ -n "$POLLY_PLUGIN" ]; then
+    _pdir="$(dirname "$POLLY_PLUGIN")"
+    for _c in "$_pdir/../bin/clang++" "$REPO_ROOT/third_party/llvm-build/Release+Asserts/bin/clang++"; do
+      if [ -x "$_c" ]; then _polly_cxx="$_c"; break; fi
+    done
+  fi
+  [ -n "$_polly_cxx" ] || _polly_cxx="$(command -v clang++ 2>/dev/null || true)"
+  if [ -n "$_polly_cxx" ] && "$_polly_cxx" -x c++ -c -mllvm=-polly -o /dev/null /dev/null >/dev/null 2>&1; then
+    POLLY_BUILTIN=1
+  fi
+
+  if [ "$POLLY_BUILTIN" = 1 ]; then
+    echo "[gen_args] polly: 编译器已内置 Polly，跳过 LLVMPolly.so 插件"
+    # 注意：awk 替换时保留每行缩进
+    POLLY_LINES=$(cat <<EOF
+  "-mllvm",
+  "-polly",
+  "-mllvm",
+  "-polly-vectorizer=stripmine",
+EOF
+)
+  elif [ -n "$POLLY_PLUGIN" ] && [ -f "$POLLY_PLUGIN" ]; then
     case "$POLLY_PLUGIN" in
       "$REPO_ROOT"/third_party/llvm-build/*)
         echo "[gen_args] polly: 使用 Chromium LLVM 插件 $POLLY_PLUGIN" ;;
