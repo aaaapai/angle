@@ -8593,9 +8593,13 @@ angle::Result ContextVk::initImageAllocation(vk::ImageHelper *imageHelper,
         flags |= VK_MEMORY_PROPERTY_PROTECTED_BIT;
     }
 
+    // Do not block waiting on the GPU for garbage collection here: submit pending work so the
+    // garbage can be reclaimed once fences signal, and leave the synchronous finish to the OOM
+    // fallback path below if the allocation actually fails.
     if (hasExcessPendingGarbage()) [[unlikely]]
     {
-        ANGLE_TRY(finishInternal(QueueSubmitReason::OutOfMemory));
+        ANGLE_TRY(
+            flushAndSubmitCommands(nullptr, nullptr, QueueSubmitReason::ExcessivePendingGarbage));
     }
 
     // Get memory requirements for the allocation.

@@ -1301,9 +1301,13 @@ angle::Result TextureVk::ghostOnOverwrite(ContextVk *contextVk,
     // of the image around.  Just start over with a completely new image; data is about to be
     // uploaded to it.
     releaseImage(contextVk);
+    // Non-blocking memory pressure handling: submit pending work so the released image can be
+    // reclaimed without stalling the GPU on a finish(). The OOM fallback in initImageAllocation
+    // still performs a synchronous finish if the allocation actually fails.
     if (contextVk->hasExcessPendingGarbage())
     {
-        ANGLE_TRY(contextVk->finishInternal(QueueSubmitReason::OutOfMemory));
+        ANGLE_TRY(contextVk->flushAndSubmitCommands(nullptr, nullptr,
+                                                    QueueSubmitReason::ExcessivePendingGarbage));
     }
     ANGLE_TRY(ensureImageAllocated(contextVk, format));
     ANGLE_TRY(initImage(contextVk, format.getIntendedFormatID(),
@@ -3389,9 +3393,11 @@ angle::Result TextureVk::respecifyImageStorage(ContextVk *contextVk)
         // If we didn't own the image, release the current and create a new one
         releaseImage(contextVk);
 
+        // Non-blocking memory pressure handling (see ghostOnOverwrite): submit instead of finish.
         if (contextVk->hasExcessPendingGarbage())
         {
-            ANGLE_TRY(contextVk->finishInternal(QueueSubmitReason::OutOfMemory));
+            ANGLE_TRY(contextVk->flushAndSubmitCommands(
+                nullptr, nullptr, QueueSubmitReason::ExcessivePendingGarbage));
         }
 
         // Create the image helper
