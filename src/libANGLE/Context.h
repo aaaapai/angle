@@ -1217,11 +1217,15 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
 };
 
 // Thread-local current valid context bound to the thread.
-#if defined(ANGLE_PLATFORM_APPLE) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
+#if (defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
 extern Context *GetCurrentValidContextTLS();
 extern void SetCurrentValidContextTLS(Context *context);
 #else
+#if defined(ANGLE_USE_STD_THREAD_LOCAL)
+extern Context *gCurrentValidContext;
+#else
 extern thread_local Context *gCurrentValidContext;
+#endif
 #endif
 
 extern void SetCurrentValidContext(Context *context);

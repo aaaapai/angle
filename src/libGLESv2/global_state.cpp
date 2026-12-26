@@ -52,7 +52,7 @@ Thread *AllocateCurrentThread()
         // Display TLS data is also intentionally leaked.
         ANGLE_SCOPED_DISABLE_LSAN();
         thread = new Thread();
-#if defined(ANGLE_PLATFORM_APPLE) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
+#if (defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
         SetCurrentThreadTLS(thread);
 #else
         gCurrentThread = thread;
@@ -85,7 +85,8 @@ Thread *AllocateCurrentThread()
 
 }  // anonymous namespace
 
-#if defined(ANGLE_PLATFORM_APPLE)
+// ANGLE_USE_STD_THREAD_LOCAL 可强制走标准 thread_local（如 VMM/VFL hook 环境 pthread TLS 不可靠）。
+#if defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)
 // TODO(http://anglebug.com/42264979): Due to a bug in Apple's dyld loader, `thread_local` will
 // cause excessive memory use. Temporarily avoid it by using pthread's thread local storage instead.
 // https://bugs.webkit.org/show_bug.cgi?id=228240
@@ -123,7 +124,11 @@ void SetCurrentThreadTLS(Thread *thread)
     gCurrentThread = thread;
 }
 #else
+#if defined(ANGLE_USE_STD_THREAD_LOCAL)
+Thread *gCurrentThread = nullptr;
+#else
 thread_local Thread *gCurrentThread = nullptr;
+#endif
 #endif
 
 gl::Context *GetGlobalLastContext()
@@ -140,7 +145,7 @@ void SetGlobalLastContext(gl::Context *context)
 // It also causes a flaky false positive in TSAN. http://crbug.com/1223970
 ANGLE_NO_SANITIZE_MEMORY ANGLE_NO_SANITIZE_THREAD Thread *GetCurrentThread()
 {
-#if defined(ANGLE_PLATFORM_APPLE) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
+#if (defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
     Thread *current = GetCurrentThreadTLS();
 #else
     Thread *current = gCurrentThread;
@@ -150,7 +155,7 @@ ANGLE_NO_SANITIZE_MEMORY ANGLE_NO_SANITIZE_THREAD Thread *GetCurrentThread()
 
 void SetContextCurrent(Thread *thread, gl::Context *context)
 {
-#if defined(ANGLE_PLATFORM_APPLE) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
+#if (defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
     Thread *currentThread = GetCurrentThreadTLS();
 #else
     Thread *currentThread = gCurrentThread;

@@ -675,7 +675,8 @@ class ScopedPLSFramebufferFetchDrawBuffersDisable
 };
 }  // anonymous namespace
 
-#if defined(ANGLE_PLATFORM_APPLE)
+// ANGLE_USE_STD_THREAD_LOCAL 可强制走标准 thread_local（如 VMM/VFL hook 环境 pthread TLS 不可靠）。
+#if defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)
 // TODO(http://anglebug.com/42264979): Due to a bug in Apple's dyld loader, `thread_local` will
 // cause excessive memory use. Temporarily avoid it by using pthread's thread local storage instead.
 static angle::TLSIndex GetCurrentValidContextTLSIndex()
@@ -711,7 +712,11 @@ void SetCurrentValidContextTLS(Context *context)
     gCurrentValidContext = context;
 }
 #else
+#if defined(ANGLE_USE_STD_THREAD_LOCAL)
+Context *gCurrentValidContext = nullptr;
+#else
 thread_local Context *gCurrentValidContext = nullptr;
+#endif
 #endif
 
 // Handle setting the current context in TLS on different platforms
@@ -725,7 +730,7 @@ extern void SetCurrentValidContext(Context *context)
     }
 #endif
 
-#if defined(ANGLE_PLATFORM_APPLE) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
+#if (defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
     SetCurrentValidContextTLS(context);
 #else
     gCurrentValidContext = context;
