@@ -191,6 +191,7 @@ angle_source_set("angle_metal_backend") {
 
   if (is_apple) {
     frameworks = [
+      "Foundation.framework",
       "IOSurface.framework",
       "QuartzCore.framework",
     ]

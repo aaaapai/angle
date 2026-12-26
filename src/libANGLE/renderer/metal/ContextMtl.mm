@@ -53,7 +53,7 @@ namespace
 // Metal has no external memory / semaphore import API.  These objects act as compatibility
 // stubs: creation and imports succeed as no-ops while barrier waits/signals are trivially
 // satisfied (Metal command buffers are submitted in order on the same queue).
-class MemoryObjectMtl final : public MemoryObjectImpl
+class MemoryObjectMtlStub final : public MemoryObjectImpl
 {
   public:
     void onDestroy(const gl::Context *context) override {}
@@ -85,7 +85,7 @@ class MemoryObjectMtl final : public MemoryObjectImpl
     }
 };
 
-class SemaphoreMtl final : public SemaphoreImpl
+class SemaphoreMtlStub final : public SemaphoreImpl
 {
   public:
     void onDestroy(const gl::Context *context) override {}
@@ -1763,13 +1763,13 @@ ProgramPipelineImpl *ContextMtl::createProgramPipeline(const gl::ProgramPipeline
 // Memory object creation.
 MemoryObjectImpl *ContextMtl::createMemoryObject()
 {
-    return new MemoryObjectMtl();
+    return new MemoryObjectMtlStub();
 }
 
 // Semaphore creation.
 SemaphoreImpl *ContextMtl::createSemaphore()
 {
-    return new SemaphoreMtl();
+    return new SemaphoreMtlStub();
 }
 
 angle::Result ContextMtl::dispatchCompute(const gl::Context *context,

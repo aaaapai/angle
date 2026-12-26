@@ -13,7 +13,9 @@
 #    pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
 #endif
 
-#if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
+// Objective-C++ on Apple platforms defines __EXCEPTIONS even with -fno-exceptions,
+// so only the C++ feature-test macro reliably describes C++ exception support.
+#if defined(__cpp_exceptions)
 #    define SKA_HAS_EXCEPTIONS 1
 #else
 #    define SKA_HAS_EXCEPTIONS 0
