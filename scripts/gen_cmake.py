@@ -1856,7 +1856,53 @@ def add_flags():
         else:
             merged.append(o)
             i += 1
-    COMPILE_OPTS = merged
+    # 去重，避免 cflags / cflags_cc 重复叠加同一选项。
+    dedup = []
+    seen = set()
+    for o in merged:
+        if o not in seen:
+            seen.add(o)
+            dedup.append(o)
+    COMPILE_OPTS = dedup
+
+    # 对齐 GN/Chromium 默认编译参数（build/config/compiler/BUILD.gn）。
+    gn_default_cflags = [
+        "-fno-delete-null-pointer-checks",
+        "-fno-strict-overflow",
+        "-fno-ident",
+        "-fno-math-errno",
+        "-fno-strict-aliasing",
+        "-fstack-protector",
+        "-fmerge-all-constants",
+        "-mllvm=-instcombine-lower-dbg-declare=0",
+        "-mllvm=-split-threshold-for-reg-with-hint=0",
+        "-ffp-contract=off",
+        "-fcomplete-member-pointers",
+        "-fno-short-enums",
+        "-ffile-compilation-dir=.",
+        "-ftrivial-auto-var-init=pattern",
+        "-fno-omit-frame-pointer",
+        "-fno-unique-section-names",
+        "-Wno-invalid-offsetof",
+        "-Wenum-compare-conditional",
+        "-Wno-nullability-completeness",
+        "-Wno-trigraphs",
+        "-fexperimental-relative-c++-abi-vtables",
+        "-gsimple-template-names",
+        "-fsanitize=return",
+        "-fsanitize-trap=return",
+        "-fsanitize=unreachable",
+        "-fsanitize-trap=unreachable",
+    ]
+    if PLATFORM == "android" and ARCH in ("arm64", "arm64e"):
+        gn_default_cflags.append("-mbranch-protection=standard")
+    if ARCH in ("arm64", "arm64e"):
+        gn_default_cflags.append("-mno-outline")
+    if pbool("exclude_unwind_tables", False):
+        gn_default_cflags += ["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"]
+    if MODE == "release":
+        gn_default_cflags.append("-g0")
+    COMPILE_OPTS += [o for o in gn_default_cflags if o not in seen]
 
     filtered = []
     for o in LDFLAGS:
@@ -1922,6 +1968,8 @@ def gen_cmake(argv):
     ]
     if pbool("angle_assert_always_on", False) or MODE != "release":
         defines.append("ANGLE_ENABLE_ASSERTS=1")
+    if pbool("is_debug", False):
+        defines.append("ANGLE_GENERATE_SHADER_DEBUG_INFO")
     if EN_VULKAN == 1:
         defines.append("ANGLE_ENABLE_VULKAN=1")
     if EN_GL == 1:
@@ -1934,12 +1982,45 @@ def gen_cmake(argv):
         defines.append("ANGLE_ENABLE_METAL=1")
     if EN_MSL == 1:
         defines.append("ANGLE_ENABLE_MSL=1")
+    # GN internal_config: 上下文锁 / 全局锁 / 平台宏。
+    share_context_lock = pbool("angle_enable_share_context_lock", True) and not pbool("build_with_chromium", False)
+    force_context_check = pbool("angle_force_context_check_every_call", False)
+    global_mutex_recursion = PLATFORM == "android" and EN_VULKAN == 1 and not pbool("build_with_chromium", False)
+    if share_context_lock:
+        defines.append("ANGLE_ENABLE_SHARE_CONTEXT_LOCK=1")
+    if global_mutex_recursion:
+        defines.append("ANGLE_ENABLE_GLOBAL_MUTEX_RECURSION=1")
+    if PLATFORM == "android" and not pbool("build_with_chromium", False):
+        defines.append("ANGLE_ENABLE_GLOBAL_MUTEX_LOAD_TIME_ALLOCATE=1")
+    if share_context_lock and not force_context_check:
+        defines.append("ANGLE_ENABLE_CONTEXT_MUTEX=1")
+    if global_mutex_recursion:
+        defines.append("ANGLE_ENABLE_CONTEXT_MUTEX_RECURSION=1")
+    if force_context_check:
+        defines.append("ANGLE_FORCE_CONTEXT_CHECK_EVERY_CALL=1")
+    if pbool("angle_expose_non_conformant_extensions_and_versions", False):
+        defines.append("ANGLE_EXPOSE_NON_CONFORMANT_EXTENSIONS_AND_VERSIONS")
     if pbool("angle_enable_trace", False):
-        defines.append("ANGLE_ENABLE_TRACE=1")
+        defines.append("ANGLE_ENABLE_DEBUG_TRACE=1")
+    if pbool("angle_enable_trace_android_logcat", False):
+        defines.append("ANGLE_ENABLE_TRACE_ANDROID_LOGCAT=1")
+    if pbool("angle_enable_trace_events", False):
+        defines.append("ANGLE_ENABLE_TRACE_EVENTS=1")
     if pbool("angle_enable_perf_counter_output", False):
         defines.append("ANGLE_ENABLE_PERF_COUNTER_OUTPUT=1")
+    if EN_CL == 1:
+        defines.append("ANGLE_ENABLE_CL")
     if EN_EXPLICIT_CONTEXT == 1:
         defines.append("ANGLE_ENABLE_EXPLICIT_CONTEXT=1")
+    # GN/Chromium 工具链与第三方依赖通用宏。
+    defines += [
+        "__STDC_CONSTANT_MACROS",
+        "__STDC_FORMAT_MACROS",
+        "_FORTIFY_SOURCE=2",
+        "_GNU_SOURCE",
+        "NVALGRIND",
+        "DYNAMIC_ANNOTATIONS_ENABLED=0",
+    ]
     if FRAME_CAPTURE == 1:
         defines.append("ANGLE_HAS_RAPIDJSON=1")
     if pbool("dcheck_always_on", False):
@@ -1955,6 +2036,9 @@ def gen_cmake(argv):
 
     if PLATFORM == "android":
         defines += ["PLATFORM_ANDROID=1", "__ANDROID__=1", "ANDROID=1",
+                    "__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__",
+                    "HAVE_SYS_UIO_H",
+                    "EGL_NO_X11",
                     "ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1",
                     "ANGLE_ENABLE_COMPRESSED_TEXTURE_STREAMING=1",
                     "_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE",
@@ -1968,9 +2052,18 @@ def gen_cmake(argv):
         elif ARCH == "x86_64":
             defines.append("__x86_64__=1")
     elif PLATFORM == "linux":
-        defines += ["PLATFORM_LINUX=1", "LINUX=1", "ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1"]
+        defines += ["PLATFORM_LINUX=1", "LINUX=1", "ANGLE_IS_LINUX",
+                    "ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1",
+                    "ANGLE_USE_VULKAN_DISPLAY", "ANGLE_VULKAN_DISPLAY_MODE_SIMPLE"]
+        if pbool("angle_use_x11", False):
+            defines.append("ANGLE_USE_X11")
+        else:
+            defines.append("EGL_NO_X11")
+        if pbool("angle_use_wayland", False):
+            defines.append("ANGLE_USE_WAYLAND")
     elif PLATFORM == "ios":
         defines += ["PLATFORM_IOS=1", "TARGET_OS_IPHONE=1", "IOS=1",
+                    "EGL_NO_X11",
                     "ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1",
                     "VK_USE_PLATFORM_METAL_EXT=1"]
         if ARCH == "arm64e":
@@ -2000,15 +2093,15 @@ def gen_cmake(argv):
             xcode_build = detect_xcode_build()
             if xcode_build:
                 defines.append("CR_XCODE_BUILD=%s" % xcode_build)
-    if pbool("is_debug", False):
-        defines.append("NDEBUG=0")
-    else:
-        defines.append("NDEBUG=1")
+    if not pbool("is_debug", False):
+        defines.append("NDEBUG")
+    if not PLATFORM == "android":
+        defines.append("ANGLE_PLATFORM_EXPORT=")
     DEFINES[:] = defines
 
     libs = []
     if PLATFORM == "android":
-        libs = ["log", "android", "z"]
+        libs = ["log", "nativewindow", "android", "z"]
     elif PLATFORM == "ios":
         if EN_METAL == 1 or EN_MSL == 1:
             libs += ["Metal", "MetalKit", "QuartzCore"]
@@ -2260,6 +2353,88 @@ def gen_cmake(argv):
         w("add_subdirectory(${ANGLE_ROOT}/third_party/spirv-tools/src")
         w("  ${CMAKE_BINARY_DIR}/spirv-tools EXCLUDE_FROM_ALL)")
 
+    # 依赖库（libc++/zlib/compression/volk/vma/spirv-tools）也应用平台宏与
+    # GN 默认编译参数；否则依赖库仍按 NDK 默认值编译，与 GN 产物不一致。
+    dep_defines = [
+        "__STDC_CONSTANT_MACROS",
+        "__STDC_FORMAT_MACROS",
+        "_FORTIFY_SOURCE=2",
+        "_GNU_SOURCE",
+        "NVALGRIND",
+        "DYNAMIC_ANNOTATIONS_ENABLED=0",
+    ]
+    if PLATFORM == "android":
+        dep_defines += [
+            "ANDROID",
+            "__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__",
+            "HAVE_SYS_UIO_H",
+            "EGL_NO_X11",
+        ]
+    elif PLATFORM == "linux":
+        dep_defines += ["ANGLE_IS_LINUX", "LINUX"]
+    elif PLATFORM == "ios":
+        dep_defines.append("EGL_NO_X11")
+    if ARCH in ("arm64", "arm64e"):
+        dep_defines.append("__ARM_NEON__=1")
+
+    cxx_only = (
+        "-fcomplete-member-pointers",
+        "-fexperimental-relative-c++-abi-vtables",
+        "-gsimple-template-names",
+        "-Wenum-compare-conditional",
+        "-Wno-invalid-offsetof",
+        "-Wno-nullability-completeness",
+        "-fsanitize=return",
+        "-fsanitize-trap=return",
+        "-fsanitize=unreachable",
+        "-fsanitize-trap=unreachable",
+    )
+    dep_c_safe_opts = [o for o in COMPILE_OPTS if o not in cxx_only]
+    dep_libcxx_opts = [
+        o for o in dep_c_safe_opts
+        if o not in ("-fno-strict-aliasing", "-fno-unwind-tables",
+                     "-fno-asynchronous-unwind-tables")
+        and not o.startswith("-fsanitize=")
+        and not o.startswith("-fsanitize-trap=")
+    ]
+    dep_targets = []
+    dep_targets.append(("angle_compression", COMPILE_OPTS))
+    dep_targets.append(("angle_zlib", dep_c_safe_opts))
+    if EN_LIBCXX_UNSTABLE == 1:
+        dep_targets.append(("angle_libcxx", dep_libcxx_opts))
+        if PLATFORM != "ios":
+            dep_targets.append(("angle_libcxxabi", dep_libcxx_opts))
+        if PLATFORM == "android":
+            dep_targets.append(("angle_libunwind", dep_libcxx_opts))
+    if NEED_VULKAN_DEPS == 1:
+        dep_targets.append(("angle_volk", dep_c_safe_opts))
+        dep_targets.append(("angle_vma", COMPILE_OPTS))
+    w("")
+    w("# 依赖库共用编译定义/参数")
+    for tname, topts in dep_targets:
+        w("target_compile_definitions(%s PRIVATE" % tname)
+        for d in dep_defines:
+            w("  %s" % d)
+        w(")")
+        if topts:
+            w("target_compile_options(%s PRIVATE" % tname)
+            for o in topts:
+                w("  %s" % cmake_quote(o))
+            w(")")
+    if NEED_VULKAN_DEPS == 1:
+        w("foreach(_spirv_lib SPIRV-Tools SPIRV-Tools-static)")
+        w("  if(TARGET ${_spirv_lib})")
+        w("    target_compile_definitions(${_spirv_lib} PRIVATE")
+        for d in dep_defines:
+            w("      %s" % d)
+        w("    )")
+        w("    target_compile_options(${_spirv_lib} PRIVATE")
+        for o in dep_c_safe_opts:
+            w("      %s" % cmake_quote(o))
+        w("    )")
+        w("  endif()")
+        w("endforeach()")
+
     w("")
     w("add_library(angle STATIC")
     for s in ANGLE_SOURCES:
@@ -2282,6 +2457,7 @@ def gen_cmake(argv):
         w("  " + " ".join(cmake_quote(x) for x in COMPILE_OPTS))
     w("  )")
     w("endforeach()")
+    w("target_compile_definitions(angle PRIVATE LIBANGLE_IMPLEMENTATION)")
     w("add_dependencies(angle angle_generated_headers)")
     w("target_include_directories(angle PRIVATE \"${ANGLE_GEN_DIR}\")")
     w("")
@@ -2371,7 +2547,7 @@ def gen_cmake(argv):
         w("if(CMAKE_STRIP)")
         w("  foreach(lib angle_egl_shared angle_glesv2_shared)")
         w("    add_custom_command(TARGET ${lib} POST_BUILD")
-        w("      COMMAND \"${CMAKE_STRIP}\" \"$<TARGET_FILE:${lib}>\"")
+        w("      COMMAND \"${CMAKE_STRIP}\" --strip-debug \"$<TARGET_FILE:${lib}>\"")
         w("      COMMENT \"Stripping ${lib}\"")
         w("      VERBATIM)")
         w("  endforeach()")
