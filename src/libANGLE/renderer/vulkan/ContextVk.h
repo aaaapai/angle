@@ -1833,7 +1833,6 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
 
     // The size of copy commands issued between buffers and images. Used to submit the command
     // buffer for the outside render pass.
-    VkDeviceSize mTotalBufferToImageCopySize;
     VkDeviceSize mEstimatedPendingImageGarbageSize;
 
     // Self-sizing reservation of queue serials for outside-render-pass command buffers.  Outside

@@ -55,12 +55,6 @@ namespace rx
 {
 namespace
 {
-// Memory-safety bound for the outside command buffer: once this many bytes of buffer-to-image
-// copies accumulate before a submission, the outside commands are flushed.  This bounds host
-// staging memory and GPU copy job duration; it is not a submission scheduling threshold (the
-// submission pacing itself is derived at runtime from GPU queue drain feedback).
-static constexpr VkDeviceSize kMaxBufferToImageCopySize = 21 * 1024 * 1024;
-
 // Dumping the command stream is disabled by default.
 static constexpr bool kEnableCommandStreamDiagnostics = false;
 
@@ -942,7 +936,6 @@ ContextVk::ContextVk(const gl::State &state, gl::ErrorSet *errorSet, vk::Rendere
       mIsInColorFramebufferFetchMode(false),
       mAllowRenderPassToReactivate(true),
       mUseSizePointerForBindingVertexBuffers(false),
-      mTotalBufferToImageCopySize(0),
       mEstimatedPendingImageGarbageSize(0),
       mOutsideSerialReserve(2),
       mOutsideSerialReserveUsed(0),
@@ -4250,13 +4243,12 @@ angle::Result ContextVk::submitCommands(const vk::Semaphore *signalSemaphore,
         mRenderPassCommands->dirtyCurrentDriverUniforms();
     }
 
-    mTotalBufferToImageCopySize       = 0;
     mEstimatedPendingImageGarbageSize = 0;
 
-    // If we have destroyed a lot of memory, also prune to ensure memory gets freed as soon as
-    // possible. For example we may end here when game launches and uploads a lot of textures before
-    // draw the first frame.
-    if (mRenderer->getSuballocationDestroyedSize() >= kMaxTotalEmptyBufferBytes)
+    // Prune empty buffer pools whenever the live allocations exhaust the runtime memory budget.
+    // For example we may end here when game launches and uploads a lot of textures before draw the
+    // first frame.
+    if (mRenderer->isMemoryUnderPressure())
     {
         mShareGroupVk->pruneDefaultBufferPools();
     }
@@ -4269,11 +4261,12 @@ angle::Result ContextVk::onCopyUpdate(VkDeviceSize size, bool *commandBufferWasF
     ANGLE_TRACE_EVENT0("gpu.angle", "ContextVk::onCopyUpdate");
     *commandBufferWasFlushedOut = false;
 
-    mTotalBufferToImageCopySize += size;
-    // If the copy size exceeds the specified threshold, submit the outside command buffer. When
-    // there are images with tile memory in use, avoid submission by trying to avoid triggering tile
-    // memory fallback.
-    if (mTotalBufferToImageCopySize >= kMaxBufferToImageCopySize && mImageWithTileMemory == nullptr)
+    // Submit the outside command buffer only when the runtime memory headroom cannot absorb this
+    // copy, i.e. based on actual memory pressure rather than an accumulated copy-size constant.
+    // When there are images with tile memory in use, avoid submission to not trigger tile memory
+    // fallback.
+    if (mImageWithTileMemory == nullptr &&
+        (mRenderer->isMemoryUnderPressure() || mRenderer->getMemoryHeadroom() < size))
     {
         ANGLE_TRY(flushAndSubmitOutsideRenderPassCommands(
             QueueSubmitReason::BufferToImageUpdateLimitReached));
@@ -4292,9 +4285,9 @@ void ContextVk::addToPendingImageGarbage(vk::ResourceUse use, VkDeviceSize size)
 
 bool ContextVk::hasExcessPendingGarbage() const
 {
-    VkDeviceSize trackedPendingGarbage =
+    const VkDeviceSize trackedPendingGarbage =
         mRenderer->getPendingSuballocationGarbageSize() + mEstimatedPendingImageGarbageSize;
-    return trackedPendingGarbage >= mRenderer->getPendingGarbageSizeLimit();
+    return trackedPendingGarbage >= mRenderer->getMemoryHeadroom();
 }
 
 void ContextVk::clearAllGarbage()

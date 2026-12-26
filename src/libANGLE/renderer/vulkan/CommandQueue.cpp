@@ -24,11 +24,6 @@ namespace vk
 namespace
 {
 constexpr bool kOutputVmaStatsString = false;
-// Memory-safety bounds, not performance tuning knobs: they bound how many command batches can be
-// kept alive and how much suballocation garbage can accumulate before it must be reclaimed.
-// The queue limits are fixed to the defaults so no manual environment tuning is needed.
-constexpr VkDeviceSize kMaxBufferSuballocationGarbageSize = 15 * 1024 * 1024;
-
 size_t GetInFlightCommandsLimit()
 {
     return kDefaultInFlightCommandsLimit;
@@ -723,21 +718,19 @@ angle::Result CommandQueue::postSubmitCheck(ErrorContext *context)
     // Update mLastCompletedQueueSerial immediately in case any command has been finished.
     ANGLE_TRY(checkAndCleanupCompletedCommands(context));
 
-    VkDeviceSize suballocationGarbageSize = renderer->getSuballocationGarbageSize();
-    while (suballocationGarbageSize > kMaxBufferSuballocationGarbageSize)
+    // CPU should be throttled to avoid accumulating memory garbage waiting to be destroyed, but
+    // only once the pending garbage exceeds the live memory headroom (runtime device memory
+    // budget minus active allocations).  This keeps peak memory in check without a fixed MB
+    // threshold, and stays out of the way of apps that fit comfortably in the budget.
+    while (renderer->getSuballocationGarbageSize() > renderer->getMemoryHeadroom())
     {
-        // CPU should be throttled to avoid accumulating too much memory garbage waiting to be
-        // destroyed. This is important to keep peak memory usage at check when game launched and a
-        // lot of staging buffers used for textures upload and then gets released. But if there is
-        // only one command buffer in flight, we do not wait here to ensure we keep GPU busy.
-        constexpr size_t kMinInFlightBatchesToKeep = 1;  // was 1
+        constexpr size_t kMinInFlightBatchesToKeep = 1;
         bool anyGarbageCleaned                     = false;
         ANGLE_TRY(cleanupSomeGarbage(context, kMinInFlightBatchesToKeep, &anyGarbageCleaned));
         if (!anyGarbageCleaned)
         {
             break;
         }
-        suballocationGarbageSize = renderer->getSuballocationGarbageSize();
     }
 
     if (kOutputVmaStatsString)

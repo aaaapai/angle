@@ -384,6 +384,22 @@ VkDeviceSize MemoryAllocationTracker::getActiveMemoryAllocationsSize(uint32_t al
     return mActiveMemoryAllocationsSize[allocTypeIndex];
 }
 
+VkDeviceSize MemoryAllocationTracker::getTotalActiveMemoryAllocationsSize() const
+{
+    if (!kTrackMemoryAllocationSizes)
+    {
+        return 0;
+    }
+
+    VkDeviceSize total = 0;
+    for (uint32_t allocTypeIndex = 0; allocTypeIndex < vk::kMemoryAllocationTypeCount;
+         ++allocTypeIndex)
+    {
+        total += mActiveMemoryAllocationsSize[allocTypeIndex].load(std::memory_order_relaxed);
+    }
+    return total;
+}
+
 VkDeviceSize MemoryAllocationTracker::getActiveHeapMemoryAllocationsSize(uint32_t allocTypeIndex,
                                                                          uint32_t heapIndex) const
 {

@@ -165,6 +165,9 @@ class MemoryAllocationTracker : angle::NonCopyable
 
     // Memory allocation statistics functions.
     VkDeviceSize getActiveMemoryAllocationsSize(uint32_t allocTypeIndex) const;
+    // Sum of all currently active memory allocations across every tracked allocation type.  Used
+    // as runtime memory-pressure feedback instead of fixed memory thresholds.
+    VkDeviceSize getTotalActiveMemoryAllocationsSize() const;
     VkDeviceSize getActiveHeapMemoryAllocationsSize(uint32_t allocTypeIndex,
                                                     uint32_t heapIndex) const;
 

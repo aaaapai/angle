@@ -2978,10 +2978,11 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
     // mMemoryProperties has been set up.
     mMemoryAllocationTracker.initMemoryTrackers();
 
-    // Determine the threshold for pending garbage sizes.
-    calculatePendingGarbageSizeLimit();
-
     ANGLE_TRY(setupDevice(context, featureOverrides, useVulkanSwapchain, nativeWindowSystem));
+
+    // Initialize the runtime memory budget feedback after feature/extension initialization so
+    // VK_EXT_memory_budget can be queried when available.
+    calculatePendingGarbageSizeLimit();
 
     // If only one queue family, that's the only choice and the device is initialize with that.
     // If there is more than one queue, we still create the device with the first queue family
@@ -5318,26 +5319,37 @@ angle::Result Renderer::createDeviceAndQueue(vk::ErrorContext *context,
 
 void Renderer::calculatePendingGarbageSizeLimit()
 {
-    // To find the threshold, we want the memory heap that has the largest size among other heaps.
-    VkPhysicalDeviceMemoryProperties memoryProperties;
-    VK_CALL(vkGetPhysicalDeviceMemoryProperties, mPhysicalDevice, &memoryProperties);
-    ASSERT(memoryProperties.memoryHeapCount > 0);
+    // Determine the runtime memory budget used for memory-pressure feedback.  When the driver
+    // exposes VK_EXT_memory_budget, its per-heap budget already accounts for OS reservations and
+    // other applications, so it is used directly.  Otherwise the physical device heap sizes are
+    // the capacity bound.  No fixed MB limit or percentage is applied.
+    VkPhysicalDeviceMemoryProperties2KHR memoryProperties2 = {};
+    memoryProperties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2_KHR;
 
-    VkDeviceSize maxHeapSize = memoryProperties.memoryHeaps[0].size;
-    for (size_t i = 0; i < memoryProperties.memoryHeapCount; i++)
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT budgetProperties = {};
+    budgetProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+
+    const bool hasMemoryBudget = mFeatures.supportsMemoryBudget.enabled;
+    if (hasMemoryBudget)
     {
-        VkDeviceSize heapSize = memoryProperties.memoryHeaps[i].size;
-        if (maxHeapSize < heapSize)
-        {
-            maxHeapSize = heapSize;
-        }
+        vk::AddToPNextChain(&memoryProperties2, &budgetProperties);
     }
 
-    // Memory-safety bound scaled to the largest device heap: pending garbage above this size
-    // triggers cleanup/submission.  This is not a scheduling threshold; it scales with VRAM.
-    constexpr float kGarbageSizeLimitCoefficient = 0.08f;
-    mPendingGarbageSizeLimit =
-        static_cast<VkDeviceSize>(maxHeapSize * kGarbageSizeLimitCoefficient);
+    VK_CALL(vkGetPhysicalDeviceMemoryProperties2, mPhysicalDevice, &memoryProperties2);
+    const VkPhysicalDeviceMemoryProperties &memoryProperties = memoryProperties2.memoryProperties;
+    ASSERT(memoryProperties.memoryHeapCount > 0);
+
+    VkDeviceSize budgetLimit = 0;
+    for (uint32_t i = 0; i < memoryProperties.memoryHeapCount; ++i)
+    {
+        VkDeviceSize heapBudget = memoryProperties.memoryHeaps[i].size;
+        if (hasMemoryBudget && budgetProperties.heapBudget[i] > 0)
+        {
+            heapBudget = std::min(heapBudget, budgetProperties.heapBudget[i]);
+        }
+        budgetLimit += heapBudget;
+    }
+    mMemoryBudgetLimit = budgetLimit;
 }
 
 void Renderer::initializeValidationMessageSuppressions()

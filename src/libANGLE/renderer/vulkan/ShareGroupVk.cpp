@@ -348,9 +348,9 @@ bool ShareGroupVk::isDueForBufferPoolPrune()
         return true;
     }
 
-    // If we have destroyed a lot of memory, also prune to ensure memory gets freed as soon as
-    // possible
-    if (mRenderer->getSuballocationDestroyedSize() >= kMaxTotalEmptyBufferBytes)
+    // Also prune as soon as live allocations exhaust the runtime device memory budget so the
+    // destroyed memory is reclaimed immediately under real memory pressure.
+    if (mRenderer->isMemoryUnderPressure())
     {
         return true;
     }
