@@ -5466,7 +5466,7 @@ angle::Result BufferHelper::mapWithOffset(ErrorContext *context, uint8_t **ptrOu
 
 angle::Result BufferHelper::flush(Renderer *renderer, VkDeviceSize offset, VkDeviceSize size)
 {
-    mSuballocation.flush(renderer);
+    mSuballocation.flush(renderer, offset, size);
     return angle::Result::Continue;
 }
 angle::Result BufferHelper::flush(Renderer *renderer)

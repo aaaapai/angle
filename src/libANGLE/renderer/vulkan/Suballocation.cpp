@@ -182,16 +182,33 @@ VkResult BufferSuballocation::map(ErrorContext *context)
 
 void BufferSuballocation::flush(Renderer *renderer)
 {
-    if (!isCoherent())
+    flush(renderer, 0, mSize);
+}
+
+void BufferSuballocation::flush(Renderer *renderer, VkDeviceSize offset, VkDeviceSize size)
+{
+    if (!isCoherent() && size > 0)
     {
         const VkDeviceSize nonCoherentAtomSize =
             renderer->getPhysicalDeviceProperties().limits.nonCoherentAtomSize;
 
+        // Round the range outward to nonCoherentAtomSize as required by Vulkan and clamp it to
+        // this suballocation.
+        const VkDeviceSize subOffset =
+            (std::min(offset, mSize) / nonCoherentAtomSize) * nonCoherentAtomSize;
+        const VkDeviceSize subEnd = std::min(
+            roundUp<VkDeviceSize>(offset + size, nonCoherentAtomSize),
+            roundUp<VkDeviceSize>(mSize, nonCoherentAtomSize));
+        if (subEnd <= subOffset)
+        {
+            return;
+        }
+
         VkMappedMemoryRange mappedRange = {};
         mappedRange.sType               = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
         mappedRange.memory              = mBufferBlock->getDeviceMemory().getHandle();
-        mappedRange.offset              = getOffset();
-        mappedRange.size                = roundUp<VkDeviceSize>(mSize, nonCoherentAtomSize);
+        mappedRange.offset              = getOffset() + subOffset;
+        mappedRange.size                = subEnd - subOffset;
 
         ASSERT(mappedRange.offset % nonCoherentAtomSize == 0);
         ASSERT(mappedRange.offset + mappedRange.size <= mBufferBlock->getAllocatedBufferSize());
