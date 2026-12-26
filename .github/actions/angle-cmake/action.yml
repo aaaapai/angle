@@ -57,7 +57,7 @@ runs:
     - name: Generate CMakeLists.txt
       shell: bash
       run: |
-        python3 tools/gen_cmake.py \
+        python3 scripts/gen_cmake.py \
           --platform "${{ inputs.platform }}" \
           --arch "${{ steps.parse-arch.outputs.arch }}" \
           --mode "${{ steps.parse-arch.outputs.mode }}" \
@@ -95,7 +95,14 @@ runs:
               x86)    ABI=x86 ;;
               x86_64) ABI=x86_64 ;;
             esac
-            NDK_ROOT="${ANDROID_NDK_ROOT:-${ANDROID_HOME}/ndk/26.3.11579264}"
+            if [ -n "${ANDROID_NDK_ROOT:-}" ]; then
+              NDK_ROOT="$ANDROID_NDK_ROOT"
+            elif [ -n "${ANDROID_NDK_LATEST_HOME:-}" ]; then
+              NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
+            else
+              NDK_ROOT="$(ls -d "${ANDROID_HOME}"/ndk/* 2>/dev/null | sort -V | tail -1)"
+            fi
+            [ -f "$NDK_ROOT/build/cmake/android.toolchain.cmake" ] || { echo "找不到 NDK: $NDK_ROOT" >&2; exit 1; }
             cmake \
               -DCMAKE_TOOLCHAIN_FILE="$NDK_ROOT/build/cmake/android.toolchain.cmake" \
               -DANDROID_ABI="$ABI" \

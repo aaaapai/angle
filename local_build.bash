@@ -2,7 +2,7 @@
 #
 # ANGLE 本地构建（CMake 版，替代 gclient + GN）
 #
-# 平台：android / linux
+# 平台：android / linux / ios
 # 架构：arm64 / arm32 / x86 / x86_64
 # 模式：release / debug / fastdebug
 #
@@ -10,7 +10,7 @@
 #   * 不再使用 gclient / depot_tools / GN；
 #   * 依赖由 tools/fetch_deps.py 从 GitHub 镜像按需拉取（googlesource 不可达时
 #     仍可构建）；
-#   * 构建文件由 tools/gen_cmake.py 从 ANGLE 的 GN 定义自动生成；
+#   * 构建文件由 scripts/gen_cmake.py 从 ANGLE 的 GN 定义自动生成；
 #   * 产物输出到 <repo>/../build/<platform>-<arch>[-<mode>]。
 #
 # 用法：
@@ -39,11 +39,13 @@ else
   echo "选择平台:"
   echo "  1) android"
   echo "  2) linux"
+  echo "  3) ios"
   read -rp "输入编号 [1]: " _n
   PLATFORM="${_n:-1}"
   case "$PLATFORM" in
     1) PLATFORM=android ;;
     2) PLATFORM=linux ;;
+    3) PLATFORM=ios ;;
     *) echo "无效选项"; exit 1 ;;
   esac
 fi
@@ -64,6 +66,16 @@ else
       esac
       ;;
     linux) ARCH=x86_64; echo "Linux 架构固定为 x86_64" ;;
+    ios)
+      echo "选择 iOS 架构:"
+      echo "  1) arm64   2) arm64e   3) x86_64"
+      read -rp "输入编号 [1]: " _n
+      ARCH="${_n:-1}"
+      case "$ARCH" in
+        1) ARCH=arm64 ;; 2) ARCH=arm64e ;; 3) ARCH=x86_64 ;;
+        *) echo "无效选项"; exit 1 ;;
+      esac
+      ;;
     *) echo "无效平台"; exit 1 ;;
   esac
 fi
@@ -102,6 +114,10 @@ if [ "$PLATFORM" = "android" ] && [ ! -f "$NDK_ROOT/build/cmake/android.toolchai
   echo "可用 NDK_ROOT=<path> 指定"
   exit 1
 fi
+if [ "$PLATFORM" = "ios" ] && [ "$(uname -s)" != "Darwin" ]; then
+  echo "iOS 构建需要 macOS + Xcode"
+  exit 1
+fi
 
 # ---------- 依赖 ----------
 if [ "$SKIP_DEPS" != "1" ]; then
@@ -120,7 +136,7 @@ fi
 # ---------- 生成 CMakeLists ----------
 echo ">>> 生成 CMakeLists.txt..."
 mkdir -p "$OUT_DIR"
-python3 tools/gen_cmake.py \
+python3 scripts/gen_cmake.py \
   --platform "$PLATFORM" --arch "$ARCH" --mode "$MODE" \
   --out "$OUT_DIR/CMakeLists.txt"
 
@@ -147,6 +163,22 @@ if [ "$PLATFORM" = "android" ]; then
     -DANDROID_ABI="$ABI" \
     -DANDROID_PLATFORM=android-26 \
     -DANDROID_STL=c++_static \
+    -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
+    -DANGLE_SRC_DIR="$SCRIPT_DIR" \
+    -G Ninja ..
+elif [ "$PLATFORM" = "ios" ]; then
+  if [ "$ARCH" = "x86_64" ]; then
+    SDK_NAME=iphonesimulator
+  else
+    SDK_NAME=iphoneos
+  fi
+  SYSROOT="$(xcrun --sdk "$SDK_NAME" --show-sdk-path)"
+  cmake \
+    -DCMAKE_SYSTEM_NAME=iOS \
+    -DCMAKE_OSX_SYSROOT="$SYSROOT" \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+    -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
+    -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO \
     -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
     -DANGLE_SRC_DIR="$SCRIPT_DIR" \
     -G Ninja ..

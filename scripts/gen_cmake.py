@@ -11,7 +11,7 @@ ANGLE 的构建定义写在 GN 里（BUILD.gn / *.gni）。本脚本不重新实
   * 生成的 CMakeLists.txt 可直接用 NDK 的 clang 工具链编译。
 
 用法：
-    python3 tools/gen_cmake.py --platform android --arch arm64 --mode release \
+    python3 scripts/gen_cmake.py --platform android --arch arm64 --mode release \
         --out /home/aaaapai/项目/angle/build/CMakeLists.txt
 """
 
@@ -351,7 +351,20 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
 
     # 3) translator / compiler（ESSL -> SPIR-V）
     ctx.load(os.path.join(REPO_ROOT, "src/compiler.gni"))
-    translator_sources = ctx.list_of("angle_translator_sources")
+    translator_sources = list(ctx.list_of("angle_translator_sources"))
+    # GN 的 translator 目标由多个列表拼成（BUILD.gn 的 translator target）。
+    # 按启用的后端补齐：essl / glsl / (apple) / spirv(vulkan) / msl(metal)。
+    translator_sources += ctx.list_of("angle_translator_essl_symbol_table_sources")
+    translator_sources += ctx.list_of("angle_translator_essl_sources")
+    translator_sources += ctx.list_of("angle_translator_glsl_sources")
+    if platform in ("ios", "mac"):
+        translator_sources += ctx.list_of("angle_translator_glsl_apple_sources")
+    translator_sources += ctx.list_of("angle_translator_lib_spirv_sources")
+    translator_sources += ctx.list_of("angle_translator_lib_msl_sources")
+    translator_sources += ctx.list_of("angle_translator_glsl_base_sources")
+    translator_sources += ctx.list_of("angle_translator_glsl_and_vulkan_base_sources")
+    # 预处理器（angle::pp::*）单独一个 GN target，这里并入 translator。
+    translator_sources += ctx.list_of("angle_preprocessor_sources")
     compiler_sources = ctx.list_of("angle_compiler_sources")
 
     # 4) common 目录下的通用源码（按目录收集 .cpp）
@@ -359,6 +372,18 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
     #    等开关控制的文件也收进来，必须按后端开关过滤。
     def is_backend_excluded(fname, relpath):
         base = os.path.basename(relpath)
+        # Android/Linux 专用源文件（android/dlext.h 等），Apple 平台不能编译。
+        if platform in ("ios", "mac") and (
+                base in ("driver_helper.cpp", "vulkan_display_selection.cpp") or
+                "/serializer/" in "/" + relpath or
+                "/capture/" in "/" + relpath):
+            return True
+        # iOS 不需要 OpenCL 后端，排除所有 CL 开头文件。
+        if platform in ("ios", "mac") and (
+                base.startswith("CL") or base.startswith("cl_") or
+                base.startswith("clspv") or base.startswith("vk_cl_") or
+                base.endswith("CL.cpp") or base.endswith("CL.h")):
+            return True
         if enable_cl:
             return False
         # OpenCL 后端
@@ -369,6 +394,8 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
         if "/renderer/cl/" in "/" + relpath:
             return True
         if "clspv" in base:
+            return True
+        if base.startswith("vk_cl_") or base.startswith("cl_"):
             return True
         if "PackedCLEnums" in base:
             return True
@@ -384,7 +411,8 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
             dns[:] = [d for d in dns
                       if d not in skip_dirs and not d.endswith("_test")]
             for fn in sorted(fns):
-                if fn.endswith("_unittest.cpp") or fn.endswith("_test.cpp"):
+                stem = os.path.splitext(fn)[0]
+                if stem.endswith("_unittest") or stem.endswith("_test"):
                     continue
                 is_cpp = fn.endswith(".cpp")
                 is_extra = any(fn.endswith(e) for e in extra_exts)
@@ -396,7 +424,10 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
                 out.append(rel)
         return out
 
+    # Apple 平台排除非本平台源码目录
     skip_common = ("tests", "unittests", "third_party", "apple", "eglcontext_test")
+    if platform in ("ios", "mac"):
+        skip_common += ("android", "linux", "win", "vulkan", "gl", "wgpu")
     common_dir = os.path.join(REPO_ROOT, "src/common")
     common_cpp = collect_sources_in(
         common_dir, skip_common, extra_exts=(".mm",) if platform == "ios" else ())
@@ -413,7 +444,22 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
     if os.path.isdir(vulkan_dir):
         vulkan_extra = collect_sources_in(
             vulkan_dir, (), extra_exts=(".mm",) if platform == "ios" else ())
-        vulkan_extra = [f for f in vulkan_extra if f.count("/") == 3]
+        # 顶层 = src/libANGLE/renderer/vulkan/<file>（4 个斜杠）；
+        # 平台子目录只保留本平台需要的（GN 的 if (is_apple) 等块解释器不解析）。
+        keep_subdirs = {
+            "ios": ("mac/",),
+            "mac": ("mac/",),
+            "android": ("android/",),
+            "linux": ("linux/",),
+        }.get(platform, ())
+        # android/vk_android_utils.cpp 在 GN 基础列表里（内部有
+        # #if ANGLE_PLATFORM_ANDROID 守卫），非 Android 平台也要编。
+        vulkan_extra = [
+            f for f in vulkan_extra
+            if f.count("/") == 4
+            or any(f"/renderer/vulkan/{sub}" in f for sub in keep_subdirs)
+            or f.endswith("renderer/vulkan/android/vk_android_utils.cpp")
+        ]
 
     # Metal 后端（仅 iOS）
     metal_extra = []
@@ -462,6 +508,23 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
             and "frame_capture_utils" not in f
             and "frame_capture_shared" not in f
         ]
+        # capture 关闭时用 mock 实现（GN 的 angle_frame_capture_mock）
+        libangle = list(libangle) + [
+            "src/libANGLE/capture/FrameCapture_mock.cpp",
+            "src/libANGLE/capture/serialize_mock.cpp",
+        ]
+    # xxhash 只有头文件在 include path 里，.c 必须显式编进来（XXH3_* 符号）。
+    libangle = list(libangle) + ["src/common/third_party/xxhash/src/xxhash.c"]
+    # astc encoder 关闭（angle_standalone=false）时用 NoOp 实现。
+    libangle.append("src/image_util/AstcDecompressorNoOp.cpp")
+    # Vulkan 系统信息（gpu_info_util）—— vk_renderer 会调用 Parse*VulkanDriverVersion。
+    libangle += [
+        "src/gpu_info_util/SystemInfo_vulkan.cpp",
+        "src/common/vulkan/libvulkan_loader.cpp",
+        "src/common/vulkan/vulkan_icd.cpp",
+        # anglebase SHA1（blob cache 用；GN 里是独立 source_set）
+        "src/common/base/anglebase/sha1.cc",
+    ]
     libangle = filter_by_platform(libangle, platform)
     targets["angle"] = libangle
 
@@ -537,8 +600,10 @@ def filter_by_platform(files, platform):
                   "src/libANGLE/renderer/metal/",
                   "src/libANGLE/renderer/d3d/"],
         "ios": ["src/common/gl/cgl/",
-                "src/common/vulkan/vulkan_icd.",
-                "src/libANGLE/renderer/vulkan/",
+                "src/libANGLE/renderer/vulkan/linux/",
+                "src/libANGLE/renderer/vulkan/win32/",
+                "src/libANGLE/renderer/vulkan/fuchsia/",
+                "src/libANGLE/renderer/vulkan/null/",
                 "src/libANGLE/renderer/d3d/",
                 "src/libANGLE/renderer/null/",
                 "src/libANGLE/renderer/gl/"],
@@ -561,6 +626,11 @@ def filter_by_platform(files, platform):
                 if platform != "ios" and platform != "mac" and sub not in keep_dirs:
                     continue
         base = os.path.basename(norm)
+        # vk_android_utils.cpp 在 GN 基础列表里（有平台守卫），文件名含 _android
+        # 但不属于 Android 专属，不能按文件名标记过滤掉。
+        if base == "vk_android_utils.cpp":
+            out.append(f)
+            continue
         drop = False
         for marker, owners in markers.items():
             if marker in base:
@@ -607,6 +677,7 @@ def collect_include_dirs():
         "src/third_party/etc_decoder",
         "third_party/rapidjson/src/include",
         "third_party/re2/src",
+        "third_party/vulkan_memory_allocator/include",
     ]
     return [d for d in dirs if os.path.isdir(os.path.join(REPO_ROOT, d))]
 
@@ -633,6 +704,7 @@ def collect_defines(platform, arch, mode):
         "ANGLE_ENABLE_TRACE=0",
         "ANGLE_ENABLE_PERF_COUNTER_OUTPUT=0",
         "ANGLE_HAS_FRAME_CAPTURE=0",
+        "ANGLE_CAPTURE_ENABLED=0",
         "TYPEDEF_OGL_EGLIMAGE_H_",
         "ANGLE_SOUND=0",
         "ANGLE_EVENT_TRACKING=0",
@@ -661,7 +733,7 @@ def collect_defines(platform, arch, mode):
             # 等扩展的函数指针类型依赖它）
             "VK_USE_PLATFORM_ANDROID_KHR=1",
         ]
-        if arch == "arm64":
+        if arch in ("arm64", "arm64e"):
             defines.append("__aarch64__=1")
         elif arch == "arm32":
             defines += ["__arm__=1", "ARM_NEON=1"]
@@ -683,6 +755,8 @@ def collect_defines(platform, arch, mode):
             "ANGLE_ENABLE_VULKAN=1",
             "ANGLE_ENABLE_GLSL=1",
             "ANGLE_ENABLE_ESSL=1",
+            # Vulkan 头文件默认不暴露 Metal surface 扩展（VK_EXT_metal_surface）。
+            "VK_USE_PLATFORM_METAL_EXT=1",
         ]
 
     if mode == "release":
@@ -702,7 +776,8 @@ def collect_link_libraries(platform, arch):
         libs += ["log", "android", "z", "EGL", "GLESv2"]
     elif platform == "ios":
         # Metal 后端需要 Metal/MetalKit/QuartzCore，Vulkan(MoltenVK) 走动态加载
-        libs += ["Metal", "MetalKit", "QuartzCore", "Foundation", "CoreFoundation"]
+        libs += ["Metal", "MetalKit", "QuartzCore", "CoreGraphics",
+                 "IOSurface", "Foundation", "CoreFoundation"]
     else:
         libs += ["z", "pthread", "dl"]
     return libs
@@ -714,7 +789,7 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A = out.append
 
     A("# 自动生成，请勿手工修改。")
-    A("# 生成器: tools/gen_cmake.py")
+    A("# 生成器: scripts/gen_cmake.py")
     A(f"# 配置: platform={platform} arch={arch} mode={mode}")
     A("")
     A("cmake_minimum_required(VERSION 3.16)")
@@ -815,7 +890,46 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A("target_compile_definitions(angle_compression PRIVATE")
     A("  _LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE")
     A(")")
-    A("target_compile_options(angle_compression PRIVATE -fno-rtti -fno-exceptions -Wno-everything)")
+    A("target_compile_options(angle_compression PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics -Wno-everything)")
+    A("")
+    # chromium zlib 本体（Cr_z_ 前缀来自 third_party/zlib/chromeconf.h）。
+    # 按 BUILD.gn 的 no-SIMD 配置（CPU_NO_SIMD + inflate.c）。
+    A("# ---- chromium zlib ----")
+    A("add_library(angle_zlib STATIC")
+    for zf in ("adler32.c", "compress.c", "cpu_features.c", "crc32.c",
+               "deflate.c", "gzclose.c", "gzlib.c", "gzread.c", "gzwrite.c",
+               "infback.c", "inffast.c", "inflate.c", "inftrees.c", "trees.c",
+               "uncompr.c", "zutil.c"):
+        A(f"  ${{ANGLE_ROOT}}/third_party/zlib/{zf}")
+    A(")")
+    A("target_include_directories(angle_zlib PRIVATE")
+    A("  ${ANGLE_ROOT}/third_party/zlib")
+    A(")")
+    A("target_compile_definitions(angle_zlib PRIVATE ZLIB_IMPLEMENTATION CPU_NO_SIMD)")
+    A("")
+    # volk：Vulkan 入口点加载器（vk* 符号由它提供）。
+    A("# ---- volk ----")
+    A("add_library(angle_volk STATIC")
+    A("  ${ANGLE_ROOT}/src/third_party/volk/src/volk.c")
+    A(")")
+    A("target_include_directories(angle_volk PRIVATE")
+    A("  ${ANGLE_ROOT}/src/third_party/volk/src")
+    A("  ${ANGLE_ROOT}/third_party/vulkan-headers/src/include")
+    A(")")
+    if platform in ("ios", "mac"):
+        # volk 也需要这个宏，否则 vkCreateMetalSurfaceEXT 不会导出。
+        A("target_compile_definitions(angle_volk PRIVATE VK_USE_PLATFORM_METAL_EXT=1)")
+    A("")
+    # VulkanMemoryAllocator：VMA_IMPLEMENTATION 在 VmaUsage.cpp 里。
+    A("# ---- VulkanMemoryAllocator ----")
+    A("add_library(angle_vma STATIC")
+    A("  ${ANGLE_ROOT}/third_party/vulkan_memory_allocator/src/VmaUsage.cpp")
+    A(")")
+    A("target_include_directories(angle_vma PRIVATE")
+    A("  ${ANGLE_ROOT}/third_party/vulkan_memory_allocator/include")
+    A("  ${ANGLE_ROOT}/third_party/vulkan_memory_allocator/src")
+    A("  ${ANGLE_ROOT}/third_party/vulkan-headers/src/include")
+    A(")")
     A("")
     A("# ---- 第三方库 ----")
     A("# SPIRV-Tools / glslang 用它们自带的 CMake 构建，关掉测试与可执行文件，")
@@ -876,7 +990,7 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
         for d in defines:
             A(f"  {d}")
         A(")")
-        A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions")
+        A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics")
         A("  -ffunction-sections -fdata-sections -Wno-everything -Wno-unused-function)")
         A("")
     A("add_dependencies(angle angle_generated_headers)")
@@ -894,18 +1008,34 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A("  ${ANGLE_ROOT}/third_party/rapidjson/src/include")
     A("  ${ANGLE_ROOT}/third_party/re2/src")
     A(")")
+    # vulkan_icd.cpp 需要这些宏（GN 的 angle_vulkan_icd target 单独定义）。
+    # iOS 用不到 Mock ICD，给占位路径即可编译通过。
+    A('target_compile_definitions(angle PRIVATE')
+    A('  ANGLE_VK_MOCK_ICD_JSON=\"/var/mobile/Media/VFL/gpu/VkICD_mock_icd.json\"')
+    A('  ANGLE_VK_LAYERS_DIR=\"/var/mobile/Media/VFL/gpu\"')
+    A(')')
     A("target_link_libraries(angle PUBLIC SPIRV-Tools SPIRV-Tools-static glslang)")
     A("target_link_libraries(angle PRIVATE angle_compression)")
     A("")
 
     # 共享库。target 名加 angle_ 前缀，避免与 CMake 变量名冲突。
     A("add_library(angle_egl_shared SHARED")
-    A("  ${ANGLE_ROOT}/src/libEGL/egl_loader_autogen.cpp")
+    # egl_loader_autogen.cpp 只是 loader（转发到 ANGLE_EGL_LIBRARY_NAME），
+    # 不导出 EGL 符号；libEGL_autogen.cpp 才是真正的 EGL 入口点实现。
+    A("  ${ANGLE_ROOT}/src/libEGL/libEGL_autogen.cpp")
     A(")")
     A("add_library(angle_glesv2_shared SHARED")
-    A("  ${ANGLE_ROOT}/src/libGLESv2/libGLESv2_autogen.cpp")
+    # 所有 EGL + GL entry points 直接编进同一个 dylib，避免 libEGL/libGLESv2
+    # 各自链接静态库导致全局状态（TLS/context）分裂。
+    for srcfile in ("libGLESv2_autogen.cpp", "entry_points_egl_autogen.cpp",
+                    "entry_points_egl_ext_autogen.cpp", "entry_points_gles_1_0_autogen.cpp",
+                    "entry_points_gles_2_0_autogen.cpp", "entry_points_gles_3_0_autogen.cpp",
+                    "entry_points_gles_3_1_autogen.cpp", "entry_points_gles_3_2_autogen.cpp",
+                    "entry_points_gles_ext_autogen.cpp", "global_state.cpp",
+                    "egl_stubs.cpp", "egl_ext_stubs.cpp"):
+        A(f"  ${{ANGLE_ROOT}}/src/libGLESv2/{srcfile}")
     A(")")
-    A("target_link_libraries(angle_egl_shared PRIVATE angle angle_egl)")
+    A("target_link_libraries(angle_egl_shared PRIVATE angle angle_egl angle_glesv2)")
     A("target_link_libraries(angle_glesv2_shared PRIVATE angle angle_glesv2)")
     for lib in ("angle_egl_shared", "angle_glesv2_shared"):
         A(f"target_include_directories({lib} PRIVATE")
@@ -916,13 +1046,25 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
         for d in defines:
             A(f"  {d}")
         A(")")
-        A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions -Wno-everything)")
-        A(f"target_link_options({lib} PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)")
+        A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics -Wno-everything)")
+        # Apple ld64 不支持 GNU 的 --gc-sections / --exclude-libs
+        if platform in ("ios", "mac"):
+            A(f"target_link_options({lib} PRIVATE -Wl,-dead_strip)")
+        else:
+            A(f"target_link_options({lib} PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)")
         A("")
     for l in libs:
-        A(f"target_link_libraries(angle_egl_shared PRIVATE {l})")
-        A(f"target_link_libraries(angle_glesv2_shared PRIVATE {l})")
+        # Apple 的 Metal/Foundation 等是 framework，必须 -framework 形式；
+        # -lMetal 在 iOS SDK 里找不到 libMetal.tbd。
+        if platform in ("ios", "mac"):
+            A(f'target_link_libraries(angle_egl_shared PRIVATE "-framework {l}")')
+            A(f'target_link_libraries(angle_glesv2_shared PRIVATE "-framework {l}")')
+        else:
+            A(f"target_link_libraries(angle_egl_shared PRIVATE {l})")
+            A(f"target_link_libraries(angle_glesv2_shared PRIVATE {l})")
     A("")
+    for l in ("angle_egl_shared", "angle_glesv2_shared"):
+        A(f"target_link_libraries({l} PRIVATE angle_zlib angle_volk angle_vma)")
     A("set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME EGL)")
     A("set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME GLESv2)")
     A("")
@@ -935,7 +1077,7 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--platform", default="android", choices=["android", "linux", "ios"])
-    ap.add_argument("--arch", default="arm64", choices=["arm64", "arm32", "x86", "x86_64"])
+    ap.add_argument("--arch", default="arm64", choices=["arm64", "arm64e", "arm32", "x86", "x86_64"])
     ap.add_argument("--mode", default="release", choices=["release", "debug", "fastdebug"])
     ap.add_argument("--out", default=os.path.join(REPO_ROOT, "build", "CMakeLists.txt"))
     ap.add_argument("--enable-cl", action="store_true",

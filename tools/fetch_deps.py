@@ -130,7 +130,8 @@ DEFAULT_EXCLUDES = {
     #   - VulkanMemoryAllocator：可选的 VMA 分配器，ANGLE 有内置分配器
     #   - vulkan-validation-layers / vulkan-tools：调试用
     "third_party/OpenGL-Registry/src",
-    "third_party/vulkan_memory_allocator",
+    # 注意：vulkan_memory_allocator 不能排除 —— Vulkan 后端的
+    # vk_mem_alloc_wrapper.cpp 无条件 include <vk_mem_alloc.h>。
 
     # X11 / Wayland（Android 构建不需要）
     "third_party/wayland/src",
@@ -184,6 +185,15 @@ LLVM_MONOREPO_SUBPATHS = {
 }
 
 LLVM_MONOREPO_URL = "https://github.com/llvm/llvm-project.git"
+
+
+def googlesource_mirror_url(url):
+    """GitHub URL → chromium 的 external/github.com 镜像（GitHub 缺 commit 时用）。"""
+    m = re.match(r"https://github\.com/([^/]+)/([^/]+?)(?:\.git)?$", url.strip())
+    if not m:
+        return None
+    return (f"https://chromium.googlesource.com/external/github.com/"
+            f"{m.group(1)}/{m.group(2)}")
 
 
 def map_url_to_github(url):
@@ -396,6 +406,12 @@ def clone_submodule(submodule_path, url, sha, force):
     os.makedirs(full, exist_ok=True)
     with open(dotgit, "w") as fh:
         fh.write(f"gitdir: {os.path.relpath(mod_dir, full)}\n")
+    # 裸仓库（core.bare=true）不能直接当 worktree 用；改成非 bare 并绑定工作目录。
+    subprocess.run(["git", "-C", mod_dir, "config", "core.bare", "false"],
+                   env=env, capture_output=True)
+    subprocess.run(["git", "-C", mod_dir, "config", "core.worktree",
+                    os.path.relpath(full, mod_dir)],
+                   env=env, capture_output=True)
     co = subprocess.run(["git", "-C", full, "checkout", "-q", "-f", sha],
                         env=env, capture_output=True, text=True)
     if co.returncode != 0:
@@ -415,7 +431,7 @@ def clone_submodule(submodule_path, url, sha, force):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--platform", default="android", choices=["android", "linux", "ios"])
-    ap.add_argument("--arch", default="arm64", choices=["arm64", "arm32", "x86", "x86_64"])
+    ap.add_argument("--arch", default="arm64", choices=["arm64", "arm64e", "arm32", "x86", "x86_64"])
     ap.add_argument("--mode", default="release", choices=["release", "debug", "fastdebug"])
     ap.add_argument("--force", action="store_true", help="已存在的 submodule 也强制重置")
     ap.add_argument("--list", action="store_true", help="只列出计划，不执行")
@@ -450,6 +466,12 @@ def main():
     ok = failed = skipped = 0
     for path, url, sha, is_gh in selected:
         if clone_submodule(path, url, sha, args.force):
+            ok += 1
+            continue
+        # GitHub 上找不到该 pinned SHA 时，回退到 chromium 的 external/github.com 镜像
+        mirror = googlesource_mirror_url(url)
+        if mirror and clone_submodule(path, mirror, sha, args.force):
+            print(f"[mirror] {path}: GitHub 缺该 commit，改用 chromium 镜像")
             ok += 1
         else:
             failed += 1
