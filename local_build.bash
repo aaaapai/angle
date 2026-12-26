@@ -92,7 +92,7 @@ else
   echo ""
   echo "选择构建模式:"
   echo "  1) release   2) debug   3) fastdebug   4) release-benchmark"
-  echo "     (release-benchmark = release + 轻量性能追踪器，退出时输出汇总报告)"
+  echo "     (release-benchmark = release + 轻量性能追踪器；运行时设 ANGLE_PERF_ENABLE=1 启用)"
   read -rp "输入编号 [1]: " _n
   MODE="${_n:-1}"
   case "$MODE" in

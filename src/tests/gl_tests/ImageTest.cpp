@@ -9772,12 +9772,14 @@ TEST_P(ImageTest, SourceCubeAndSameTargetTextureWithEachCubeFace)
 // To run this test with the right capture setting, make sure to set these environment variables:
 //
 // For Linux:
+//      export ANGLE_CAPTURE_ENABLED=1
 //      export ANGLE_CAPTURE_FRAME_START=2
 //      export ANGLE_CAPTURE_FRAME_END=2
 //      export ANGLE_CAPTURE_LABEL=external_textures
 //      export ANGLE_CAPTURE_OUT_DIR=[PATH_TO_ANGLE]/src/tests/restricted_traces/external_textures/
 //
 // For Android:
+//      adb shell setprop debug.angle.capture.enabled 1
 //      adb shell setprop debug.angle.capture.frame_start 2
 //      adb shell setprop debug.angle.capture.frame_end 2
 //      adb shell setprop debug.angle.capture.label external_textures
@@ -9823,6 +9825,7 @@ TEST_P(ImageTest, AppTraceExternalTextureNullAttribs)
 // Alternate case for testing External Texture (created with AHB) support in MEC.
 // Make sure to use the following environment variables for the right capture setting on Android:
 //
+// adb shell setprop debug.angle.capture.enabled 1
 // adb shell setprop debug.angle.capture.frame_start 2
 // adb shell setprop debug.angle.capture.frame_end 2
 // adb shell setprop debug.angle.capture.label AHB_textures

@@ -19,11 +19,11 @@ To build ANGLE with capture and replay enabled update your GN args:
 angle_with_capture_by_default = true
 ```
 
-Once built with capture enabled by default, ANGLE supports capturing OpenGL ES calls to CPP replay
-files. To enable capture, set the `ANGLE_CAPTURE_FRAME_START` and `ANGLE_CAPTURE_FRAME_END`
-environment variables to define a capture frame range, or use the [capture trigger
-property][CaptureTrigger] on Android. By default the replay will be stored in the current working
-directory. The capture files will be named according to the pattern
+Once built with capture support, ANGLE supports capturing OpenGL ES calls to CPP replay files. To
+enable capture, set `ANGLE_CAPTURE_ENABLED=1` and set the `ANGLE_CAPTURE_FRAME_START` and
+`ANGLE_CAPTURE_FRAME_END` environment variables to define a capture frame range, or use the
+[capture trigger property][CaptureTrigger] on Android. By default the replay will be stored in the
+current working directory. The capture files will be named according to the pattern
 `angle_capture_context{id}_frame{n}.cpp`. Each GL Context currently has its own replay sources.
 ANGLE will write out data binary blobs for large Texture or Buffer contents to
 `angle_capture_context{id}_frame{n}.angledata`. Replay programs must be able to load data from the
@@ -34,7 +34,7 @@ corresponding `angledata` files.
 Some simple environment variables control frame capture:
 
  * `ANGLE_CAPTURE_ENABLED`:
-   * Set to `0` to disable capture entirely. Default is `1`.
+   * Set to `1` to enable capture. Default is `0` (disabled).
  * `ANGLE_CAPTURE_COMPRESSION`:
    * Set to `0` to disable capture compression. Default is `1`.
  * `ANGLE_CAPTURE_OUT_DIR=<path>`:
@@ -72,7 +72,7 @@ A good way to test out the capture is to use environment variables in conjunctio
 template. For example:
 
 ```
-$ ANGLE_CAPTURE_FRAME_END=4 ANGLE_CAPTURE_OUT_DIR=samples/capture_replay out/Debug/simple_texture_2d --use-angle=vulkan
+$ ANGLE_CAPTURE_ENABLED=1 ANGLE_CAPTURE_FRAME_END=4 ANGLE_CAPTURE_OUT_DIR=samples/capture_replay out/Debug/simple_texture_2d --use-angle=vulkan
 ```
 
 ## Running the capture_replay sample (desktop only)
@@ -157,11 +157,11 @@ as the GLES driver for your application.
     As with desktop captures, Android captures can be taken from a starting frame to an
     ending frame or triggered at an arbitrary frame.
 
-    There are other properties that can be set that match 1:1 with the env vars, but
-    they are not required for capture:
+    Capture is disabled by default, so enable it explicitly before setting the other properties:
     ```
+    # Required to enable capture
+    $ adb shell setprop debug.angle.capture.enabled 1
     # Optional
-    $ adb shell setprop debug.angle.capture.enabled 0
     $ adb shell setprop debug.angle.capture.out_dir foo
     $ adb shell setprop debug.angle.capture.frame_start 0
     $ adb shell setprop debug.angle.capture.label bar

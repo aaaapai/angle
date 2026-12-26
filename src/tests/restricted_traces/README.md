@@ -241,8 +241,7 @@ adb shell settings put global angle_gl_driver_selection_values angle
 
 We also need to set some debug properties used by the tracer.
 
-Ensure frame capture is enabled. This might be redundant, but ensure the property isn't set to
-zero, which disables frame capture.
+Frame capture is disabled by default. Enable it explicitly:
 ```
 adb shell setprop debug.angle.capture.enabled 1
 ```
