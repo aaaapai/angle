@@ -15,6 +15,10 @@ inputs:
     description: 'Glob of files/directories to upload, relative to the out-dir'
     required: false
     default: '*.so'
+  libcxx-unstable:
+    description: '是否使用 Chromium bundled libc++（libcxx unstable），true/false'
+    required: false
+    default: 'true'
 
 runs:
   using: 'composite'
@@ -63,11 +67,14 @@ runs:
 
     - name: Generate CMakeLists.txt
       shell: bash
+      env:
+        ANGLE_LIBCXX_UNSTABLE: ${{ inputs.libcxx-unstable }}
       run: |
-        bash scripts/gen_cmake.bash \
+        python3 scripts/gen_cmake.py \
           --platform "${{ inputs.platform }}" \
           --arch "${{ steps.parse-arch.outputs.arch }}" \
           --mode "${{ steps.parse-arch.outputs.mode }}" \
+          --libcxx-unstable "${{ inputs.libcxx-unstable }}" \
           --out "${{ inputs.out-dir }}/CMakeLists.txt"
 
     - name: Build ANGLE

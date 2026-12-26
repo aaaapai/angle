@@ -27,6 +27,11 @@ on:
         default: 'macos-15'
         type: choice
         options: ['macos-15', 'macos-15-intel']
+      libcxx_unstable:
+        description: '是否使用 bundled libc++ (libcxx unstable)'
+        required: false
+        default: true
+        type: boolean
 
 jobs:
   android:
@@ -47,6 +52,7 @@ jobs:
           arch: ${{ matrix.arch }}
           out-dir: Android-${{ matrix.arch }}
           upload-path: '*.so'
+          libcxx-unstable: ${{ inputs.libcxx_unstable }}
 
   linux:
     if: ${{ inputs.platform == 'linux' || inputs.platform == 'all' }}
@@ -66,6 +72,7 @@ jobs:
           arch: ${{ matrix.arch }}
           out-dir: linux-${{ matrix.arch }}
           upload-path: '*.so'
+          libcxx-unstable: ${{ inputs.libcxx_unstable }}
 
   ios:
     if: ${{ inputs.platform == 'ios' || inputs.platform == 'all' }}
@@ -85,3 +92,4 @@ jobs:
           arch: ${{ matrix.arch }}
           out-dir: ios-${{ matrix.arch }}
           upload-path: '*.dylib'
+          libcxx-unstable: ${{ inputs.libcxx_unstable }}

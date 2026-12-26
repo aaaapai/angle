@@ -206,6 +206,11 @@ _use_custom_libcxx="$(merged_prop use_custom_libcxx)"
 _libcxx_unstable="$(merged_prop libcxx_unstable)"
 [ -n "$_libcxx_unstable" ] || _libcxx_unstable="$(merged_prop libcxx_abi_unstable)"
 [ -n "$_libcxx_unstable" ] || _libcxx_unstable="$_use_custom_libcxx"
+# 允许外部（如 CI 开关 / gen_cmake.py --libcxx-unstable）覆盖。
+case "${ANGLE_LIBCXX_UNSTABLE:-}" in
+  true|1|on)  _libcxx_unstable=true ;;
+  false|0|off) _libcxx_unstable=false ;;
+esac
 if [ "$_use_custom_libcxx" = "true" ] && [ "$_libcxx_unstable" = "true" ]; then
   LIBCXX_UNSTABLE=1
 fi
@@ -248,30 +253,57 @@ find_ndk_polly() {
   return 1
 }
 
+# 查找当前编译工具链自带的 LLVMPolly.so（Android 用 NDK；Linux 用系统 clang）。
+# pass 插件与 clang 的 LLVM 版本强绑定，必须与真正编译 ANGLE 的 clang 匹配。
+find_clang_polly() {
+  local -a roots=()
+  local c r d v
+  for c in clang clang++; do
+    command -v "$c" >/dev/null 2>&1 || continue
+    r="$(readlink -f "$(command -v "$c")" 2>/dev/null || true)"
+    [ -n "$r" ] && roots+=("$(dirname "$r")/../lib" "$(dirname "$r")/../lib64")
+    r="$("$c" -print-resource-dir 2>/dev/null || true)"
+    [ -n "$r" ] && roots+=("$(dirname "$r")/lib" "$(dirname "$r")/lib64")
+  done
+  for d in /usr/lib/llvm-*/lib /usr/lib /usr/local/lib /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu; do
+    [ -d "$d" ] && roots+=("$d")
+  done
+  for d in "${roots[@]}"; do
+    for v in "$d/LLVMPolly.so" "$d/libLLVMPolly.so"; do
+      if [ -f "$v" ]; then printf '%s\n' "$v"; return 0; fi
+    done
+  done
+  return 1
+}
+
 if [ "$MODE" = "release" ] && [ "$PLATFORM" != "ios" ]; then
   POLLY_PLUGIN="${POLLY_PLUGIN_PATH:-}"
   if [ -n "$POLLY_PLUGIN" ] && [ ! -f "$POLLY_PLUGIN" ]; then
     echo "[gen_args] [warn] POLLY_PLUGIN_PATH 不存在: $POLLY_PLUGIN" >&2
     POLLY_PLUGIN=""
   fi
+  if [ -z "$POLLY_PLUGIN" ] && [ "$LIBCXX_UNSTABLE" = 1 ]; then
+    # 若存在 Chromium 预编译 LLVM 工具链（GN 构建场景），优先用它的插件。
+    for f in \
+      "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/LLVMPolly.so" \
+      "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/libLLVMPolly.so"; do
+      if [ -f "$f" ]; then POLLY_PLUGIN="$f"; break; fi
+    done
+  fi
   if [ -z "$POLLY_PLUGIN" ]; then
-    if [ "$LIBCXX_UNSTABLE" = 1 ]; then
-      for f in \
-        "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/LLVMPolly.so" \
-        "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/libLLVMPolly.so"; do
-        if [ -f "$f" ]; then POLLY_PLUGIN="$f"; break; fi
-      done
-    else
+    if [ "$PLATFORM" = android ]; then
       POLLY_PLUGIN="$(find_ndk_polly || true)"
     fi
+    [ -n "$POLLY_PLUGIN" ] || POLLY_PLUGIN="$(find_clang_polly || true)"
   fi
 
   if [ -n "$POLLY_PLUGIN" ] && [ -f "$POLLY_PLUGIN" ]; then
-    if [ "$LIBCXX_UNSTABLE" = 1 ]; then
-      echo "[gen_args] polly: 使用 Chromium LLVM 插件 $POLLY_PLUGIN"
-    else
-      echo "[gen_args] polly: 使用 NDK 插件 $POLLY_PLUGIN"
-    fi
+    case "$POLLY_PLUGIN" in
+      "$REPO_ROOT"/third_party/llvm-build/*)
+        echo "[gen_args] polly: 使用 Chromium LLVM 插件 $POLLY_PLUGIN" ;;
+      *)
+        echo "[gen_args] polly: 使用工具链插件 $POLLY_PLUGIN" ;;
+    esac
     # 注意：awk 替换时保留每行缩进
     POLLY_LINES=$(cat <<EOF
   "-fpass-plugin=$POLLY_PLUGIN",
@@ -282,11 +314,7 @@ if [ "$MODE" = "release" ] && [ "$PLATFORM" != "ios" ]; then
 EOF
 )
   else
-    if [ "$LIBCXX_UNSTABLE" = 1 ]; then
-      echo "[gen_args] polly: 未找到 Chromium LLVM 插件 LLVMPolly.so，跳过（可通过 POLLY_PLUGIN_PATH 指定）" >&2
-    else
-      echo "[gen_args] polly: 未找到 NDK LLVMPolly.so，跳过（可通过 POLLY_PLUGIN_PATH 指定）" >&2
-    fi
+    echo "[gen_args] polly: 未找到与当前编译器匹配的 LLVMPolly.so，跳过（可通过 POLLY_PLUGIN_PATH 指定）" >&2
   fi
 fi
 

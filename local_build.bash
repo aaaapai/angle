@@ -8,9 +8,9 @@
 #
 # 与旧版 local_build.bash 的区别：
 #   * 不再使用 gclient / depot_tools / GN；
-#   * 依赖由 scripts/gen_cmake.bash 内置的 fetch_deps 从 GitHub 镜像按需拉取
+#   * 依赖由 scripts/gen_cmake.py 内置的 fetch_deps 从 GitHub 镜像按需拉取
 #     （googlesource 不可达时仍可构建）；
-#   * 构建文件由 scripts/gen_cmake.bash 从 ANGLE 的 GN 定义和 args.gn 属性自动生成；
+#   * 构建文件由 scripts/gen_cmake.py 从 ANGLE 的 GN 定义和 args.gn 属性自动生成；
 #   * 产物输出到 <repo>/../build/<platform>-<arch>[-<mode>]。
 #
 # 用法：
@@ -25,8 +25,14 @@ cd "$SCRIPT_DIR"
 # ---------- 可配置项 ----------
 NDK_ROOT="${NDK_ROOT:-/home/aaaapai/项目/OpenJDK-Builder/android-ndk}"
 OUTPUT_ROOT="${OUTPUT_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)/build}"
-JOBS="${JOBS:-$(( $(nproc) + 2 ))}"
+_NPROC="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
+JOBS="${JOBS:-$(( _NPROC + 2 ))}"
 SKIP_DEPS="${SKIP_DEPS:-0}"
+# libcxx unstable（bundled libc++）需要 sparse 拉取 llvm-project 源码，本地较慢，
+# 默认关闭使用工具链自带 libc++；需要时 ANGLE_LIBCXX_UNSTABLE=true 开启。
+# GitHub Actions 由 workflow 输入 libcxx_unstable 控制（默认开启）。
+ANGLE_LIBCXX_UNSTABLE="${ANGLE_LIBCXX_UNSTABLE:-false}"
+export ANGLE_LIBCXX_UNSTABLE
 
 # ---------- 参数 ----------
 if [ $# -ge 1 ]; then
@@ -122,8 +128,10 @@ fi
 # ---------- 生成 CMakeLists（内部按需拉取依赖） ----------
 echo ">>> 生成 CMakeLists.txt..."
 mkdir -p "$OUT_DIR"
-SKIP_DEPS="$SKIP_DEPS" NDK_ROOT="$NDK_ROOT" bash scripts/gen_cmake.bash \
+SKIP_DEPS="$SKIP_DEPS" NDK_ROOT="$NDK_ROOT" ANGLE_LIBCXX_UNSTABLE="$ANGLE_LIBCXX_UNSTABLE" \
+  python3 scripts/gen_cmake.py \
   --platform "$PLATFORM" --arch "$ARCH" --mode "$MODE" \
+  --libcxx-unstable "$ANGLE_LIBCXX_UNSTABLE" \
   --out "$OUT_DIR/CMakeLists.txt"
 
 # ---------- 配置 ----------
