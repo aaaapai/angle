@@ -45,6 +45,7 @@ EN_USE_X11=0
 EN_USE_WAYLAND=0
 EN_USE_GBM=0
 EN_IR=0
+EN_LIBCXX_UNSTABLE=0
 
 declare -A GN_LISTS=()
 declare -a ANGLE_SOURCES=()
@@ -99,6 +100,51 @@ pbool() { [ "$(prop "$1" "${2:-false}")" = "true" ]; }
 plist() { local v; v="$(prop "$1" "")"; [ -n "$v" ] && tr '\034' '\n' <<<"$v" || true; }
 boolv() { [ "$1" = 1 ] && echo 1 || echo 0; }
 bool_file() { if [ "$1" = 1 ]; then echo true; else echo false; fi; }
+
+read_libcxx_revision() {
+  local rev=""
+  if [ -f buildtools/deps_revisions.gni ]; then
+    rev=$(sed -n 's/.*libcxx_revision[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' buildtools/deps_revisions.gni | head -1)
+  fi
+  if [ -z "$rev" ]; then
+    rev=$(git ls-tree HEAD -- third_party/libc++/src 2>/dev/null | awk '$1 == "160000" { print $3; exit }' || true)
+  fi
+  printf '%s' "$rev"
+}
+
+read_clang_revision() {
+  local rev=""
+  local rev_file="third_party/llvm-build/Release+Asserts/cr_build_revision"
+  if [ -f "$rev_file" ]; then
+    rev=$(tr -d '[:space:]' < "$rev_file")
+  fi
+  if [ -z "$rev" ] && [ -f DEPS ]; then
+    rev=$(sed -n "s/.*object_name': 'Linux_x64\/clang-\(llvmorg-[^']*\)\.tar\.xz'.*/\1/p" DEPS | head -1)
+  fi
+  printf '%s' "$rev"
+}
+
+detect_xcode_build() {
+  local v=""
+  if [ -n "${PROPS[xcode_build]+x}" ]; then
+    v="$(prop xcode_build)"
+  fi
+  if [ -z "$v" ]; then
+    v="${CR_XCODE_BUILD:-${XCODE_BUILD:-}}"
+  fi
+  if [ -z "$v" ] && command -v xcodebuild >/dev/null 2>&1; then
+    v=$(xcodebuild -version 2>/dev/null | awk '/Build version/ { print $3; exit }' || true)
+  fi
+  printf '%s' "$v"
+}
+
+read_android_ndk_version_roll() {
+  local v=""
+  if [ -f DEPS ]; then
+    v=$(sed -n "s/.*'android_ndk_version':[[:space:]]*Str('\([^']*\)').*/\1/p" DEPS | head -1)
+  fi
+  [ -n "$v" ] && printf '%s_1' "$v"
+}
 
 read_properties() {
   # args.gn 从模板生成，读取为 PROPS 表
@@ -226,6 +272,22 @@ init_backends() {
   EN_USE_X11=0; pbool angle_use_x11 false && EN_USE_X11=1
   EN_USE_WAYLAND=0; pbool angle_use_wayland false && EN_USE_WAYLAND=1
   EN_USE_GBM=0; pbool angle_use_gbm false && EN_USE_GBM=1
+
+  # Chromium 自带 libc++（libcxx unstable）：use_custom_libcxx 且未显式关闭
+  # libcxx_unstable / libcxx_abi_unstable 时启用，用于选择对应的 libc++ 编译
+  # 参数与 polly 插件路径（开启用 Chromium LLVM，关闭用 NDK）。
+  EN_LIBCXX_UNSTABLE=0
+  if pbool use_custom_libcxx true; then
+    local _unstable=""
+    if [ -n "${PROPS[libcxx_unstable]+x}" ]; then
+      _unstable="$(prop libcxx_unstable false)"
+    elif [ -n "${PROPS[libcxx_abi_unstable]+x}" ]; then
+      _unstable="$(prop libcxx_abi_unstable false)"
+    else
+      _unstable=true
+    fi
+    [ "$_unstable" = "true" ] && EN_LIBCXX_UNSTABLE=1
+  fi
   return 0
 }
 
@@ -1311,6 +1373,16 @@ add_flags() {
     filtered+=("$o")
   done
   LDFLAGS=("${filtered[@]}")
+
+  # Chromium 自带 libc++ 的编译参数（与 build/config/c++/BUILD.gn 对齐）。
+  if [ "$EN_LIBCXX_UNSTABLE" = 1 ]; then
+    COMPILE_OPTS+=(
+      "-nostdinc++"
+      '-isystem${ANGLE_ROOT}/third_party/libc++/src/include'
+      '-isystem${ANGLE_ROOT}/third_party/libc++abi/src/include'
+      '-I${ANGLE_ROOT}/buildtools/third_party/libc++'
+    )
+  fi
 }
 
 # ============================================================
@@ -1321,10 +1393,10 @@ gen_cmake() {
   # 所有阶段都在这里按顺序执行
   parse_args "$@"
   read_dir_structure
+  ensure_android_ndk
   read_properties
   init_backends
   fetch_deps
-  ensure_android_ndk
   read_gni_lists
   collect_sources
   add_flags
@@ -1376,6 +1448,30 @@ gen_cmake() {
     ios)
       DEFINES+=(PLATFORM_IOS=1 TARGET_OS_IPHONE=1 IOS=1 ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1 VK_USE_PLATFORM_METAL_EXT=1) ;;
   esac
+  case "$ARCH" in
+    arm64|arm64e) DEFINES+=(__ARM_NEON__=1) ;;
+  esac
+  if [ "$EN_LIBCXX_UNSTABLE" = 1 ]; then
+    DEFINES+=(
+      _LIBCPP_ABI_UNSTABLE
+      "_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_NONE"
+      _LIBCPP_DISABLE_VISIBILITY_ANNOTATIONS
+      _LIBCXXABI_DISABLE_VISIBILITY_ANNOTATIONS
+      _LIBCPP_INSTRUMENTED_WITH_ASAN=0
+    )
+    local _libcxx_rev _clang_rev _ndk_roll _xcode_build
+    _libcxx_rev="$(read_libcxx_revision)"
+    [ -n "$_libcxx_rev" ] && DEFINES+=("CR_LIBCXX_REVISION=$_libcxx_rev")
+    _clang_rev="$(read_clang_revision)"
+    [ -n "$_clang_rev" ] && DEFINES+=("CR_CLANG_REVISION=\"$_clang_rev\"")
+    if [ "$PLATFORM" = android ]; then
+      _ndk_roll="$(read_android_ndk_version_roll)"
+      [ -n "$_ndk_roll" ] && DEFINES+=("ANDROID_NDK_VERSION_ROLL=$_ndk_roll")
+    elif [ "$PLATFORM" = ios ]; then
+      _xcode_build="$(detect_xcode_build)"
+      [ -n "$_xcode_build" ] && DEFINES+=("CR_XCODE_BUILD=$_xcode_build")
+    fi
+  fi
   if pbool is_debug false; then DEFINES+=(NDEBUG=0); else DEFINES+=(NDEBUG=1); fi
   if pbool angle_assert_always_on false && [ "$MODE" = release ]; then
     for d in "${DEFINES[@]}"; do [ "$d" = "ANGLE_ENABLE_ASSERTS=1" ] && continue 2; done

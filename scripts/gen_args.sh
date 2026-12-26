@@ -17,6 +17,11 @@
 #      其余情况删除该占位行
 #   3. 写出 out/<out-dir>/args.gn（纯 key=value，GN 可直接解析）
 #
+#   polly 插件来源：
+#     - libcxx unstable（use_custom_libcxx 且 libcxx_(abi_)unstable）开启时，
+#       使用 Chromium 自带 LLVM 的 LLVMPolly.so；
+#     - 关闭时使用 Android NDK 工具链自带的 LLVMPolly.so。
+#
 # 设计约束：
 #   - mode 与平台/架构解耦：release / debug / fastdebug 三种模式在全平台
 #     全架构通用。某平台/架构是否需要屏蔽某个 mode 特有的编译开关，
@@ -171,24 +176,102 @@ END {
 #   条件：mode == release 且 platform != ios
 #   插件路径优先级：
 #     1) 环境变量 POLLY_PLUGIN_PATH
-#     2) chromium llvm-build 内置 LLVMPolly.so / libLLVMPolly.so
-#   只允许与当前 Chromium clang 同源的插件；不得扫描系统/NDK 路径，
-#   否则会把针对其它 LLVM 版本构建的插件传给 clang，导致加载失败。
+#     2) libcxx unstable 开启：chromium third_party/llvm-build 内置
+#        LLVMPolly.so / libLLVMPolly.so
+#     3) libcxx unstable 关闭：Android NDK 工具链内置
+#        LLVMPolly.so / libLLVMPolly.so
 #   找不到则视为无 polly（占位行删除）
 # ============================================================
 POLLY_LINES=""
+
+merged_prop() {
+  local key="$1"
+  awk -v key="$key" '
+    $0 ~ ("^" key "[ \t]*=") {
+      line = $0
+      sub(/^[^=]*=[ \t]*/, "", line)
+      sub(/[ \t]*$/, "", line)
+      val = line
+    }
+    END { if (val != "") print val }
+  ' "$OUT_FILE.tmp"
+}
+
+# 判断是否启用 Chromium 自带 libc++（libcxx unstable）。
+# 兼容 libcxx_abi_unstable（历史名称）与 libcxx_unstable 两种 key；
+# 二者任一显式为 false，或 use_custom_libcxx=false 时视为关闭。
+LIBCXX_UNSTABLE=0
+_use_custom_libcxx="$(merged_prop use_custom_libcxx)"
+[ -n "$_use_custom_libcxx" ] || _use_custom_libcxx=true
+_libcxx_unstable="$(merged_prop libcxx_unstable)"
+[ -n "$_libcxx_unstable" ] || _libcxx_unstable="$(merged_prop libcxx_abi_unstable)"
+[ -n "$_libcxx_unstable" ] || _libcxx_unstable="$_use_custom_libcxx"
+if [ "$_use_custom_libcxx" = "true" ] && [ "$_libcxx_unstable" = "true" ]; then
+  LIBCXX_UNSTABLE=1
+fi
+
+find_ndk_polly() {
+  local -a roots=()
+  local r base d v
+  for r in \
+    "${ANGLE_NDK_ROOT:-}" \
+    "${ANDROID_NDK_ROOT:-}" \
+    "${ANDROID_NDK_HOME:-}" \
+    "${ANDROID_NDK:-}" \
+    "${ANDROID_NDK_LATEST_HOME:-}" \
+    "${NDK_ROOT:-}" \
+    "/opt/android-ndk"; do
+    [ -n "$r" ] && roots+=("$r")
+  done
+  for base in \
+    "${ANDROID_HOME:-}" \
+    "${ANDROID_SDK_ROOT:-}" \
+    "/opt/android-sdk" \
+    "${HOME:-}/Android/Sdk"; do
+    [ -n "$base" ] || continue
+    if [ -d "$base/ndk" ]; then
+      while IFS= read -r d; do
+        [ -n "$d" ] && roots+=("$d")
+      done < <(find "$base/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -r)
+    fi
+    [ -d "$base/ndk-bundle" ] && roots+=("$base/ndk-bundle")
+  done
+  for r in "${roots[@]}"; do
+    [ -d "$r" ] || continue
+    for d in "$r"/toolchains/llvm/prebuilt/*/lib "$r"/toolchains/llvm/prebuilt/*/lib64; do
+      [ -d "$d" ] || continue
+      for v in "$d/LLVMPolly.so" "$d/libLLVMPolly.so"; do
+        if [ -f "$v" ]; then printf '%s\n' "$v"; return 0; fi
+      done
+    done
+  done
+  return 1
+}
+
 if [ "$MODE" = "release" ] && [ "$PLATFORM" != "ios" ]; then
   POLLY_PLUGIN="${POLLY_PLUGIN_PATH:-}"
-  if [ -z "$POLLY_PLUGIN" ] || [ ! -f "$POLLY_PLUGIN" ]; then
-    for f in \
-      "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/LLVMPolly.so" \
-      "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/libLLVMPolly.so"; do
-      if [ -f "$f" ]; then POLLY_PLUGIN="$f"; break; fi
-    done
+  if [ -n "$POLLY_PLUGIN" ] && [ ! -f "$POLLY_PLUGIN" ]; then
+    echo "[gen_args] [warn] POLLY_PLUGIN_PATH 不存在: $POLLY_PLUGIN" >&2
+    POLLY_PLUGIN=""
+  fi
+  if [ -z "$POLLY_PLUGIN" ]; then
+    if [ "$LIBCXX_UNSTABLE" = 1 ]; then
+      for f in \
+        "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/LLVMPolly.so" \
+        "$REPO_ROOT/third_party/llvm-build/Release+Asserts/lib/libLLVMPolly.so"; do
+        if [ -f "$f" ]; then POLLY_PLUGIN="$f"; break; fi
+      done
+    else
+      POLLY_PLUGIN="$(find_ndk_polly || true)"
+    fi
   fi
 
   if [ -n "$POLLY_PLUGIN" ] && [ -f "$POLLY_PLUGIN" ]; then
-    echo "[gen_args] polly: 使用插件 $POLLY_PLUGIN"
+    if [ "$LIBCXX_UNSTABLE" = 1 ]; then
+      echo "[gen_args] polly: 使用 Chromium LLVM 插件 $POLLY_PLUGIN"
+    else
+      echo "[gen_args] polly: 使用 NDK 插件 $POLLY_PLUGIN"
+    fi
     # 注意：awk 替换时保留每行缩进
     POLLY_LINES=$(cat <<EOF
   "-fpass-plugin=$POLLY_PLUGIN",
@@ -199,7 +282,11 @@ if [ "$MODE" = "release" ] && [ "$PLATFORM" != "ios" ]; then
 EOF
 )
   else
-    echo "[gen_args] polly: 未找到 LLVMPolly.so，跳过（可通过 POLLY_PLUGIN_PATH 指定）"
+    if [ "$LIBCXX_UNSTABLE" = 1 ]; then
+      echo "[gen_args] polly: 未找到 Chromium LLVM 插件 LLVMPolly.so，跳过（可通过 POLLY_PLUGIN_PATH 指定）" >&2
+    else
+      echo "[gen_args] polly: 未找到 NDK LLVMPolly.so，跳过（可通过 POLLY_PLUGIN_PATH 指定）" >&2
+    fi
   fi
 fi
 

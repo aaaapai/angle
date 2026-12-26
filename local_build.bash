@@ -122,7 +122,7 @@ fi
 # ---------- 生成 CMakeLists（内部按需拉取依赖） ----------
 echo ">>> 生成 CMakeLists.txt..."
 mkdir -p "$OUT_DIR"
-SKIP_DEPS="$SKIP_DEPS" bash scripts/gen_cmake.bash \
+SKIP_DEPS="$SKIP_DEPS" NDK_ROOT="$NDK_ROOT" bash scripts/gen_cmake.bash \
   --platform "$PLATFORM" --arch "$ARCH" --mode "$MODE" \
   --out "$OUT_DIR/CMakeLists.txt"
 
