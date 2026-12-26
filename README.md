@@ -1,5 +1,9 @@
 # ANGLE - Almost Native Graphics Layer Engine
 
+## 介绍
+
+> 你说得对，但是「ANGLE」是由 Google 自主研发的一款全新开放图形翻译层引擎。引擎运行在一个被称作「OpenGL ES」的抽象世界中，在这里，被 OpenGL ES 程序调用的「接口」将被授予「Shader」，导引图形管线之力。你将扮演一位名为「GL 调用」的神秘角色，在自由的 API 转换中邂逅性格各异、能力独特的后端渲染器们，和它们一起击败驱动兼容性的强敌，找回失散的帧率——同时，逐步发掘「ANGLE」的真相。
+
 The goal of ANGLE is to allow users of multiple operating systems to seamlessly run WebGL and other
 OpenGL ES content by translating OpenGL ES API calls to one of the hardware-supported APIs available
 for that platform. ANGLE currently provides translation from OpenGL ES 2.0, 3.0 and 3.1 to Vulkan,
