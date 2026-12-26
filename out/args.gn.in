@@ -297,9 +297,11 @@ ios_enable_code_signing = false
 enable_unused_resource_stripping = false
 ios_deployment_target = "12.0"
 
-# 保持 Chromium 自带 libc++（base 的 use_custom_libcxx = true）。
-# 关掉它会让 bundled libc++abi 在缺少 -nostdinc++ / -isystem 的情况下继续参与编译，
-# 从而落到 Xcode SDK 的旧 cxxabi.h 上（__ptrauth_cxxabi_* 等宏缺失，编译失败）。
+# iOS 不支持 bundled libc++（libcxx unstable），统一使用 Xcode 工具链自带的 libc++。
+# base 中的 use_custom_libcxx / libcxx_abi_unstable 在此显式关闭，
+# 避免 CMake 拉取并编译 third_party/libc++ 造成编译失败。
+use_custom_libcxx = false
+libcxx_abi_unstable = false
 
 # 本段的参数只对 iOS 生效（真机 + 模拟器，release/debug/fastdebug 都一样）。
 # Android/Linux 的后端开关不受影响：它们走各自的 platform-android /

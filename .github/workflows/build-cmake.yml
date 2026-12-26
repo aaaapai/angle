@@ -101,4 +101,4 @@ jobs:
           arch: ${{ matrix.arch }}
           out-dir: ios-${{ matrix.arch }}
           upload-path: '*.dylib'
-          libcxx-unstable: ${{ inputs.libcxx_unstable }}
+          libcxx-unstable: false
