@@ -889,7 +889,11 @@ void DisplayMtl::ensureCapsInitialized() const
     mNativeCaps.minProgramTexelOffset = -8;
     mNativeCaps.maxProgramTexelOffset = 7;
 
-    // NOTE(hqle): support storage buffer.
+    // The MSL backend handles shader storage blocks directly in EmitMetal (see
+    // emitFunctionParameter/visitBinary/visitAggregate): a buffer block is emitted as
+    // `device T *p [[buffer(ssboBindingIndexStart + binding)]]`, and runtime binding is done
+    // in ProgramExecutableMtl::bindShaderStorageBuffers.  Advertise the real SSBO limits so
+    // ES 3.1/3.2 shaders (e.g. Iris/Iss compute shaderpacks) can declare buffer blocks.
     const uint32_t maxPerStageStorageBuffers                     = mtl::kMaxShaderSSBOs;
     mNativeCaps.maxShaderStorageBlocks[gl::ShaderType::Vertex]   = maxPerStageStorageBuffers;
     mNativeCaps.maxShaderStorageBlocks[gl::ShaderType::Fragment] = maxPerStageStorageBuffers;
@@ -1045,11 +1049,29 @@ void DisplayMtl::initializeExtensions() const
     mNativeExtensions.polygonModeANGLE              = true;
     mNativeExtensions.polygonOffsetClampEXT         = true;
     mNativeExtensions.stencilTexturingANGLE         = true;
+    mNativeExtensions.gpuShader5EXT          = true;
+    mNativeExtensions.copyImageEXT           = true;
+    mNativeExtensions.copyImageOES           = true;
     mNativeExtensions.copyTextureCHROMIUM           = true;
     mNativeExtensions.copyCompressedTextureCHROMIUM = false;
     mNativeExtensions.textureMirrorClampToEdgeEXT   = true;
     mNativeExtensions.depthClampEXT                 = true;
     mNativeExtensions.rgbxInternalFormatANGLE       = mFeatures.hasTextureSwizzle.enabled;
+
+    // ES 3.1/3.2 shader storage blocks and image atomics are implemented in the MSL translator
+    // (ReduceInterfaceBlocks lowers EvqBuffer interface blocks, and the ANGLE_atomic* prelude
+    // helpers lower image atomic built-ins). These ESSL extension switches let ES 3.0 shader
+    // packs reach the same code paths. Android/ANGLE-Vulkan advertises them unconditionally;
+    // iOS/Metal must do the same so the same shaderpack compiles on both backends.
+    mNativeExtensions.shaderIoBlocksOES = true;
+    mNativeExtensions.shaderIoBlocksEXT = true;
+    mNativeExtensions.shaderImageAtomicOES = true;
+    // DeferGlobalInitializers + the NonConstantGlobals pipeline struct are implemented in the
+    // MSL translator, so advertise the frontend-only extension as Vulkan does.
+    mNativeExtensions.shaderNonConstantGlobalInitializersEXT = true;
+    // Vertex attribute divisor (instancing) is fully emulated on Metal; expose the EXT alias in
+    // addition to the already-enabled ANGLE alias, matching Vulkan.
+    mNativeExtensions.instancedArraysEXT = true;
 
     // EXT_debug_marker is not implemented yet, but the entry points must be exposed for the
     // Metal backend to be used in Chrome (http://anglebug.com/42263519)
@@ -1260,6 +1282,9 @@ void DisplayMtl::initializeExtensions() const
             mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Fragment] =
                 gl::IMPLEMENTATION_MAX_PIXEL_LOCAL_STORAGE_PLANES;
             mNativeCaps.maxImageUnits = gl::IMPLEMENTATION_MAX_PIXEL_LOCAL_STORAGE_PLANES;
+            // MAX_COMBINED_IMAGE_UNIFORMS must be at least as large as MAX_IMAGE_UNITS.
+            mNativeCaps.maxCombinedImageUniforms =
+                gl::IMPLEMENTATION_MAX_PIXEL_LOCAL_STORAGE_PLANES;
         }
     }
 
@@ -1271,6 +1296,26 @@ void DisplayMtl::initializeExtensions() const
     // encoders, and for vertex-to-vertex and vertex-to-fragment stages of render command encoders."
     mHasFragmentMemoryBarriers = !supportsAppleGPUFamily(3);
 
+    // ES 3.1/3.2 general image load/store, in addition to the PLS image units above.
+    // Metal can bind read/write textures in all stages; the PLS path already exercises this.
+    // Shader packs (Iris) renumber image/sampler resources into one global binding namespace, so a
+    // single compute shader can receive an image binding far above its actual resource count.
+    // Advertise the full ANGLE implementation limit so these never fail with
+    // "image binding greater than gl_MaxImageUnits". Native GLES drivers expose a similarly high
+    // limit, which is why the same pack loads on Android. This is safe: MSL uses a compact
+    // mMainTextureIndex, so the binding number only indexes reflection arrays, not real textures.
+    // Keep in sync with mtl::kMaxShaderImages, which sizes the GLSL-binding-indexed array.
+    constexpr GLint kMaxShaderImageUnits = gl::IMPLEMENTATION_MAX_IMAGE_UNITS;
+    static_assert(kMaxShaderImageUnits <= gl::IMPLEMENTATION_MAX_IMAGE_UNITS,
+                  "Image unit cap exceeds the ANGLE implementation limit");
+    mNativeCaps.maxImageUnits            = kMaxShaderImageUnits;
+    mNativeCaps.maxCombinedImageUniforms = kMaxShaderImageUnits;
+    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Vertex]   = kMaxShaderImageUnits;
+    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Fragment] = kMaxShaderImageUnits;
+    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Compute]  = kMaxShaderImageUnits;
+    // MAX_COMBINED_SHADER_OUTPUT_RESOURCES = MAX_DRAW_BUFFERS + MAX_COMBINED_IMAGE_UNIFORMS.
+    mNativeCaps.maxCombinedShaderOutputResources =
+        mNativeCaps.maxDrawBuffers + mNativeCaps.maxCombinedImageUniforms;
 }
 
 void DisplayMtl::initializeTextureCaps() const

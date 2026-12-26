@@ -104,6 +104,14 @@ class GenMetalTraverser : public TIntermTraverser
     bool visitBlock(Visit, TIntermBlock *) override;
     bool visitGlobalQualifierDeclaration(Visit, TIntermGlobalQualifierDeclaration *) override;
     bool visitDeclaration(Visit, TIntermDeclaration *) override;
+
+    // Pre-populates the set of ESSL `shared` variables found anywhere in the AST.  Called before
+    // the emit traversal so kernel-body injection works regardless of declaration/function order.
+    void setSharedVariables(const std::vector<const TVariable *> &vars)
+    {
+        mSharedVariables = vars;
+    }
+
     bool visitLoop(Visit, TIntermLoop *) override;
     bool visitForLoop(TIntermLoop *);
     bool visitWhileLoop(TIntermLoop *);
@@ -210,6 +218,45 @@ class GenMetalTraverser : public TIntermTraverser
     bool mRasterOrderGroupsSupported            = false;
     bool mWriteHelperSampleMask                 = false;
     bool mObscureIndirectIndicesWithExtractBits = false;
+
+    // ESSL `shared` variables in compute shaders must be lowered to Metal `threadgroup`
+    // variables, which are only legal inside the kernel body.  Global declarations are collected
+    // here during the first pass (visitDeclaration) and emitted at the top of the compute main.
+    std::vector<const TVariable *> mSharedVariables;
+    bool mEmitSharedVarsAtNextBlockOpen = false;
+};
+
+// Pre-pass traverser that gathers every ESSL `shared` variable in the AST.  This runs before the
+// emit traversal so that lowering shared->threadgroup does not depend on the relative order of
+// global declarations and function definitions in the root block.
+class SharedVariableCollector : public TIntermTraverser
+{
+  public:
+    SharedVariableCollector() : TIntermTraverser(true, false, false) {}
+
+    bool visitDeclaration(Visit, TIntermDeclaration *declNode) override
+    {
+        ASSERT(declNode->getChildCount() == 1);
+        TIntermNode &node = *declNode->getChildNode(0);
+        TIntermSymbol *sym = node.getAsSymbolNode();
+        if (sym == nullptr)
+        {
+            if (TIntermBinary *init = node.getAsBinaryNode())
+            {
+                sym = init->getLeft()->getAsSymbolNode();
+            }
+        }
+        if (sym != nullptr && sym->variable().getType().getQualifier() == EvqShared)
+        {
+            mShared.push_back(&sym->variable());
+        }
+        return false;
+    }
+
+    const std::vector<const TVariable *> &getSharedVariables() const { return mShared; }
+
+  private:
+    std::vector<const TVariable *> mShared;
 };
 }  // anonymous namespace
 
@@ -748,8 +795,10 @@ static const char *GetOperatorString(TOperator op,
         case TOperator::EOpEmitVertex:
         case TOperator::EOpEndPrimitive:
         case TOperator::EOpArrayLength:
-            UNIMPLEMENTED();
-            return "TOperator_TODO";
+            // These are emitted by dedicated branches in visitAggregate (atomic/barrier) or are
+            // not yet supported.  Return nullptr rather than asserting; visitAggregate handles
+            // the supported ones before reaching GetOperatorString.
+            return nullptr;
 
         case TOperator::EOpNull:
         case TOperator::EOpConstruct:
@@ -1049,6 +1098,15 @@ void GenMetalTraverser::emitBareTypeName(const TType &type, const EmitTypeConfig
         }
         break;
 
+        case TBasicType::EbtAtomicCounter:
+        {
+            // atomic_uint is a first-class MSL atomic type.  atomic_uint fields can only live in
+            // SSBOs, which are emitted in device address space, and are the target of atomic*()
+            // built-ins lowered by the ANGLE_atomic* prelude helpers.
+            mOut << "metal::atomic_uint";
+        }
+        break;
+
         case TBasicType::EbtStruct:
         {
             const TStructure &structure = *type.getStruct();
@@ -1102,11 +1160,18 @@ void GenMetalTraverser::emitBareTypeName(const TType &type, const EmitTypeConfig
                         UNIMPLEMENTED();
                         break;
                 }
-                if (type.getMemoryQualifier().readonly || type.getMemoryQualifier().writeonly)
+                if (type.getMemoryQualifier().readonly)
                 {
-                    UNIMPLEMENTED();
+                    mOut << ", metal::access::read>";
                 }
-                mOut << ", metal::access::read_write>";
+                else if (type.getMemoryQualifier().writeonly)
+                {
+                    mOut << ", metal::access::write>";
+                }
+                else
+                {
+                    mOut << ", metal::access::read_write>";
+                }
             }
             else
             {
@@ -2315,6 +2380,15 @@ bool GenMetalTraverser::visitFunctionDefinition(Visit, TIntermFunctionDefinition
     emitIndentation();
     emitFunctionSignature(func);
     mOut << "\n";
+
+    // Inject lowered ESSL `shared` variables as Metal `threadgroup` declarations at the very
+    // start of the compute kernel body.  visitBlock() consumes this flag right after emitting
+    // the opening brace, where threadgroup declarations are legal.
+    if (func.isMain() && mCompiler.getShaderType() == GL_COMPUTE_SHADER &&
+        !mSharedVariables.empty())
+    {
+        mEmitSharedVarsAtNextBlockOpen = true;
+    }
     body.traverse(this);
     if (isTraversingVertexMain)
     {
@@ -2336,6 +2410,7 @@ GenMetalTraverser::FuncToName GenMetalTraverser::BuildFuncToName()
     putAngle("texelFetch");
     putAngle("texelFetchOffset");
     putAngle("texture");
+    putAngle("textureGather");
     putAngle("texture2D");
     putAngle("texture2DGradEXT");
     putAngle("texture2DLod");
@@ -2463,6 +2538,96 @@ bool GenMetalTraverser::visitAggregate(Visit, TIntermAggregate *aggregateNode)
                 return false;
             }
 
+            case TOperator::EOpAtomicAdd:
+            case TOperator::EOpAtomicMin:
+            case TOperator::EOpAtomicMax:
+            case TOperator::EOpAtomicAnd:
+            case TOperator::EOpAtomicOr:
+            case TOperator::EOpAtomicXor:
+            case TOperator::EOpAtomicExchange:
+            case TOperator::EOpAtomicCompSwap:
+            {
+                // ESSL atomic*() built-ins operate on an atomic_uint lvalue (typically an SSBO
+                // field) and return the value previously held.  Metal's atomic_fetch_*_explicit
+                // and atomic_compare_exchange_weak_explicit take a pointer to the atomic object
+                // and use explicit memory ordering, so route through prelude helpers that bridge
+                // the two APIs.  The first argument is the atomic lvalue; take its address.
+                const char *helperName = nullptr;
+                switch (op)
+                {
+                    case TOperator::EOpAtomicAdd:
+                        helperName = "ANGLE_atomicFetchAdd";
+                        break;
+                    case TOperator::EOpAtomicMin:
+                        helperName = "ANGLE_atomicFetchMin";
+                        break;
+                    case TOperator::EOpAtomicMax:
+                        helperName = "ANGLE_atomicFetchMax";
+                        break;
+                    case TOperator::EOpAtomicAnd:
+                        helperName = "ANGLE_atomicFetchAnd";
+                        break;
+                    case TOperator::EOpAtomicOr:
+                        helperName = "ANGLE_atomicFetchOr";
+                        break;
+                    case TOperator::EOpAtomicXor:
+                        helperName = "ANGLE_atomicFetchXor";
+                        break;
+                    case TOperator::EOpAtomicExchange:
+                        helperName = "ANGLE_atomicExchange";
+                        break;
+                    case TOperator::EOpAtomicCompSwap:
+                        helperName = "ANGLE_atomicCompSwap";
+                        break;
+                    default:
+                        UNREACHABLE();
+                }
+                mOut << helperName << "(&";
+                ASSERT(!args.empty());
+                args[0]->traverse(this);
+                for (size_t i = 1; i < args.size(); ++i)
+                {
+                    mOut << ", ";
+                    args[i]->traverse(this);
+                }
+                mOut << ")";
+                return false;
+            }
+
+            case TOperator::EOpBarrier:
+            case TOperator::EOpMemoryBarrier:
+            case TOperator::EOpMemoryBarrierAtomicCounter:
+            case TOperator::EOpMemoryBarrierBuffer:
+            case TOperator::EOpMemoryBarrierShared:
+            case TOperator::EOpGroupMemoryBarrier:
+            {
+                const char *helperName = nullptr;
+                switch (op)
+                {
+                    case TOperator::EOpBarrier:
+                        helperName = "ANGLE_barrier";
+                        break;
+                    case TOperator::EOpMemoryBarrierAtomicCounter:
+                        helperName = "ANGLE_memoryBarrierAtomicCounter";
+                        break;
+                    case TOperator::EOpMemoryBarrierBuffer:
+                        helperName = "ANGLE_memoryBarrierBuffer";
+                        break;
+                    case TOperator::EOpMemoryBarrierShared:
+                        helperName = "ANGLE_memoryBarrierShared";
+                        break;
+                    case TOperator::EOpGroupMemoryBarrier:
+                        helperName = "ANGLE_groupMemoryBarrier";
+                        break;
+                    case TOperator::EOpMemoryBarrier:
+                    default:
+                        helperName = "ANGLE_memoryBarrier";
+                        break;
+                }
+                mOut << helperName << "()";
+                return false;
+            }
+
             default:
             {
                 auto getArgType = [&](size_t index) -> const TType * {
@@ -2518,10 +2683,38 @@ bool GenMetalTraverser::visitAggregate(Visit, TIntermAggregate *aggregateNode)
                 }
                 else if (opName == nullptr)
                 {
-                    const TFunction &func = *aggregateNode->getFunction();
-                    auto it               = mFuncToName.find(func.name());
-                    ASSERT(it != mFuncToName.end());
-                    EmitName(mOut, it->second, kUserVariableNamePrefix);
+                    const TFunction *func = aggregateNode->getFunction();
+
+                    // GetOperatorString() returns nullptr for built-ins that the MSL
+                    // emitter has no dedicated mapping for.  ES 3.2 enabled a number of
+                    // these (notably the textureGather family used heavily by shader
+                    // packs for PCF soft shadows) which are absent from mFuncToName.
+                    //
+                    // Never dereference mFuncToName.end(): ASSERT() is compiled out in
+                    // release builds, and reading end()->second produces a garbage Name
+                    // whose mRawName.mData is an invalid pointer.  Name::emit() then
+                    // calls strcmp(mRawName, "main") on that pointer and segfaults
+                    // (observed as SIGSEGV in _platform_strcmp).  Instead, emit a
+                    // deliberately undefined symbol so the generated MSL fails the
+                    // Metal compile step with a normal, diagnosable error rather than
+                    // crashing the whole process during translation.
+                    auto it = func ? mFuncToName.find(func->name()) : mFuncToName.end();
+                    if (it != mFuncToName.end())
+                    {
+                        EmitName(mOut, it->second, kUserVariableNamePrefix);
+                    }
+                    else
+                    {
+                        mOut << "ANGLE_UNSUPPORTED_BUILTIN_";
+                        if (func && !func->name().empty())
+                        {
+                            mOut << func->name().data();
+                        }
+                        else
+                        {
+                            mOut << "unknown";
+                        }
+                    }
                     emitArgList("(", ")");
                     return false;
                 }
@@ -2622,6 +2815,21 @@ bool GenMetalTraverser::visitBlock(Visit, TIntermBlock *blockNode)
         {
             ++mIndentLevel;
         }
+
+        // Emit lowered ESSL `shared` variables as `threadgroup` locals at the top of the compute
+        // kernel body.  Metal only permits threadgroup variables inside a kernel function.
+        if (mEmitSharedVarsAtNextBlockOpen)
+        {
+            mEmitSharedVarsAtNextBlockOpen = false;
+            for (const TVariable *sharedVar : mSharedVariables)
+            {
+                emitIndentation();
+                mOut << "threadgroup ";
+                EmitVariableDeclarationConfig sharedConfig;
+                emitVariableDeclaration(VarDecl(*sharedVar), sharedConfig);
+                mOut << ";\n";
+            }
+        }
     }
 
     TIntermNode *prevStmtNode = nullptr;
@@ -2684,6 +2892,16 @@ bool GenMetalTraverser::visitDeclaration(Visit, TIntermDeclaration *declNode)
     if (TIntermSymbol *symbolNode = node.getAsSymbolNode())
     {
         const TVariable &var = symbolNode->variable();
+
+        // ESSL compute `shared` variables are declared at global scope in the AST, but Metal
+        // `threadgroup` variables are only legal inside a kernel function body.  They were
+        // collected in a pre-pass and are emitted at the top of the compute main instead (see
+        // visitFunctionDefinition / visitBlock).  Suppress the global declaration here.
+        if (var.getType().getQualifier() == EvqShared)
+        {
+            return false;
+        }
+
         emitVariableDeclaration(VarDecl(var), evdConfig);
         if (var.getType().isArray() && var.getType().getQualifier() == EvqTemporary)
         {
@@ -2962,6 +3180,13 @@ bool sh::EmitMetal(TCompiler &compiler,
 #endif
         GenMetalTraverser gen(compiler, outWrapper, idGen, pipelineStructs, symbolEnv, ppc,
                               compileOptions);
+
+        // Collect ESSL `shared` variables in a pre-pass; they are lowered to Metal `threadgroup`
+        // locals at the top of the compute kernel body.
+        SharedVariableCollector sharedCollector;
+        root.traverse(&sharedCollector);
+        gen.setSharedVariables(sharedCollector.getSharedVariables());
+
         root.traverse(&gen);
     }
 
