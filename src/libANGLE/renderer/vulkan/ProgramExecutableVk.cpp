@@ -8,6 +8,7 @@
 //
 
 #include "libANGLE/renderer/vulkan/ProgramExecutableVk.h"
+#include "common/perf_tracker.h"
 #include "common/unsafe_buffers.h"
 
 #include "common/string_utils.h"
@@ -1654,6 +1655,7 @@ angle::Result ProgramExecutableVk::getGraphicsPipeline(ContextVk *contextVk,
                                                        const vk::GraphicsPipelineDesc **descPtrOut,
                                                        vk::PipelineHelper **pipelineOut)
 {
+    ANGLE_PERF_SCOPE("ProgramVk", "ProgramExecutableVk::getGraphicsPipeline");
     ProgramTransformOptions transformOptions = getTransformOptions(contextVk, desc);
 
     ANGLE_TRY(initGraphicsShaderPrograms(contextVk, transformOptions));
@@ -1688,6 +1690,7 @@ angle::Result ProgramExecutableVk::createGraphicsPipeline(
     const vk::GraphicsPipelineDesc **descPtrOut,
     vk::PipelineHelper **pipelineOut)
 {
+    ANGLE_PERF_SCOPE("ProgramVk", "ProgramExecutableVk::createGraphicsPipeline");
     ProgramTransformOptions transformOptions = getTransformOptions(contextVk, desc);
 
     // Use the program's own pipeline cache if it is valid, was not already merged with the
@@ -1723,6 +1726,7 @@ angle::Result ProgramExecutableVk::createLinkedGraphicsPipeline(
     const vk::GraphicsPipelineDesc **descPtrOut,
     vk::PipelineHelper **pipelineOut)
 {
+    ANGLE_PERF_SCOPE("ProgramVk", "ProgramExecutableVk::createLinkedGraphicsPipeline");
     ASSERT(contextVk->getFeatures().supportsGraphicsPipelineLibrary.enabled);
     ProgramTransformOptions transformOptions = getTransformOptions(contextVk, desc);
     const uint32_t programIndex              = transformOptions.permutationIndex;
@@ -2022,6 +2026,7 @@ angle::Result ProgramExecutableVk::getOrAllocateDescriptorSet(
     DescriptorSetIndex setIndex,
     vk::SharedDescriptorSetCacheKey *newSharedCacheKeyOut)
 {
+    ANGLE_PERF_SCOPE("ProgramVk", "ProgramExecutableVk::getOrAllocateDescriptorSet");
     vk::Renderer *renderer = context->getRenderer();
 
     if (renderer->getFeatures().descriptorSetCache.enabled)
@@ -2063,6 +2068,7 @@ angle::Result ProgramExecutableVk::updateBuffersDescriptorSet(
     UpdateDescriptorSetsBuilder *updateBuilder,
     vk::SharedDescriptorSetCacheKey *newSharedCacheKeyOut)
 {
+    ANGLE_PERF_SCOPE("ProgramVk", "ProgramExecutableVk::updateBuffersDescriptorSet");
     if (!mDynamicDescriptorPools[setIndex])
     {
         (*newSharedCacheKeyOut).reset();
@@ -2080,6 +2086,7 @@ angle::Result ProgramExecutableVk::updateUniformsAndXfbDescriptorSet(
     const vk::BufferHelper *defaultUniformBuffer,
     vk::SharedDescriptorSetCacheKey *sharedCacheKeyOut)
 {
+    ANGLE_PERF_SCOPE("ProgramVk", "ProgramExecutableVk::updateUniformsAndXfbDescriptorSet");
     mCurrentDefaultUniformBufferSerial =
         defaultUniformBuffer ? defaultUniformBuffer->getBufferSerial() : vk::kInvalidBufferSerial;
 
@@ -2097,6 +2104,7 @@ angle::Result ProgramExecutableVk::updateTexturesDescriptorSet(
     PipelineType pipelineType,
     UpdateDescriptorSetsBuilder *updateBuilder)
 {
+    ANGLE_PERF_SCOPE("ProgramVk", "ProgramExecutableVk::updateTexturesDescriptorSet");
     if (context->getFeatures().descriptorSetCache.enabled)
     {
         vk::SharedDescriptorSetCacheKey newSharedCacheKey;
@@ -2155,6 +2163,7 @@ angle::Result ProgramExecutableVk::updateUniformsAndXfbDescInfo(
     bool activeUnpaused,
     TransformFeedbackVk *transformFeedbackVk)
 {
+    ANGLE_PERF_SCOPE("ProgramVk", "ProgramExecutableVk::updateUniformsAndXfbDescInfo");
     mDefaultUniformAndXfbDescriptorDescBuilder.updateUniformsAndXfb(
         context, *getExecutable(), mDefaultUniformAndXfbWriteDescriptorDescs, currentUniformBuffer,
         emptyBuffer, activeUnpaused, transformFeedbackVk);
@@ -2183,6 +2192,7 @@ angle::Result ProgramExecutableVk::updateUniformBuffersDescInfo(
     uint32_t currentFrameCount,
     UpdateDescriptorSetsBuilder *updateBuilder)
 {
+    ANGLE_PERF_SCOPE("ProgramVk", "ProgramExecutableVk::updateUniformBuffersDescInfo");
     const gl::ProgramExecutable *executable = getExecutable();
     for (size_t blockIndex : executable->getActiveUniformBufferBlocks())
     {
@@ -2288,6 +2298,7 @@ angle::Result ProgramExecutableVk::updateShaderResourcesDescInfo(
     uint32_t currentFrameCount,
     UpdateDescriptorSetsBuilder *updateBuilder)
 {
+    ANGLE_PERF_SCOPE("ProgramVk", "ProgramExecutableVk::updateShaderResourcesDescInfo");
     const gl::ProgramExecutable *executable = getExecutable();
 
     const bool hasImages               = executable->hasImages();
@@ -2396,6 +2407,7 @@ angle::Result ProgramExecutableVk::bindDescriptorSets(
     CommandBufferT *commandBuffer,
     PipelineType pipelineType)
 {
+    ANGLE_PERF_SCOPE("ProgramVk", "ProgramExecutableVk::bindDescriptorSets");
     const VkPipelineBindPoint pipelineBindPoint = pipelineType == PipelineType::Compute
                                                       ? VK_PIPELINE_BIND_POINT_COMPUTE
                                                       : VK_PIPELINE_BIND_POINT_GRAPHICS;
@@ -2476,6 +2488,7 @@ angle::Result ProgramExecutableVk::updateUniforms(vk::Context *context,
                                                   bool isTransformFeedbackActiveUnpaused,
                                                   TransformFeedbackVk *transformFeedbackVk)
 {
+    ANGLE_PERF_SCOPE("ProgramVk", "ProgramExecutableVk::updateUniforms");
     ASSERT(mDefaultUniformBlocksDirty.any());
 
     vk::BufferHelper *defaultUniformBuffer;

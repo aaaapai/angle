@@ -685,6 +685,7 @@ void CommandQueue::handleDeviceLost(Renderer *renderer)
 
 angle::Result CommandQueue::postSubmitCheck(ErrorContext *context)
 {
+    ANGLE_PERF_SCOPE("VulkanSync", "CommandQueue::postSubmitCheck");
     Renderer *renderer = context->getRenderer();
 
     // Update mLastCompletedQueueSerial immediately in case any command has been finished.
@@ -749,6 +750,7 @@ angle::Result CommandQueue::finishQueueSerial(ErrorContext *context,
                                               const QueueSerial &queueSerial,
                                               uint64_t timeout)
 {
+    ANGLE_PERF_SCOPE("VulkanSync", "CommandQueue::finishQueueSerial");
     ResourceUse use(queueSerial);
     return finishResourceUse(context, use, timeout);
 }
@@ -1074,6 +1076,7 @@ angle::Result CommandQueue::cleanupSomeGarbage(ErrorContext *context,
                                                size_t minInFlightBatchesToKeep,
                                                bool *anyGarbageCleanedOut)
 {
+    ANGLE_PERF_SCOPE("VulkanSync", "CommandQueue::cleanupSomeGarbage");
     Renderer *renderer = context->getRenderer();
 
     bool anyGarbageCleaned = false;

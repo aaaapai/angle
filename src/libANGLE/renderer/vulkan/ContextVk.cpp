@@ -2208,6 +2208,7 @@ angle::Result ContextVk::setupLineLoopDraw(const gl::Context *context,
                                            const void *indices,
                                            uint32_t *numIndicesOut)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::setupLineLoopDraw");
     mCurrentIndexBufferOffset    = 0;
     vk::BufferHelper *dstIndexBuffer = mCurrentIndexBuffer;
 
@@ -2258,11 +2259,13 @@ angle::Result ContextVk::setupDispatch(const gl::Context *context)
 angle::Result ContextVk::handleDirtyGraphicsMemoryBarrier(DirtyBits::Iterator *dirtyBitsIterator,
                                                           DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsMemoryBarrier");
     return handleDirtyMemoryBarrierImpl(dirtyBitsIterator, dirtyBitMask);
 }
 
 angle::Result ContextVk::handleDirtyComputeMemoryBarrier(DirtyBits::Iterator *dirtyBitsIterator)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyComputeMemoryBarrier");
     return handleDirtyMemoryBarrierImpl(nullptr, {});
 }
 
@@ -2355,6 +2358,7 @@ bool ContextVk::renderPassUsesStorageResources() const
 angle::Result ContextVk::handleDirtyMemoryBarrierImpl(DirtyBits::Iterator *dirtyBitsIterator,
                                                       DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyMemoryBarrierImpl");
     const gl::ProgramExecutable *executable = mState.getProgramExecutable();
     ASSERT(executable);
 
@@ -2399,17 +2403,20 @@ angle::Result ContextVk::handleDirtyMemoryBarrierImpl(DirtyBits::Iterator *dirty
 angle::Result ContextVk::handleDirtyGraphicsEventLog(DirtyBits::Iterator *dirtyBitsIterator,
                                                      DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsEventLog");
     return handleDirtyEventLogImpl(mRenderPassCommandBuffer);
 }
 
 angle::Result ContextVk::handleDirtyComputeEventLog(DirtyBits::Iterator *dirtyBitsIterator)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyComputeEventLog");
     return handleDirtyEventLogImpl(&mOutsideRenderPassCommands->getCommandBuffer());
 }
 
 template <typename CommandBufferT>
 angle::Result ContextVk::handleDirtyEventLogImpl(CommandBufferT *commandBuffer)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyEventLogImpl");
     // This method is called when a draw or dispatch command is being processed.  It's purpose is
     // to call the vkCmd*DebugUtilsLabelEXT functions in order to communicate to debuggers
     // (e.g. AGI) the OpenGL ES commands that the application uses.
@@ -2475,6 +2482,7 @@ angle::Result ContextVk::handleDirtyEventLogImpl(CommandBufferT *commandBuffer)
 angle::Result ContextVk::handleDirtyGraphicsDefaultAttribs(DirtyBits::Iterator *dirtyBitsIterator,
                                                            DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDefaultAttribs");
     VertexArrayVk *vertexArrayVk = getVertexArray();
 
     mDirtyDefaultAttribsMask &= ~vertexArrayVk->getCurrentEnabledAttribsMask();
@@ -2552,6 +2560,7 @@ angle::Result ContextVk::createGraphicsPipeline()
 angle::Result ContextVk::handleDirtyGraphicsPipelineDesc(DirtyBits::Iterator *dirtyBitsIterator,
                                                          DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsPipelineDesc");
     const VkPipeline previousPipeline = mCurrentGraphicsPipeline
                                             ? mCurrentGraphicsPipeline->getPipeline().getHandle()
                                             : VK_NULL_HANDLE;
@@ -2653,6 +2662,7 @@ angle::Result ContextVk::handleDirtyGraphicsReadOnlyDepthFeedbackLoopMode(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsReadOnlyDepthFeedbackLoopMode");
     return switchOutReadOnlyDepthStencilMode(dirtyBitsIterator, dirtyBitMask,
                                              UpdateDepthFeedbackLoopReason::Draw,
                                              UpdateDepthFeedbackLoopReason::Draw);
@@ -2661,6 +2671,7 @@ angle::Result ContextVk::handleDirtyGraphicsReadOnlyDepthFeedbackLoopMode(
 angle::Result ContextVk::handleDirtyAnySamplePassedQueryEnd(DirtyBits::Iterator *dirtyBitsIterator,
                                                             DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyAnySamplePassedQueryEnd");
     // If we are using tile memory, don't enable this optimization to prevent fallback.
     if (mRenderPassCommands->started() && mImageWithTileMemory == nullptr)
     {
@@ -2680,6 +2691,7 @@ angle::Result ContextVk::handleDirtyAnySamplePassedQueryEnd(DirtyBits::Iterator 
 angle::Result ContextVk::handleDirtyGraphicsRenderPass(DirtyBits::Iterator *dirtyBitsIterator,
                                                        DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsRenderPass");
     FramebufferVk *drawFramebufferVk = getDrawFramebuffer();
 
     gl::Rectangle renderArea = drawFramebufferVk->getRenderArea(this);
@@ -2760,6 +2772,7 @@ angle::Result ContextVk::handleDirtyGraphicsRenderPass(DirtyBits::Iterator *dirt
 angle::Result ContextVk::handleDirtyGraphicsColorAccess(DirtyBits::Iterator *dirtyBitsIterator,
                                                         DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsColorAccess");
     FramebufferVk *drawFramebufferVk             = getDrawFramebuffer();
     const gl::FramebufferState &framebufferState = drawFramebufferVk->getState();
 
@@ -2784,6 +2797,7 @@ angle::Result ContextVk::handleDirtyGraphicsDepthStencilAccess(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDepthStencilAccess");
     const FramebufferVk &drawFramebufferVk = *getDrawFramebuffer();
     if (drawFramebufferVk.getDepthStencilRenderTarget() == nullptr)
     {
@@ -2810,6 +2824,7 @@ angle::Result ContextVk::handleDirtyGraphicsDepthStencilAccess(
 angle::Result ContextVk::handleDirtyGraphicsPipelineBinding(DirtyBits::Iterator *dirtyBitsIterator,
                                                             DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsPipelineBinding");
     ASSERT(mCurrentGraphicsPipeline);
 
     const vk::Pipeline *pipeline = nullptr;
@@ -2822,6 +2837,7 @@ angle::Result ContextVk::handleDirtyGraphicsPipelineBinding(DirtyBits::Iterator 
 
 angle::Result ContextVk::handleDirtyComputePipelineDesc(DirtyBits::Iterator *dirtyBitsIterator)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyComputePipelineDesc");
     if (mCurrentComputePipeline == nullptr)
     {
         vk::PipelineCacheAccess pipelineCache;
@@ -2843,6 +2859,7 @@ angle::Result ContextVk::handleDirtyComputePipelineDesc(DirtyBits::Iterator *dir
 
 angle::Result ContextVk::handleDirtyComputePipelineBinding(DirtyBits::Iterator *dirtyBitsIterator)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyComputePipelineBinding");
     ASSERT(mCurrentComputePipeline);
 
     mOutsideRenderPassCommands->getCommandBuffer().bindComputePipeline(
@@ -2904,11 +2921,13 @@ ANGLE_INLINE angle::Result ContextVk::handleDirtyTexturesImpl(
 angle::Result ContextVk::handleDirtyGraphicsTextures(DirtyBits::Iterator *dirtyBitsIterator,
                                                      DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsTextures");
     return handleDirtyTexturesImpl(mRenderPassCommands, PipelineType::Graphics);
 }
 
 angle::Result ContextVk::handleDirtyComputeTextures(DirtyBits::Iterator *dirtyBitsIterator)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyComputeTextures");
     return handleDirtyTexturesImpl(mOutsideRenderPassCommands, PipelineType::Compute);
 }
 
@@ -2916,6 +2935,7 @@ angle::Result ContextVk::handleDirtyGraphicsVertexBuffersVertexInputDynamicState
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsVertexBuffersVertexInputDynamicStateEnabled");
     ASSERT(getFeatures().supportsVertexInputDynamicState.enabled);
     const gl::ProgramExecutable *executable = mState.getProgramExecutable();
     const uint32_t maxAttrib                = executable->getMaxActiveAttribLocation();
@@ -3041,6 +3061,7 @@ angle::Result ContextVk::handleDirtyGraphicsVertexBuffersVertexInputDynamicState
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsVertexBuffersVertexInputDynamicStateDisabled");
     ASSERT(!getFeatures().supportsVertexInputDynamicState.enabled);
     const gl::ProgramExecutable *executable = mState.getProgramExecutable();
     VertexArrayVk *vertexArrayVk            = getVertexArray();
@@ -3126,6 +3147,7 @@ angle::Result ContextVk::handleDirtyGraphicsVertexBuffersVertexInputDynamicState
 angle::Result ContextVk::handleDirtyGraphicsIndexBuffer(DirtyBits::Iterator *dirtyBitsIterator,
                                                         DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsIndexBuffer");
     vk::BufferHelper *elementArrayBuffer = mCurrentIndexBuffer;
     ASSERT(elementArrayBuffer != nullptr);
 
@@ -3161,6 +3183,7 @@ angle::Result ContextVk::handleDirtyGraphicsFramebufferFetchBarrier(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsFramebufferFetchBarrier");
     VkMemoryBarrier memoryBarrier = {};
     memoryBarrier.sType           = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
     memoryBarrier.srcAccessMask   = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
@@ -3176,6 +3199,7 @@ angle::Result ContextVk::handleDirtyGraphicsFramebufferFetchBarrier(
 angle::Result ContextVk::handleDirtyGraphicsBlendBarrier(DirtyBits::Iterator *dirtyBitsIterator,
                                                          DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsBlendBarrier");
     if (getFeatures().supportsBlendOperationAdvancedCoherent.enabled)
     {
         return angle::Result::Continue;
@@ -3199,6 +3223,7 @@ angle::Result ContextVk::handleDirtyShaderResourcesImpl(CommandBufferHelperT *co
                                                         PipelineType pipelineType,
                                                         DirtyBits::Iterator *dirtyBitsIterator)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyShaderResourcesImpl");
     const gl::ProgramExecutable *executable = mState.getProgramExecutable();
     ASSERT(executable);
     if (executable->hasImages())
@@ -3224,12 +3249,14 @@ angle::Result ContextVk::handleDirtyShaderResourcesImpl(CommandBufferHelperT *co
 angle::Result ContextVk::handleDirtyGraphicsShaderResources(DirtyBits::Iterator *dirtyBitsIterator,
                                                             DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsShaderResources");
     return handleDirtyShaderResourcesImpl(mRenderPassCommands, PipelineType::Graphics,
                                           dirtyBitsIterator);
 }
 
 angle::Result ContextVk::handleDirtyComputeShaderResources(DirtyBits::Iterator *dirtyBitsIterator)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyComputeShaderResources");
     return handleDirtyShaderResourcesImpl(mOutsideRenderPassCommands, PipelineType::Compute,
                                           dirtyBitsIterator);
 }
@@ -3259,6 +3286,7 @@ void ContextVk::updateUniformBufferBlocksOffset()
 template <typename CommandBufferT>
 angle::Result ContextVk::handleDirtyUniformBuffersImpl(CommandBufferT *commandBufferHelper)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyUniformBuffersImpl");
     gl::ProgramExecutable *executable = mState.getProgramExecutable();
     ASSERT(executable);
 
@@ -3283,11 +3311,13 @@ angle::Result ContextVk::handleDirtyUniformBuffersImpl(CommandBufferT *commandBu
 angle::Result ContextVk::handleDirtyGraphicsUniformBuffers(DirtyBits::Iterator *dirtyBitsIterator,
                                                            DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsUniformBuffers");
     return handleDirtyUniformBuffersImpl(mRenderPassCommands);
 }
 
 angle::Result ContextVk::handleDirtyComputeUniformBuffers(DirtyBits::Iterator *dirtyBitsIterator)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyComputeUniformBuffers");
     return handleDirtyUniformBuffersImpl(mOutsideRenderPassCommands);
 }
 
@@ -3295,6 +3325,7 @@ angle::Result ContextVk::handleDirtyGraphicsTransformFeedbackBuffersEmulation(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsTransformFeedbackBuffersEmulation");
     const gl::ProgramExecutable *executable = mState.getProgramExecutable();
     ASSERT(executable);
 
@@ -3335,6 +3366,7 @@ angle::Result ContextVk::handleDirtyGraphicsTransformFeedbackBuffersExtension(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsTransformFeedbackBuffersExtension");
     const gl::ProgramExecutable *executable = mState.getProgramExecutable();
     ASSERT(executable);
 
@@ -3405,6 +3437,7 @@ angle::Result ContextVk::handleDirtyGraphicsTransformFeedbackResume(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsTransformFeedbackResume");
     if (mRenderPassCommands->isTransformFeedbackStarted())
     {
         mRenderPassCommands->resumeTransformFeedback();
@@ -3418,22 +3451,26 @@ angle::Result ContextVk::handleDirtyGraphicsTransformFeedbackResume(
 angle::Result ContextVk::handleDirtyGraphicsDescriptorSets(DirtyBits::Iterator *dirtyBitsIterator,
                                                            DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDescriptorSets");
     return handleDirtyDescriptorSetsImpl(mRenderPassCommands, PipelineType::Graphics);
 }
 
 angle::Result ContextVk::handleDirtyGraphicsUniforms(DirtyBits::Iterator *dirtyBitsIterator,
                                                      DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsUniforms");
     return handleDirtyUniformsImpl(dirtyBitsIterator);
 }
 
 angle::Result ContextVk::handleDirtyComputeUniforms(DirtyBits::Iterator *dirtyBitsIterator)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyComputeUniforms");
     return handleDirtyUniformsImpl(dirtyBitsIterator);
 }
 
 angle::Result ContextVk::handleDirtyUniformsImpl(DirtyBits::Iterator *dirtyBitsIterator)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyUniformsImpl");
     dirtyBitsIterator->setLaterBit(DIRTY_BIT_DESCRIPTOR_SETS);
 
     ProgramExecutableVk *executableVk = vk::GetImpl(mState.getProgramExecutable());
@@ -3450,6 +3487,7 @@ angle::Result ContextVk::handleDirtyUniformsImpl(DirtyBits::Iterator *dirtyBitsI
 angle::Result ContextVk::handleDirtyGraphicsDynamicViewport(DirtyBits::Iterator *dirtyBitsIterator,
                                                             DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicViewport");
     mRenderPassCommandBuffer->setViewport(0, 1, &mViewport);
     return angle::Result::Continue;
 }
@@ -3457,6 +3495,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicViewport(DirtyBits::Iterator 
 angle::Result ContextVk::handleDirtyGraphicsDynamicScissor(DirtyBits::Iterator *dirtyBitsIterator,
                                                            DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicScissor");
     handleDirtyGraphicsDynamicScissorImpl(mState.isQueryActive(gl::QueryType::PrimitivesGenerated));
     return angle::Result::Continue;
 }
@@ -3464,6 +3503,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicScissor(DirtyBits::Iterator *
 angle::Result ContextVk::handleDirtyGraphicsDynamicLineWidth(DirtyBits::Iterator *dirtyBitsIterator,
                                                              DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicLineWidth");
     // Clamp line width to min/max allowed values. It's not invalid GL to
     // provide out-of-range line widths, but it _is_ invalid Vulkan.
     const float lineWidth = gl::clamp(mState.getLineWidth(), mState.getCaps().minAliasedLineWidth,
@@ -3475,6 +3515,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicLineWidth(DirtyBits::Iterator
 angle::Result ContextVk::handleDirtyGraphicsDynamicDepthBias(DirtyBits::Iterator *dirtyBitsIterator,
                                                              DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicDepthBias");
     const gl::RasterizerState &rasterState = mState.getRasterizerState();
 
     float depthBiasConstantFactor = rasterState.polygonOffsetUnits;
@@ -3493,6 +3534,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicBlendConstants(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicBlendConstants");
     const gl::ColorF &color = mState.getBlendColor();
     mRenderPassCommandBuffer->setBlendConstants(color);
     return angle::Result::Continue;
@@ -3502,6 +3544,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicStencilCompareMask(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicStencilCompareMask");
     const gl::DepthStencilState &depthStencilState = mState.getDepthStencilState();
     mRenderPassCommandBuffer->setStencilCompareMask(depthStencilState.stencilMask,
                                                     depthStencilState.stencilBackMask);
@@ -3512,6 +3555,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicStencilWriteMask(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicStencilWriteMask");
     const gl::DepthStencilState &depthStencilState = mState.getDepthStencilState();
     const gl::Framebuffer *drawFramebuffer         = mState.getDrawFramebuffer();
     uint32_t frontWritemask                        = 0;
@@ -3531,6 +3575,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicStencilReference(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicStencilReference");
     mRenderPassCommandBuffer->setStencilReference(mState.getStencilRef(),
                                                   mState.getStencilBackRef());
     return angle::Result::Continue;
@@ -3539,6 +3584,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicStencilReference(
 angle::Result ContextVk::handleDirtyGraphicsDynamicCullMode(DirtyBits::Iterator *dirtyBitsIterator,
                                                             DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicCullMode");
     const gl::RasterizerState &rasterState = mState.getRasterizerState();
     mRenderPassCommandBuffer->setCullMode(gl_vk::GetCullMode(rasterState));
     return angle::Result::Continue;
@@ -3547,6 +3593,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicCullMode(DirtyBits::Iterator 
 angle::Result ContextVk::handleDirtyGraphicsDynamicFrontFace(DirtyBits::Iterator *dirtyBitsIterator,
                                                              DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicFrontFace");
     const gl::RasterizerState &rasterState = mState.getRasterizerState();
     mRenderPassCommandBuffer->setFrontFace(
         gl_vk::GetFrontFace(rasterState.frontFace, isYFlipEnabledForDrawFBO()));
@@ -3557,6 +3604,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicPrimitiveTopology(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicPrimitiveTopology");
     mRenderPassCommandBuffer->setPrimitiveTopology(gl_vk::GetPrimitiveTopology(mCurrentDrawMode));
     return angle::Result::Continue;
 }
@@ -3565,6 +3613,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicDepthTestEnable(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicDepthTestEnable");
     const gl::DepthStencilState &depthStencilState = mState.getDepthStencilState();
     gl::Framebuffer *drawFramebuffer              = mState.getDrawFramebuffer();
 
@@ -3578,6 +3627,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicDepthWriteEnable(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicDepthWriteEnable");
     const gl::DepthStencilState &depthStencilState = mState.getDepthStencilState();
     gl::Framebuffer *drawFramebuffer              = mState.getDrawFramebuffer();
 
@@ -3592,6 +3642,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicDepthCompareOp(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicDepthCompareOp");
     const gl::DepthStencilState &depthStencilState = mState.getDepthStencilState();
     mRenderPassCommandBuffer->setDepthCompareOp(gl_vk::GetCompareOp(depthStencilState.depthFunc));
     return angle::Result::Continue;
@@ -3601,6 +3652,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicStencilTestEnable(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicStencilTestEnable");
     const gl::DepthStencilState &depthStencilState = mState.getDepthStencilState();
     gl::Framebuffer *drawFramebuffer              = mState.getDrawFramebuffer();
 
@@ -3613,6 +3665,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicStencilTestEnable(
 angle::Result ContextVk::handleDirtyGraphicsDynamicStencilOp(DirtyBits::Iterator *dirtyBitsIterator,
                                                              DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicStencilOp");
     const gl::DepthStencilState &depthStencilState = mState.getDepthStencilState();
     mRenderPassCommandBuffer->setStencilOp(
         VK_STENCIL_FACE_FRONT_BIT, gl_vk::GetStencilOp(depthStencilState.stencilFail),
@@ -3631,6 +3684,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicRasterizerDiscardEnable(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicRasterizerDiscardEnable");
     const bool isEmulatingRasterizerDiscard =
         isEmulatingRasterizerDiscardDuringPrimitivesGeneratedQuery(
             mState.isQueryActive(gl::QueryType::PrimitivesGenerated));
@@ -3645,6 +3699,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicDepthBiasEnable(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicDepthBiasEnable");
     mRenderPassCommandBuffer->setDepthBiasEnable(mState.isPolygonOffsetEnabled());
     return angle::Result::Continue;
 }
@@ -3652,6 +3707,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicDepthBiasEnable(
 angle::Result ContextVk::handleDirtyGraphicsDynamicLogicOp(DirtyBits::Iterator *dirtyBitsIterator,
                                                            DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicLogicOp");
     mRenderPassCommandBuffer->setLogicOp(gl_vk::GetLogicOp(gl::ToGLenum(mState.getLogicOp())));
     return angle::Result::Continue;
 }
@@ -3660,6 +3716,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicPatchControlPoints(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicPatchControlPoints");
     mRenderPassCommandBuffer->setPatchControlPoints(mState.getPatchVertices());
     return angle::Result::Continue;
 }
@@ -3668,6 +3725,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicPrimitiveRestartEnable(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicPrimitiveRestartEnable");
     mRenderPassCommandBuffer->setPrimitiveRestartEnable(mState.isPrimitiveRestartEnabled());
     return angle::Result::Continue;
 }
@@ -3676,6 +3734,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicAlphaToCoverageEnable(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicAlphaToCoverageEnable");
     const uint32_t rasterizationSamples = getDrawFramebuffer()->getSamples();
     mRenderPassCommandBuffer->setAlphaToCoverageEnable(mState.isSampleAlphaToCoverageEnabled() &&
                                                        rasterizationSamples > 1);
@@ -3686,6 +3745,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicAlphaToOneEnable(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicAlphaToOneEnable");
     mRenderPassCommandBuffer->setAlphaToOneEnable(mState.isMultisamplingEnabled() &&
                                                   mState.isSampleAlphaToOneEnabled());
     return angle::Result::Continue;
@@ -3695,6 +3755,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicColorBlendEnable(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicColorBlendEnable");
     FramebufferVk *framebufferVk = vk::GetImpl(mState.getDrawFramebuffer());
 
     // Set blend enable for every attachment in the framebuffer.
@@ -3739,6 +3800,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicColorBlendEquation(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicColorBlendEquation");
     FramebufferVk *framebufferVk           = vk::GetImpl(mState.getDrawFramebuffer());
     const gl::BlendStateExt &blendStateExt = mState.getBlendStateExt();
 
@@ -3830,6 +3892,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicColorWriteMask(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicColorWriteMask");
     FramebufferVk *framebufferVk = vk::GetImpl(mState.getDrawFramebuffer());
 
     // Set the write mask for every attachment in the framebuffer.
@@ -3873,6 +3936,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicDepthClampEnable(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicDepthClampEnable");
     mRenderPassCommandBuffer->setDepthClampEnable(mState.isDepthClampEnabled());
     return angle::Result::Continue;
 }
@@ -3881,6 +3945,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicDepthClipNegativeOneToOne(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicDepthClipNegativeOneToOne");
     mRenderPassCommandBuffer->setDepthClipNegativeOneToOne(!mState.isClipDepthModeZeroToOne());
     return angle::Result::Continue;
 }
@@ -3889,6 +3954,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicLogicOpEnable(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicLogicOpEnable");
     mRenderPassCommandBuffer->setLogicOpEnable(mState.isLogicOpEnabled());
     return angle::Result::Continue;
 }
@@ -3897,6 +3963,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicPolygonMode(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicPolygonMode");
     mRenderPassCommandBuffer->setPolygonMode(gl_vk::GetPolygonMode(mState.getPolygonMode()));
     return angle::Result::Continue;
 }
@@ -3905,6 +3972,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicSampleMask(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicSampleMask");
     const uint32_t rasterizationSamples = getDrawFramebuffer()->getSamples();
     const uint32_t mask                 = DeriveSampleMask(mState, rasterizationSamples);
     ASSERT(rasterizationSamples <= VK_SAMPLE_COUNT_16_BIT);
@@ -3918,6 +3986,7 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicFragmentShadingRate(
     DirtyBits::Iterator *dirtyBitsIterator,
     DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDynamicFragmentShadingRate");
     // Shading rate may be set either via QCOM_shading_rate or EXT_fragment_shading_rate, which are
     // in conflict.  Given EXT_fragment_shading_rate is more comprehensive, shading rate from that
     // extension is used if set, with fall back to QCOM_shading_rate otherwise.
@@ -4086,6 +4155,7 @@ void ContextVk::handleDirtyGraphicsDynamicScissorImpl(bool isPrimitivesGenerated
 
 angle::Result ContextVk::handleDirtyComputeDescriptorSets(DirtyBits::Iterator *dirtyBitsIterator)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyComputeDescriptorSets");
     return handleDirtyDescriptorSetsImpl(mOutsideRenderPassCommands, PipelineType::Compute);
 }
 
@@ -4093,6 +4163,7 @@ template <typename CommandBufferHelperT>
 angle::Result ContextVk::handleDirtyDescriptorSetsImpl(CommandBufferHelperT *commandBufferHelper,
                                                        PipelineType pipelineType)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyDescriptorSetsImpl");
     // When using Vulkan secondary command buffers, the descriptor sets need to be updated before
     // they are bound.
     if (!CommandBufferHelperT::ExecutesInline())
@@ -4373,6 +4444,7 @@ angle::Result ContextVk::drawArraysInstancedBaseInstance(const gl::Context *cont
                                                          GLsizei instances,
                                                          GLuint baseInstance)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::drawArraysInstancedBaseInstance");
     if (mode == gl::PrimitiveMode::LineLoop)
     {
         uint32_t clampedVertexCount = gl::GetClampedVertexCount<uint32_t>(count);
@@ -4421,6 +4493,7 @@ angle::Result ContextVk::drawElementsBaseVertex(const gl::Context *context,
                                                 const void *indices,
                                                 GLint baseVertex)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::drawElementsBaseVertex");
     if (mode == gl::PrimitiveMode::LineLoop)
     {
         uint32_t indexCount;
@@ -4494,6 +4567,7 @@ angle::Result ContextVk::drawElementsInstancedBaseVertexBaseInstance(const gl::C
                                                                      GLint baseVertex,
                                                                      GLuint baseInstance)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::drawElementsInstancedBaseVertexBaseInstance");
     if (mode == gl::PrimitiveMode::LineLoop)
     {
         uint32_t indexCount;
@@ -4519,6 +4593,7 @@ angle::Result ContextVk::drawRangeElements(const gl::Context *context,
                                            gl::DrawElementsType type,
                                            const void *indices)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::drawRangeElements");
     return drawElements(context, mode, count, type, indices);
 }
 
@@ -4531,6 +4606,7 @@ angle::Result ContextVk::drawRangeElementsBaseVertex(const gl::Context *context,
                                                      const void *indices,
                                                      GLint baseVertex)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::drawRangeElementsBaseVertex");
     return drawElementsBaseVertex(context, mode, count, type, indices, baseVertex);
 }
 
@@ -4543,6 +4619,7 @@ angle::Result ContextVk::drawArraysIndirect(const gl::Context *context,
                                             gl::PrimitiveMode mode,
                                             const void *indirect)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::drawArraysIndirect");
     return multiDrawArraysIndirectHelper(context, mode, indirect, 1, 0);
 }
 
@@ -4551,6 +4628,7 @@ angle::Result ContextVk::drawElementsIndirect(const gl::Context *context,
                                               gl::DrawElementsType type,
                                               const void *indirect)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::drawElementsIndirect");
     return multiDrawElementsIndirectHelper(context, mode, type, indirect, 1, 0);
 }
 
@@ -7846,6 +7924,7 @@ void ContextVk::pauseTransformFeedbackIfActiveUnpaused()
 angle::Result ContextVk::handleDirtyGraphicsDriverUniforms(DirtyBits::Iterator *dirtyBitsIterator,
                                                            DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyGraphicsDriverUniforms");
     ProgramExecutableVk *executableVk        = vk::GetImpl(mState.getProgramExecutable());
     const vk::PipelineLayout &pipelineLayout = executableVk->getPipelineLayout();
 
@@ -7868,6 +7947,7 @@ angle::Result ContextVk::handleDirtyGraphicsDriverUniforms(DirtyBits::Iterator *
 
 angle::Result ContextVk::handleDirtyComputeDriverUniforms(DirtyBits::Iterator *dirtyBitsIterator)
 {
+    ANGLE_PERF_SCOPE("DirtyBit", "ContextVk::handleDirtyComputeDriverUniforms");
     // Create the driver uniform object that will be used as push constant argument.
     ComputeDriverUniforms driverUniforms = {};
 
@@ -8869,6 +8949,7 @@ angle::Result ContextVk::startRenderPass(gl::Rectangle renderArea,
                                          vk::RenderPassCommandBuffer **commandBufferOut,
                                          bool *renderPassDescChangedOut)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::startRenderPass");
     FramebufferVk *drawFramebufferVk = getDrawFramebuffer();
     ASSERT(drawFramebufferVk == vk::GetImpl(mState.getDrawFramebuffer()));
 

@@ -9,6 +9,7 @@
 //   Defines the GLES extension entry points.
 
 #include "libGLESv2/entry_points_gles_ext_autogen.h"
+#include "common/perf_tracker.h"
 
 #include "common/entry_points_enum_autogen.h"
 #include "common/gl_enum_utils.h"
@@ -569,6 +570,7 @@ void GL_APIENTRY GL_DrawArraysInstancedBaseInstanceANGLE(GLenum mode,
                                                          GLsizei instanceCount,
                                                          GLuint baseInstance)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawArraysInstancedBaseInstanceANGLE");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawArraysInstancedBaseInstanceANGLE,
@@ -625,6 +627,7 @@ void GL_APIENTRY GL_DrawElementsInstancedBaseVertexBaseInstanceANGLE(GLenum mode
                                                                      GLint baseVertex,
                                                                      GLuint baseInstance)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawElementsInstancedBaseVertexBaseInstanceANGLE");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawElementsInstancedBaseVertexBaseInstanceANGLE,
@@ -685,6 +688,7 @@ void GL_APIENTRY GL_MultiDrawArraysInstancedBaseInstanceANGLE(GLenum mode,
                                                               const GLuint *baseInstances,
                                                               GLsizei drawcount)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_MultiDrawArraysInstancedBaseInstanceANGLE");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLMultiDrawArraysInstancedBaseInstanceANGLE,
@@ -1417,6 +1421,7 @@ void GL_APIENTRY GL_DrawArraysInstancedANGLE(GLenum mode,
                                              GLsizei count,
                                              GLsizei primcount)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawArraysInstancedANGLE");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawArraysInstancedANGLE,
@@ -1468,6 +1473,7 @@ void GL_APIENTRY GL_DrawElementsInstancedANGLE(GLenum mode,
                                                const void *indices,
                                                GLsizei primcount)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawElementsInstancedANGLE");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawElementsInstancedANGLE,
@@ -1948,6 +1954,7 @@ void GL_APIENTRY GL_MultiDrawArraysANGLE(GLenum mode,
                                          const GLsizei *counts,
                                          GLsizei drawcount)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_MultiDrawArraysANGLE");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLMultiDrawArraysANGLE,
@@ -2000,6 +2007,7 @@ void GL_APIENTRY GL_MultiDrawArraysInstancedANGLE(GLenum mode,
                                                   const GLsizei *instanceCounts,
                                                   GLsizei drawcount)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_MultiDrawArraysInstancedANGLE");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLMultiDrawArraysInstancedANGLE,
@@ -2055,6 +2063,7 @@ void GL_APIENTRY GL_MultiDrawElementsANGLE(GLenum mode,
                                            const void *const *indices,
                                            GLsizei drawcount)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_MultiDrawElementsANGLE");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLMultiDrawElementsANGLE,
@@ -2109,6 +2118,7 @@ void GL_APIENTRY GL_MultiDrawElementsInstancedANGLE(GLenum mode,
                                                     const GLsizei *instanceCounts,
                                                     GLsizei drawcount)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_MultiDrawElementsInstancedANGLE");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLMultiDrawElementsInstancedANGLE,
@@ -6589,6 +6599,7 @@ void GL_APIENTRY GL_DrawArraysInstancedBaseInstanceEXT(GLenum mode,
                                                        GLsizei instancecount,
                                                        GLuint baseinstance)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawArraysInstancedBaseInstanceEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawArraysInstancedBaseInstanceEXT,
@@ -6644,6 +6655,7 @@ void GL_APIENTRY GL_DrawElementsInstancedBaseInstanceEXT(GLenum mode,
                                                          GLsizei instancecount,
                                                          GLuint baseinstance)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawElementsInstancedBaseInstanceEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawElementsInstancedBaseInstanceEXT,
@@ -6703,6 +6715,7 @@ void GL_APIENTRY GL_DrawElementsInstancedBaseVertexBaseInstanceEXT(GLenum mode,
                                                                    GLint basevertex,
                                                                    GLuint baseinstance)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawElementsInstancedBaseVertexBaseInstanceEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawElementsInstancedBaseVertexBaseInstanceEXT,
@@ -8077,6 +8090,7 @@ void GL_APIENTRY GL_QueryCounterEXT(GLuint id, GLenum target)
 // GL_EXT_draw_buffers
 void GL_APIENTRY GL_DrawBuffersEXT(GLsizei n, const GLenum *bufs)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawBuffersEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawBuffersEXT, "context = %d, n = %d, bufs = 0x%016" PRIxPTR "", CID(context),
@@ -8491,6 +8505,7 @@ void GL_APIENTRY GL_DrawElementsBaseVertexEXT(GLenum mode,
                                               const void *indices,
                                               GLint basevertex)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawElementsBaseVertexEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawElementsBaseVertexEXT,
@@ -8546,6 +8561,7 @@ void GL_APIENTRY GL_DrawElementsInstancedBaseVertexEXT(GLenum mode,
                                                        GLsizei instancecount,
                                                        GLint basevertex)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawElementsInstancedBaseVertexEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawElementsInstancedBaseVertexEXT,
@@ -8605,6 +8621,7 @@ void GL_APIENTRY GL_DrawRangeElementsBaseVertexEXT(GLenum mode,
                                                    const void *indices,
                                                    GLint basevertex)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawRangeElementsBaseVertexEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawRangeElementsBaseVertexEXT,
@@ -8662,6 +8679,7 @@ void GL_APIENTRY GL_MultiDrawElementsBaseVertexEXT(GLenum mode,
                                                    GLsizei drawcount,
                                                    const GLint *basevertex)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_MultiDrawElementsBaseVertexEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLMultiDrawElementsBaseVertexEXT,
@@ -8720,6 +8738,7 @@ void GL_APIENTRY GL_DrawArraysInstancedEXT(GLenum mode,
                                            GLsizei count,
                                            GLsizei primcount)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawArraysInstancedEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawArraysInstancedEXT,
@@ -8771,6 +8790,7 @@ void GL_APIENTRY GL_DrawElementsInstancedEXT(GLenum mode,
                                              const void *indices,
                                              GLsizei primcount)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawElementsInstancedEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawElementsInstancedEXT,
@@ -9974,6 +9994,7 @@ void GL_APIENTRY GL_MultiDrawArraysEXT(GLenum mode,
                                        const GLsizei *count,
                                        GLsizei primcount)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_MultiDrawArraysEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLMultiDrawArraysEXT,
@@ -10026,6 +10047,7 @@ void GL_APIENTRY GL_MultiDrawElementsEXT(GLenum mode,
                                          const void *const *indices,
                                          GLsizei primcount)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_MultiDrawElementsEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLMultiDrawElementsEXT,
@@ -10079,6 +10101,7 @@ void GL_APIENTRY GL_MultiDrawArraysIndirectEXT(GLenum mode,
                                                GLsizei drawcount,
                                                GLsizei stride)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_MultiDrawArraysIndirectEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLMultiDrawArraysIndirectEXT,
@@ -10131,6 +10154,7 @@ void GL_APIENTRY GL_MultiDrawElementsIndirectEXT(GLenum mode,
                                                  GLsizei drawcount,
                                                  GLsizei stride)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_MultiDrawElementsIndirectEXT");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLMultiDrawElementsIndirectEXT,
@@ -16057,6 +16081,7 @@ void GL_APIENTRY GL_DrawElementsBaseVertexOES(GLenum mode,
                                               const void *indices,
                                               GLint basevertex)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawElementsBaseVertexOES");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawElementsBaseVertexOES,
@@ -16112,6 +16137,7 @@ void GL_APIENTRY GL_DrawElementsInstancedBaseVertexOES(GLenum mode,
                                                        GLsizei instancecount,
                                                        GLint basevertex)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawElementsInstancedBaseVertexOES");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawElementsInstancedBaseVertexOES,
@@ -16171,6 +16197,7 @@ void GL_APIENTRY GL_DrawRangeElementsBaseVertexOES(GLenum mode,
                                                    const void *indices,
                                                    GLint basevertex)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawRangeElementsBaseVertexOES");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawRangeElementsBaseVertexOES,
@@ -16226,6 +16253,7 @@ void GL_APIENTRY GL_DrawRangeElementsBaseVertexOES(GLenum mode,
 // GL_OES_draw_texture
 void GL_APIENTRY GL_DrawTexfOES(GLfloat x, GLfloat y, GLfloat z, GLfloat width, GLfloat height)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawTexfOES");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawTexfOES, "context = %d, x = %f, y = %f, z = %f, width = %f, height = %f",
@@ -16268,6 +16296,7 @@ void GL_APIENTRY GL_DrawTexfOES(GLfloat x, GLfloat y, GLfloat z, GLfloat width, 
 
 void GL_APIENTRY GL_DrawTexfvOES(const GLfloat *coords)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawTexfvOES");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawTexfvOES, "context = %d, coords = 0x%016" PRIxPTR "", CID(context),
@@ -16310,6 +16339,7 @@ void GL_APIENTRY GL_DrawTexfvOES(const GLfloat *coords)
 
 void GL_APIENTRY GL_DrawTexiOES(GLint x, GLint y, GLint z, GLint width, GLint height)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawTexiOES");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawTexiOES, "context = %d, x = %d, y = %d, z = %d, width = %d, height = %d",
@@ -16352,6 +16382,7 @@ void GL_APIENTRY GL_DrawTexiOES(GLint x, GLint y, GLint z, GLint width, GLint he
 
 void GL_APIENTRY GL_DrawTexivOES(const GLint *coords)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawTexivOES");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawTexivOES, "context = %d, coords = 0x%016" PRIxPTR "", CID(context),
@@ -16394,6 +16425,7 @@ void GL_APIENTRY GL_DrawTexivOES(const GLint *coords)
 
 void GL_APIENTRY GL_DrawTexsOES(GLshort x, GLshort y, GLshort z, GLshort width, GLshort height)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawTexsOES");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawTexsOES, "context = %d, x = %d, y = %d, z = %d, width = %d, height = %d",
@@ -16436,6 +16468,7 @@ void GL_APIENTRY GL_DrawTexsOES(GLshort x, GLshort y, GLshort z, GLshort width, 
 
 void GL_APIENTRY GL_DrawTexsvOES(const GLshort *coords)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawTexsvOES");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawTexsvOES, "context = %d, coords = 0x%016" PRIxPTR "", CID(context),
@@ -16478,6 +16511,7 @@ void GL_APIENTRY GL_DrawTexsvOES(const GLshort *coords)
 
 void GL_APIENTRY GL_DrawTexxOES(GLfixed x, GLfixed y, GLfixed z, GLfixed width, GLfixed height)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawTexxOES");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawTexxOES,
@@ -16521,6 +16555,7 @@ void GL_APIENTRY GL_DrawTexxOES(GLfixed x, GLfixed y, GLfixed z, GLfixed width, 
 
 void GL_APIENTRY GL_DrawTexxvOES(const GLfixed *coords)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawTexxvOES");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawTexxvOES, "context = %d, coords = 0x%016" PRIxPTR "", CID(context),
@@ -19331,6 +19366,7 @@ void GL_APIENTRY GL_TexStorage3DMultisampleOES(GLenum target,
 // GL_OES_vertex_array_object
 void GL_APIENTRY GL_BindVertexArrayOES(GLuint array)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_BindVertexArrayOES");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLBindVertexArrayOES, "context = %d, array = %u", CID(context), array);
