@@ -907,6 +907,35 @@ angle::Result BufferVk::unmap(const gl::Context *context,
     return angle::Result::Continue;
 }
 
+angle::Result BufferVk::flushMappedRange(const gl::Context *context, size_t offset, size_t length)
+{
+    ANGLE_PERF_SCOPE("BackendVk", "BufferVk::flushMappedRange");
+    ContextVk *contextVk   = vk::GetImpl(context);
+    vk::Renderer *renderer = contextVk->getRenderer();
+
+    if (!mIsMappedForWrite || length == 0)
+    {
+        return angle::Result::Continue;
+    }
+
+    // Offset received from the front-end is relative to the mapped range.
+    const VkDeviceSize absoluteOffset = mMappedRange.low() + offset;
+    ASSERT(absoluteOffset + length <= mMappedRange.high());
+
+    if (mIsStagingBufferMapped)
+    {
+        ASSERT(mStagingBuffer.valid());
+        // The staging buffer mirrors the mapped range starting at offset 0.
+        ANGLE_TRY(mStagingBuffer.flush(renderer, offset, length));
+        return angle::Result::Continue;
+    }
+
+    ASSERT(mBuffer.valid());
+    ASSERT(mBuffer.isHostVisible());
+    ANGLE_TRY(mBuffer.flush(renderer, absoluteOffset, length));
+    return angle::Result::Continue;
+}
+
 angle::Result BufferVk::unmapImpl(ContextVk *contextVk, BufferFeedback *feedback)
 {
     ANGLE_PERF_SCOPE("BackendVk", "BufferVk::unmapImpl");
