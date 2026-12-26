@@ -87,11 +87,6 @@ class BufferImpl : public angle::Subject
     virtual angle::Result unmap(const gl::Context *context,
                                 GLboolean *result,
                                 BufferFeedback *feedback)       = 0;
-    // Flush a written range of a mapping created with GL_MAP_FLUSH_EXPLICIT_BIT.
-    // `offset` is relative to the start of the mapped range. Default is a no-op.
-    virtual angle::Result flushMappedRange(const gl::Context *context,
-                                           size_t offset,
-                                           size_t length);
 
     virtual angle::Result getIndexRange(const gl::Context *context,
                                         gl::DrawElementsType type,

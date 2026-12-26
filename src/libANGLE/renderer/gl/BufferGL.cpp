@@ -322,34 +322,6 @@ angle::Result BufferGL::unmap(const gl::Context *context,
     return angle::Result::Continue;
 }
 
-angle::Result BufferGL::flushMappedRange(const gl::Context *context,
-                                         size_t offset,
-                                         size_t length)
-{
-    const FunctionsGL *functions = GetFunctionsGL(context);
-    StateManagerGL *stateManager = GetStateManagerGL(context);
-
-    ASSERT(mIsMapped);
-
-    // Shadow-copied buffers are uploaded to the GL buffer in full on unmap; there is nothing to
-    // flush yet. Also nothing to do if the native driver has no entry point.
-    if (mShadowCopy.has_value() || functions->flushMappedBufferRange == nullptr)
-    {
-        return angle::Result::Continue;
-    }
-
-    // The native entry point takes the range relative to the start of the mapped range, which is
-    // exactly what ANGLE receives from glFlushMappedBufferRange.
-    stateManager->bindBuffer(DestBufferOperationTarget, mBufferID, context->isHardenedContext());
-    ANGLE_GL_TRY(context, functions->flushMappedBufferRange(
-                              gl::ToGLenum(DestBufferOperationTarget), offset, length));
-    // Unbind to avoid drivers erroring on a mapped buffer bound to an array buffer binding.
-    // Same workaround as in map()/mapRange().
-    stateManager->bindBuffer(DestBufferOperationTarget, 0, context->isHardenedContext());
-
-    return angle::Result::Continue;
-}
-
 angle::Result BufferGL::getIndexRange(const gl::Context *context,
                                       gl::DrawElementsType type,
                                       size_t offset,

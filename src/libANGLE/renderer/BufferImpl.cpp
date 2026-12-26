@@ -39,9 +39,4 @@ angle::Result BufferImpl::onLabelUpdate(const gl::Context *context)
     return angle::Result::Continue;
 }
 
-angle::Result BufferImpl::flushMappedRange(const gl::Context *context, size_t offset, size_t length)
-{
-    return angle::Result::Continue;
-}
-
 }  // namespace rx

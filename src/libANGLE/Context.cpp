@@ -6365,16 +6365,11 @@ void *Context::mapBufferRange(BufferBinding target,
     return buffer->getMapPointer();
 }
 
-void Context::flushMappedBufferRange(BufferBinding target, GLintptr offset, GLsizeiptr length)
+void Context::flushMappedBufferRange(BufferBinding /*target*/,
+                                     GLintptr /*offset*/,
+                                     GLsizeiptr /*length*/)
 {
-    ANGLE_PERF_SCOPE("Frontend", "Context::flushMappedBufferRange");
-    ANGLE_PERF_COUNTER("gl.flushMappedBufferRange");
-    Buffer *buffer = mState.getTargetBuffer(target);
-    ASSERT(buffer);
-    if (buffer->flushMappedRange(this, offset, length) == angle::Result::Stop)
-    {
-        return;
-    }
+    // We do not currently support a non-trivial implementation of FlushMappedBufferRange
 }
 
 angle::Result Context::syncStateForReadPixels()

@@ -8593,11 +8593,6 @@ angle::Result ContextVk::initImageAllocation(vk::ImageHelper *imageHelper,
         flags |= VK_MEMORY_PROPERTY_PROTECTED_BIT;
     }
 
-    if (hasExcessPendingGarbage()) [[unlikely]]
-    {
-        ANGLE_TRY(finishInternal(QueueSubmitReason::OutOfMemory));
-    }
-
     // Get memory requirements for the allocation.
     VkMemoryRequirements memoryRequirements;
     imageHelper->getImage().getMemoryRequirements(getDevice(), &memoryRequirements);

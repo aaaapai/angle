@@ -418,15 +418,6 @@ angle::Result Buffer::unmap(const Context *context, GLboolean *result)
     return angle::Result::Continue;
 }
 
-angle::Result Buffer::flushMappedRange(const Context *context,
-                                       GLintptr offset,
-                                       GLsizeiptr length)
-{
-    ASSERT(mState.mMapped);
-    return mImpl->flushMappedRange(context, static_cast<size_t>(offset),
-                                   static_cast<size_t>(length));
-}
-
 void Buffer::onDataChanged(const Context *context)
 {
     mIndexRangeCache.clear();

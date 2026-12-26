@@ -314,20 +314,6 @@ angle::Result BufferMtl::unmap(const gl::Context *context,
     return angle::Result::Continue;
 }
 
-angle::Result BufferMtl::flushMappedRange(const gl::Context *context, size_t offset, size_t length)
-{
-    // With a shadow copy, writes stay in the CPU shadow memory and are committed to the GPU buffer
-    // on unmap, so there is nothing to flush to Metal.
-    if (mShadowCopy.size() == 0)
-    {
-        ASSERT(mBuffer);
-        ContextMtl *contextMtl = mtl::GetImpl(context);
-        // Offset received from the front-end is relative to the mapped range.
-        mBuffer->flush(contextMtl, static_cast<size_t>(mState.getMapOffset()) + offset, length);
-    }
-    return angle::Result::Continue;
-}
-
 angle::Result BufferMtl::getIndexRange(const gl::Context *context,
                                        gl::DrawElementsType type,
                                        size_t offset,
