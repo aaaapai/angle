@@ -8,6 +8,7 @@
 //
 
 #include "libANGLE/renderer/vulkan/VertexArrayVk.h"
+#include "common/perf_tracker.h"
 #include "common/unsafe_buffers.h"
 
 #include "common/debug.h"
@@ -984,6 +985,7 @@ angle::Result VertexArrayVk::syncState(const gl::Context *context,
                                        gl::VertexArray::DirtyAttribBitsArray *attribBits,
                                        gl::VertexArray::DirtyBindingBitsArray *bindingBits)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "VertexArrayVk::syncState");
     ASSERT(dirtyBits.any());
 
     ContextVk *contextVk = vk::GetImpl(context);

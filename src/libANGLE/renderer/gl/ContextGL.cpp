@@ -518,6 +518,7 @@ angle::Result ContextGL::drawArraysInstancedBaseInstance(const gl::Context *cont
                                                          GLsizei instanceCount,
                                                          GLuint baseInstance)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::drawArraysInstancedBaseInstance");
     const gl::ProgramExecutable *executable = context->getState().getProgramExecutable();
     const GLsizei adjustedInstanceCount =
         GetInstancedDrawAdjustedInstanceCount(executable, instanceCount);
@@ -591,6 +592,7 @@ angle::Result ContextGL::drawElementsBaseVertex(const gl::Context *context,
                                                 const void *indices,
                                                 GLint baseVertex)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::drawElementsBaseVertex");
     const gl::State &glState                = context->getState();
     const gl::ProgramExecutable *executable = glState.getProgramExecutable();
     const GLsizei instanceCount             = GetDrawAdjustedInstanceCount(executable);
@@ -644,6 +646,7 @@ angle::Result ContextGL::drawElementsInstancedBaseVertex(const gl::Context *cont
                                                          GLsizei instances,
                                                          GLint baseVertex)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::drawElementsInstancedBaseVertex");
     const gl::ProgramExecutable *executable = context->getState().getProgramExecutable();
     const GLsizei adjustedInstanceCount =
         GetInstancedDrawAdjustedInstanceCount(executable, instances);
@@ -668,6 +671,7 @@ angle::Result ContextGL::drawElementsInstancedBaseVertexBaseInstance(const gl::C
                                                                      GLint baseVertex,
                                                                      GLuint baseInstance)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::drawElementsInstancedBaseVertexBaseInstance");
     const gl::ProgramExecutable *executable = context->getState().getProgramExecutable();
     const GLsizei adjustedInstanceCount =
         GetInstancedDrawAdjustedInstanceCount(executable, instances);
@@ -712,6 +716,7 @@ angle::Result ContextGL::drawRangeElements(const gl::Context *context,
                                            gl::DrawElementsType type,
                                            const void *indices)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::drawRangeElements");
     const gl::ProgramExecutable *executable = mState.getProgramExecutable();
     const GLsizei instanceCount             = GetDrawAdjustedInstanceCount(executable);
     const void *drawIndexPointer            = nullptr;
@@ -743,6 +748,7 @@ angle::Result ContextGL::drawRangeElementsBaseVertex(const gl::Context *context,
                                                      const void *indices,
                                                      GLint baseVertex)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::drawRangeElementsBaseVertex");
     const gl::ProgramExecutable *executable = mState.getProgramExecutable();
     const GLsizei instanceCount             = GetDrawAdjustedInstanceCount(executable);
     const void *drawIndexPointer            = nullptr;
@@ -770,6 +776,7 @@ angle::Result ContextGL::drawArraysIndirect(const gl::Context *context,
                                             gl::PrimitiveMode mode,
                                             const void *indirect)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::drawArraysIndirect");
     ANGLE_GL_TRY(context, getFunctions()->drawArraysIndirect(ToGLenum(mode), indirect));
     mRenderer->markWorkSubmitted();
 
@@ -781,6 +788,7 @@ angle::Result ContextGL::drawElementsIndirect(const gl::Context *context,
                                               gl::DrawElementsType type,
                                               const void *indirect)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::drawElementsIndirect");
     ANGLE_GL_TRY(context,
                  getFunctions()->drawElementsIndirect(ToGLenum(mode), ToGLenum(type), indirect));
     mRenderer->markWorkSubmitted();
