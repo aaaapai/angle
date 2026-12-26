@@ -3,7 +3,7 @@
 # gen_args.sh <platform> <arch> <mode> <out-dir>
 #
 #   platform : android | ios | linux
-#   arch     : arm64 | arm32 | x86 | x86_64
+#   arch     : arm64 | arm64e | arm32 | x86 | x86_64
 #   mode     : release | debug | fastdebug
 #   out-dir  : GN 输出目录名，例如 Android-arm64-fastdebug
 #
@@ -54,6 +54,7 @@ esac
 case "$ARCH" in
   x86_64|x64) ARCH_KEY=x64 ;;
   arm64)      ARCH_KEY=arm64 ;;
+  arm64e)     ARCH_KEY=arm64e ;;
   arm32)      ARCH_KEY=arm32 ;;
   x86)        ARCH_KEY=x86 ;;
   *) echo "[gen_args] 未知架构: $ARCH" >&2; exit 1 ;;
