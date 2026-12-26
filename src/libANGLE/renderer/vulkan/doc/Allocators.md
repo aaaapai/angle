@@ -28,12 +28,13 @@ allocator, so command recording does not fail.
 
 The feature is built when `ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC=1` is defined (enabled
 by default via the `angle_enable_vulkan_shared_ring_buffer_cmd_alloc` GN arg / CMake property). When
-built in, it is enabled by default at runtime and can be disabled without rebuilding by setting:
+built in, it is disabled by default at runtime and can be enabled without rebuilding by setting:
 
 ```
-ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC=0
+ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC=1
 ```
 
 On Android the equivalent debug property is
-`debug.angle.enable_vulkan_shared_ring_buffer_cmd_alloc=0`. Values `0`, `false`, and `off` disable
-the shared ring; leaving the variable unset keeps it enabled.
+`debug.angle.enable_vulkan_shared_ring_buffer_cmd_alloc=1`. Values `1`, `true`, and `on` enable the
+shared ring; leaving the variable unset or setting `0`, `false`, or `off` uses the dedicated pool
+allocator.

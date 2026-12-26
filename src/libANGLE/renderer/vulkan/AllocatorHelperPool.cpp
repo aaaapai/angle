@@ -23,11 +23,12 @@ constexpr char kSharedRingBufferEnvVarName[] = "ANGLE_ENABLE_VULKAN_SHARED_RING_
 constexpr char kSharedRingBufferAndroidPropertyName[] =
     "debug.angle.enable_vulkan_shared_ring_buffer_cmd_alloc";
 
+// Runtime opt-in: only explicit truthy values enable the shared ring allocator.
 bool IsSharedRingBufferAllocatorEnabled()
 {
     const std::string value = angle::GetEnvironmentVarOrAndroidProperty(
         kSharedRingBufferEnvVarName, kSharedRingBufferAndroidPropertyName);
-    return value != "0" && value != "false" && value != "off";
+    return value == "1" || value == "true" || value == "on";
 }
 }  // namespace
 #endif  // defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
