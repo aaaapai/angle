@@ -2016,11 +2016,14 @@ def gen_cmake(argv):
     defines += [
         "__STDC_CONSTANT_MACROS",
         "__STDC_FORMAT_MACROS",
-        "_FORTIFY_SOURCE=2",
         "_GNU_SOURCE",
         "NVALGRIND",
         "DYNAMIC_ANNOTATIONS_ENABLED=0",
     ]
+    # Android NDK 工具链已自带 _FORTIFY_SOURCE=3，再传 =2 会触发大量
+    # -Wmacro-redefined 警告（且会降级 fortify），因此 Android 不重复定义。
+    if PLATFORM != "android":
+        defines.append("_FORTIFY_SOURCE=2")
     if FRAME_CAPTURE == 1:
         defines.append("ANGLE_HAS_RAPIDJSON=1")
     if pbool("dcheck_always_on", False):
@@ -2361,11 +2364,12 @@ def gen_cmake(argv):
     dep_defines = [
         "__STDC_CONSTANT_MACROS",
         "__STDC_FORMAT_MACROS",
-        "_FORTIFY_SOURCE=2",
         "_GNU_SOURCE",
         "NVALGRIND",
         "DYNAMIC_ANNOTATIONS_ENABLED=0",
     ]
+    if PLATFORM != "android":
+        dep_defines.append("_FORTIFY_SOURCE=2")
     if PLATFORM == "android":
         dep_defines += [
             "ANDROID",
@@ -2402,6 +2406,7 @@ def gen_cmake(argv):
             w("target_compile_options(%s PRIVATE" % tname)
             for o in COMPILE_OPTS:
                 w("  %s" % cmake_quote(o))
+            w("  -Wno-everything")
             w(")")
     if NEED_VULKAN_DEPS == 1:
         # SPIRV-Tools 在 BUILD_SHARED_LIBS=OFF 时把 SPIRV-Tools 设为 ALIAS，
@@ -2416,6 +2421,7 @@ def gen_cmake(argv):
             w("    target_compile_options(${_spirv_lib} PRIVATE")
             for o in COMPILE_OPTS:
                 w("      %s" % cmake_quote(o))
+            w("      -Wno-everything")
             w("    )")
         w("  endif()")
         w("endforeach()")
