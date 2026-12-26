@@ -1,42 +1,107 @@
 #!/usr/bin/env bash
-# ANGLE CMake 构建生成器（bash 实现）
-# 流程：gen_args.sh 合并属性 -> 读取 GN/gni 属性 -> fetch_deps -> gen_cmake/add_flags
+# ANGLE CMake 构建生成器（纯 bash 实现）
+#
+# 流程（全部由 gen_cmake 统一调度）：
+#   gen_cmake
+#     ├─ parse_args           解析命令行
+#     ├─ read_dir_structure   读取仓库目录结构（GN 文件清单、include 目录）
+#     ├─ read_properties      调用 gen_args.sh 生成并读取 args.gn 属性
+#     ├─ init_backends        根据 args.gn 属性决定后端/功能开关
+#     ├─ fetch_deps           纯 bash 拉取依赖（GitHub 镜像 + NDK 版本检查）
+#     ├─ read_gni_lists       用内嵌 awk 子集解释器读取 .gni 源文件清单
+#     ├─ collect_sources      组合 GN 源文件清单、平台文件和 CMake 目标
+#     ├─ add_flags            读取编译/链接参数
+#     └─ 生成 CMakeLists.txt
+#
+# 顶层只做函数定义，最后仅调用一次 gen_cmake；其余函数调用都在 gen_cmake 内部。
 set -euo pipefail
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
+# ---------- 全局状态（由 gen_cmake 内的各阶段函数填充） ----------
 PLATFORM=android
 ARCH=arm64
 MODE=release
 OUT="$REPO_ROOT/build/CMakeLists.txt"
 ENABLE_CL=0
+FRAME_CAPTURE_CLI=0
 FRAME_CAPTURE=0
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --platform) PLATFORM="$2"; shift 2 ;;
-    --arch) ARCH="$2"; shift 2 ;;
-    --mode) MODE="$2"; shift 2 ;;
-    --out) OUT="$2"; shift 2 ;;
-    --enable-cl) ENABLE_CL=1; shift ;;
-    --frame-capture) FRAME_CAPTURE=1; shift ;;
-    -h|--help) echo "usage: $0 --platform android|linux|ios --arch ARCH --mode release|debug|fastdebug --out CMakeLists.txt"; exit 0 ;;
-    *) echo "未知参数: $1" >&2; exit 1 ;;
-  esac
-done
-case "$MODE" in release|debug|fastdebug) ;; *) echo "未知模式: $MODE" >&2; exit 1 ;; esac
-case "$PLATFORM" in android|linux|ios) ;; *) echo "未知平台: $PLATFORM" >&2; exit 1 ;; esac
-case "$ARCH" in arm64|arm64e|arm32|x86|x86_64) ;; *) echo "未知架构: $ARCH" >&2; exit 1 ;; esac
 
-# ---------- 属性表 ----------
 declare -A PROPS=()
 declare -a GN_FILES=()
-read_gn_files() {
-  # 列出 ANGLE 自身构建定义用到的 gn / gni 文件（跳过 third_party / out）
-  mapfile -t GN_FILES < <(find . -maxdepth 4 \
-    \( -path ./third_party -o -path ./out -o -path ./build -o -path ./.git \) -prune -o \
-    -type f \( -name '*.gn' -o -name '*.gni' \) -print | sed 's#^\./##' | sort)
+declare -a INCLUDE_DIRS=()
+
+EN_VULKAN=0
+EN_METAL=0
+EN_MSL=0
+EN_GL=0
+EN_GLSL=0
+EN_ESSL=0
+EN_CL=0
+EN_EXPLICIT_CONTEXT=0
+EN_UNWIND_BACKTRACE=0
+EN_USE_X11=0
+EN_USE_WAYLAND=0
+EN_USE_GBM=0
+EN_IR=0
+
+declare -A GN_LISTS=()
+declare -a ANGLE_SOURCES=()
+declare -a EGL_SOURCES=()
+declare -a GLESV2_SOURCES=()
+
+declare -a CFLAGS=()
+declare -a CXXFLAGS=()
+declare -a LDFLAGS=()
+declare -a COMPILE_OPTS=()
+declare -a DEFINES=()
+declare -a LIBS=()
+
+# ============================================================
+# 1. 参数与属性
+# ============================================================
+
+parse_args() {
+  PLATFORM=android
+  ARCH=arm64
+  MODE=release
+  OUT="$REPO_ROOT/build/CMakeLists.txt"
+  ENABLE_CL=0
+  FRAME_CAPTURE_CLI=0
+  FRAME_CAPTURE=0
+
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --platform) PLATFORM="$2"; shift 2 ;;
+      --arch) ARCH="$2"; shift 2 ;;
+      --mode) MODE="$2"; shift 2 ;;
+      --out) OUT="$2"; shift 2 ;;
+      --enable-cl) ENABLE_CL=1; shift ;;
+      --frame-capture) FRAME_CAPTURE_CLI=1; shift ;;
+      -h|--help)
+        echo "usage: $0 --platform android|linux|ios --arch ARCH --mode release|debug|fastdebug --out CMakeLists.txt"
+        exit 0 ;;
+      *) echo "未知参数: $1" >&2; exit 1 ;;
+    esac
+  done
+
+  case "$MODE" in release|debug|fastdebug) ;; *) echo "未知模式: $MODE" >&2; exit 1 ;; esac
+  case "$PLATFORM" in android|linux|ios) ;; *) echo "未知平台: $PLATFORM" >&2; exit 1 ;; esac
+  case "$ARCH" in arm64|arm64e|arm32|x86|x86_64) ;; *) echo "未知架构: $ARCH" >&2; exit 1 ;; esac
 }
+
+prop() {
+  local k="$1" d="${2:-}"
+  if [ -n "${PROPS[$k]+x}" ]; then printf '%s' "${PROPS[$k]}"; else printf '%s' "$d"; fi
+}
+pbool() { [ "$(prop "$1" "${2:-false}")" = "true" ]; }
+plist() { local v; v="$(prop "$1" "")"; [ -n "$v" ] && tr '\034' '\n' <<<"$v" || true; }
+boolv() { [ "$1" = 1 ] && echo 1 || echo 0; }
+bool_file() { if [ "$1" = 1 ]; then echo true; else echo false; fi; }
+
 read_properties() {
+  # args.gn 从模板生成，读取为 PROPS 表
   local prop_out="out/_cmake_props_${PLATFORM}_${ARCH}_${MODE}_$$"
   bash scripts/gen_args.sh "$PLATFORM" "$ARCH" "$MODE" "${prop_out#out/}" >/dev/null
   awk '
@@ -69,247 +134,1121 @@ read_properties() {
       emit(k,v)
     }
   ' "$prop_out/args.gn" > "$prop_out/props.tsv"
+  local k v
   while IFS=$'\t' read -r k v; do PROPS["$k"]="$v"; done < "$prop_out/props.tsv"
   rm -rf "$prop_out"
+
   # 从 GN 文件补充默认属性（args.gn 未提供时生效）
-  read_gn_files
   local ndk
-  ndk=$(grep -rhoE 'android_ndk_api_level[[:space:]]*=[[:space:]]*[0-9]+' "${GN_FILES[@]}" 2>/dev/null | head -1 | grep -oE '[0-9]+$' || true)
+  ndk=$(grep -rhoE 'android_ndk_api_level[[:space:]]*=[[:space:]]*[0-9]+' ${GN_FILES[@]+"${GN_FILES[@]}"} 2>/dev/null | head -1 | grep -oE '[0-9]+$' || true)
   : "${PROPS[android_ndk_api_level]:=${ndk:-26}}"
   : "${PROPS[target_os]:=$PLATFORM}"
 }
-prop() { local k="$1" d="${2:-}"; if [ -n "${PROPS[$k]+x}" ]; then printf '%s' "${PROPS[$k]}"; else printf '%s' "$d"; fi; }
-pbool() { [ "$(prop "$1" "${2:-false}")" = "true" ]; }
-plist() { local v; v="$(prop "$1" "")"; [ -n "$v" ] && tr '\034' '\n' <<<"$v" || true; }
 
-read_properties
+# ============================================================
+# 2. 目录结构
+# ============================================================
 
-# 后端开关（依据 args.gn 属性；D3D11 不支持；CL/WGPU 依赖未默认拉取，除非 --enable-cl）
-EN_VULKAN=0; pbool angle_enable_vulkan true && EN_VULKAN=1
-EN_METAL=0; pbool angle_enable_metal false && EN_METAL=1
-EN_MSL=0; pbool angle_enable_msl false && EN_MSL=1
-EN_GL=0; pbool angle_enable_gl true && EN_GL=1
-[ "$PLATFORM" = ios ] && [ -z "${PROPS[angle_enable_gl]+x}" ] && EN_GL=0
-EN_GLSL=0; pbool angle_enable_glsl true && EN_GLSL=1
-EN_ESSL=0; pbool angle_enable_essl true && EN_ESSL=1
-EN_CL=0
-if [ "$ENABLE_CL" = 1 ]; then EN_CL=1; elif pbool angle_enable_cl false; then echo "[gen_cmake] [warn] angle_enable_cl=true 但 CMake 构建未拉取 OpenCL 依赖，已忽略（可加 --enable-cl）" >&2; fi
-if pbool angle_enable_wgpu false; then echo "[gen_cmake] [warn] WebGPU 后端未接入 CMake 构建，已忽略" >&2; fi
-if pbool angle_enable_d3d11 false; then echo "[gen_cmake] [warn] 不支持 D3D11 后端，已忽略" >&2; fi
-[ "$PLATFORM" != ios ] && { EN_METAL=0; EN_MSL=0; }
-[ "$PLATFORM" = ios ] && pbool angle_enable_metal false && EN_METAL=1
-[ "$PLATFORM" = ios ] && pbool angle_enable_msl false && EN_MSL=1
-boolv() { [ "$1" = 1 ] && echo 1 || echo 0; }
+read_dir_structure() {
+  # 列出 ANGLE 自身构建定义用到的 gn / gni 文件（跳过 third_party / out / build）
+  mapfile -t GN_FILES < <(find . -maxdepth 4 \
+    \( -path ./third_party -o -path ./out -o -path ./build -o -path ./.git \) -prune -o \
+    -type f \( -name '*.gn' -o -name '*.gni' \) -print | sed 's#^\./##' | sort)
 
-# ---------- 依赖 ----------
+  # 读取源码目录存在性，生成 include 目录列表
+  INCLUDE_DIRS=()
+  local d
+  for d in include src src/common src/libANGLE src/libANGLE/renderer \
+    src/libANGLE/renderer/vulkan src/libANGLE/renderer/gl src/libANGLE/renderer/storage \
+    src/compiler src/compiler/translator src/compiler/translator/ir \
+    src/compiler/translator/essl src/compiler/translator/glsl src/compiler/translator/spirv \
+    src/libEGL src/libGLESv2 src/gpu_info_util src/image_util \
+    src/common/base src/common/bit src/common/math src/common/system \
+    src/common/third_party/xxhash/src src/third_party/ffx_spd src/third_party/libxnvctrl \
+    src/third_party/volk src/third_party/etc_decoder \
+    third_party/rapidjson/src/include third_party/re2/src \
+    third_party/vulkan_memory_allocator/include; do
+    if [ -d "$REPO_ROOT/$d" ]; then INCLUDE_DIRS+=("$d"); fi
+  done
+  return 0
+}
+
+# ============================================================
+# 3. 后端/功能开关
+# ============================================================
+
+init_backends() {
+  EN_VULKAN=0; pbool angle_enable_vulkan true && EN_VULKAN=1
+  EN_GLSL=0; pbool angle_enable_glsl true && EN_GLSL=1
+  EN_ESSL=0; pbool angle_enable_essl true && EN_ESSL=1
+
+  # GL 默认开启，但 iOS 未显式配置时关闭（gni/angle.gni 平台默认）
+  EN_GL=0
+  if [ "$PLATFORM" = ios ] && [ -z "${PROPS[angle_enable_gl]+x}" ]; then
+    EN_GL=0
+  elif pbool angle_enable_gl true; then
+    EN_GL=1
+  fi
+
+  # Metal / MSL 仅在 iOS 构建
+  EN_METAL=0
+  EN_MSL=0
+  if [ "$PLATFORM" = ios ]; then
+    pbool angle_enable_metal false && EN_METAL=1
+    pbool angle_enable_msl false && EN_MSL=1
+  fi
+
+  EN_CL=0
+  if [ "$ENABLE_CL" = 1 ]; then
+    EN_CL=1
+  elif pbool angle_enable_cl false; then
+    echo "[gen_cmake] [warn] angle_enable_cl=true 但 CMake 构建未拉取 OpenCL 依赖，已忽略（可加 --enable-cl）" >&2
+  fi
+  if pbool angle_enable_wgpu false; then
+    echo "[gen_cmake] [warn] WebGPU 后端未接入 CMake 构建，已忽略" >&2
+  fi
+  if pbool angle_enable_d3d11 false; then
+    echo "[gen_cmake] [warn] 不支持 D3D11 后端，已忽略" >&2
+  fi
+
+  FRAME_CAPTURE=0
+  if [ "$FRAME_CAPTURE_CLI" = 1 ] || pbool angle_has_frame_capture false; then
+    FRAME_CAPTURE=1
+  fi
+
+  EN_EXPLICIT_CONTEXT=0
+  pbool angle_enable_explicit_context false && EN_EXPLICIT_CONTEXT=1
+  EN_UNWIND_BACKTRACE=0
+  pbool angle_enable_unwind_backtrace_support false && EN_UNWIND_BACKTRACE=1
+  EN_IR=0
+  pbool angle_ir false && EN_IR=1
+
+  EN_USE_X11=0; pbool angle_use_x11 false && EN_USE_X11=1
+  EN_USE_WAYLAND=0; pbool angle_use_wayland false && EN_USE_WAYLAND=1
+  EN_USE_GBM=0; pbool angle_use_gbm false && EN_USE_GBM=1
+  return 0
+}
+
+# ============================================================
+# 4. 读取 .gni 源文件清单（内嵌 awk GN 子集解释器）
+# ============================================================
+
+read_gni_lists() {
+  local gni_files=(
+    src/libGLESv2.gni
+    src/compiler.gni
+    src/libANGLE/renderer/gl/gl_backend.gni
+    src/libANGLE/renderer/vulkan/vulkan_backend.gni
+    src/libANGLE/renderer/metal/metal_backend.gni
+  )
+
+  local want="libangle_common_sources libangle_common_shader_state_sources"
+  want+=" libangle_common_cl_sources xxhash_sources"
+  want+=" libangle_image_util_sources"
+  want+=" libangle_gpu_info_util_sources libangle_gpu_info_util_vulkan_sources"
+  want+=" libangle_gpu_info_util_android_sources libangle_gpu_info_util_linux_sources"
+  want+=" libangle_gpu_info_util_ios_sources"
+  want+=" libangle_sources libangle_cl_sources libangle_mac_sources"
+  want+=" libangle_capture_sources"
+  want+=" libglesv2_entry_point_sources libglesv2_sources libglesv2_cl_sources"
+  want+=" libegl_sources"
+  want+=" gl_backend_sources vulkan_backend_sources metal_backend_sources"
+  want+=" angle_translator_sources angle_translator_essl_symbol_table_sources"
+  want+=" angle_translator_essl_sources angle_translator_glsl_sources"
+  want+=" angle_translator_glsl_apple_sources angle_translator_glsl_base_sources"
+  want+=" angle_translator_glsl_and_vulkan_base_sources"
+  want+=" angle_translator_lib_spirv_sources angle_translator_lib_msl_sources"
+  want+=" angle_translator_lib_ir_sources angle_preprocessor_sources"
+
+  # 构造 GN 变量环境（与 out/args.gn + CMake 实际启用的后端保持一致）
+  local gn_vars=""
+  gn_vars+="is_android=$( [ "$PLATFORM" = android ] && echo true || echo false )"$'\n'
+  gn_vars+="is_linux=$( [ "$PLATFORM" = linux ] && echo true || echo false )"$'\n'
+  gn_vars+="is_ios=$( [ "$PLATFORM" = ios ] && echo true || echo false )"$'\n'
+  gn_vars+="is_apple=$( [ "$PLATFORM" = ios ] && echo true || echo false )"$'\n'
+  gn_vars+="is_mac=false"$'\n'
+  gn_vars+="is_win=false"$'\n'
+  gn_vars+="is_chromeos=false"$'\n'
+  gn_vars+="is_fuchsia=false"$'\n'
+  gn_vars+="angle_has_build=true"$'\n'
+  gn_vars+="angle_standalone=$(prop angle_standalone false)"$'\n'
+  gn_vars+="angle_has_astc_encoder=$(pbool angle_has_astc_encoder false && echo true || echo false)"$'\n'
+  gn_vars+="angle_enable_unwind_backtrace_support=$(bool_file "$EN_UNWIND_BACKTRACE")"$'\n'
+  gn_vars+="angle_is_winuwp=false"$'\n'
+  gn_vars+="angle_use_x11=$(bool_file "$EN_USE_X11")"$'\n'
+  gn_vars+="angle_use_wayland=$(bool_file "$EN_USE_WAYLAND")"$'\n'
+  gn_vars+="angle_use_gbm=$(bool_file "$EN_USE_GBM")"$'\n'
+  gn_vars+="angle_use_vulkan_null_display=false"$'\n'
+  gn_vars+="angle_enable_cgl=false"$'\n'
+  gn_vars+="angle_enable_explicit_context=$(bool_file "$EN_EXPLICIT_CONTEXT")"$'\n'
+  gn_vars+="angle_enable_cl=$(bool_file "$EN_CL")"$'\n'
+  gn_vars+="angle_enable_vulkan=$(bool_file "$EN_VULKAN")"$'\n'
+  gn_vars+="angle_enable_gl=$(bool_file "$EN_GL")"$'\n'
+  gn_vars+="angle_enable_glsl=$(bool_file "$EN_GLSL")"$'\n'
+  gn_vars+="angle_enable_essl=$(bool_file "$EN_ESSL")"$'\n'
+  gn_vars+="angle_enable_metal=$(bool_file "$EN_METAL")"$'\n'
+  gn_vars+="angle_enable_msl=$(bool_file "$EN_MSL")"$'\n'
+  gn_vars+="angle_enable_hlsl=false"$'\n'
+  gn_vars+="angle_enable_wgpu=false"$'\n'
+  gn_vars+="angle_enable_null=false"$'\n'
+  gn_vars+="angle_enable_d3d11=false"$'\n'
+  gn_vars+="angle_ir=$(bool_file "$EN_IR")"$'\n'
+  gn_vars+="angle_has_frame_capture=$(bool_file "$FRAME_CAPTURE")"$'\n'
+  gn_vars+="angle_build_vulkan_system_info=true"$'\n'
+  gn_vars+="angle_metal_toolchain_dir="$'\n'
+  gn_vars+="target_os=${PLATFORM}"$'\n'
+  gn_vars+="host_os=$( [ "$PLATFORM" = ios ] && echo mac || echo linux )"$'\n'
+  gn_vars+="build_with_chromium=false"$'\n'
+  gn_vars+="use_fuzzing_engine=false"$'\n'
+
+  local awk_prog
+  awk_prog=$(cat <<'AWK'
+BEGIN {
+  SEP = "\034"
+  n = split(ENVIRON["GN_VARS"], lines, "\n")
+  for (i = 1; i <= n; i++) {
+    if (lines[i] == "") continue
+    p = index(lines[i], "=")
+    if (p > 0) vars[substr(lines[i], 1, p - 1)] = substr(lines[i], p + 1)
+  }
+  want_n = split(ENVIRON["GN_WANT"], wants, " ")
+  ACTIVE = 1; nstack = 0; buf = ""; bdepth = 0
+}
+function strip_comment(s,    i, c, ins, out) {
+  ins = 0; out = ""
+  for (i = 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (c == "\"") { ins = !ins; out = out c }
+    else if (c == "#" && !ins) break
+    else out = out c
+  }
+  return out
+}
+function bracket_delta(s,    i, c, ins, d) {
+  ins = 0; d = 0
+  for (i = 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (c == "\"") { ins = !ins; continue }
+    if (ins) continue
+    if (c == "[" || c == "(") d++
+    else if (c == "]" || c == ")") d--
+  }
+  return d
+}
+function trim(s) { gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", s); return s }
+function btokenize(s,    i, c, n, j, str, rest) {
+  bn = 0; i = 1; n = length(s)
+  while (i <= n) {
+    c = substr(s, i, 1)
+    if (c == " " || c == "\t" || c == "\r") { i++; continue }
+    rest = substr(s, i)
+    if (rest ~ /^&&/ || rest ~ /^\|\|/ || rest ~ /^==/ || rest ~ /^!=/) {
+      bn++; btok[bn] = substr(s, i, 2); btype[bn] = "op"; i += 2; continue
+    }
+    if (c == "(" || c == ")" || c == "!") {
+      bn++; btok[bn] = c; btype[bn] = "op"; i++; continue
+    }
+    if (c == "\"") {
+      j = i + 1; str = ""
+      while (j <= n && substr(s, j, 1) != "\"") { str = str substr(s, j, 1); j++ }
+      bn++; btok[bn] = str; btype[bn] = "str"; i = j + 1; continue
+    }
+    if (c ~ /[A-Za-z_]/) {
+      j = i
+      while (j <= n && substr(s, j, 1) ~ /[A-Za-z0-9_]/) j++
+      bn++; btok[bn] = substr(s, i, j - i); btype[bn] = "id"; i = j; continue
+    }
+    if (c ~ /[0-9]/) {
+      j = i
+      while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
+      bn++; btok[bn] = substr(s, i, j - i); btype[bn] = "num"; i = j; continue
+    }
+    i++
+  }
+}
+function b_prim(    t, ty, v) {
+  if (bpos > bn) { b_cur = ""; return 0 }
+  t = btok[bpos]; ty = btype[bpos]; bpos++
+  if (t == "(") { v = b_or(); if (bpos <= bn && btok[bpos] == ")") bpos++; b_cur = v ? "true" : "false"; return v }
+  if (t == "!") { v = !b_cmp(); b_cur = v ? "true" : "false"; return v }
+  if (ty == "str") { b_cur = t; return length(t) > 0 }
+  if (ty == "id") {
+    if (t == "true") { b_cur = "true"; return 1 }
+    if (t == "false") { b_cur = "false"; return 0 }
+    if (t in vars) {
+      b_cur = vars[t]
+      if (b_cur == "true") return 1
+      if (b_cur == "false" || b_cur == "") return 0
+      if (b_cur ~ /^[0-9]+$/) return (b_cur + 0) != 0
+      return length(b_cur) > 0
+    }
+    b_cur = t
+    return 0
+  }
+  b_cur = t
+  return (t != "" && t != "0")
+}
+function b_not() {
+  if (bpos <= bn && btok[bpos] == "!") { bpos++; return !b_not() }
+  return b_cmp()
+}
+function b_cmp(    left, cond, op, right) {
+  cond = b_prim(); left = b_cur
+  if (bpos <= bn && (btok[bpos] == "==" || btok[bpos] == "!=")) {
+    op = btok[bpos]; bpos++
+    b_prim(); right = b_cur
+    if (op == "==") { b_cur = (left == right) ? "true" : "false"; return (left == right) }
+    b_cur = (left != right) ? "true" : "false"; return (left != right)
+  }
+  return cond
+}
+function b_and(    v, r) {
+  v = b_not()
+  while (bpos <= bn && btok[bpos] == "&&") { bpos++; r = b_not(); v = (v && r) ? 1 : 0 }
+  b_cur = v ? "true" : "false"
+  return v
+}
+function b_or(    v, r) {
+  v = b_and()
+  while (bpos <= bn && btok[bpos] == "||") { bpos++; r = b_and(); v = (v || r) ? 1 : 0 }
+  b_cur = v ? "true" : "false"
+  return v
+}
+function bool_eval(s) {
+  btokenize(s); bpos = 1
+  if (bn == 0) return 0
+  return b_or() ? 1 : 0
+}
+function cond_in_if(s,    i, c, d, ins, start) {
+  i = index(s, "(")
+  if (i == 0) return ""
+  start = i + 1; d = 1; ins = 0
+  for (i = start; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (c == "\"") { ins = !ins; continue }
+    if (ins) continue
+    if (c == "(") d++
+    else if (c == ")") { d--; if (d == 0) return substr(s, start, i - start) }
+  }
+  return substr(s, start)
+}
+function list_append(list, item) {
+  if (item == "") return list
+  return (list == "") ? item : list SEP item
+}
+function eval_list_expr(rhs,    i, c, n, j, str, id, val, out) {
+  out = ""; i = 1; n = length(rhs)
+  while (i <= n) {
+    c = substr(rhs, i, 1)
+    if (c == "\"") {
+      j = i + 1; str = ""
+      while (j <= n) {
+        c = substr(rhs, j, 1)
+        if (c == "\\" && j < n) { str = str substr(rhs, j + 1, 1); j += 2; continue }
+        if (c == "\"") break
+        str = str c; j++
+      }
+      out = list_append(out, str); i = j + 1; continue
+    }
+    if (c ~ /[A-Za-z_]/) {
+      j = i
+      while (j <= n && substr(rhs, j, 1) ~ /[A-Za-z0-9_]/) j++
+      id = substr(rhs, i, j - i)
+      if (id != "true" && id != "false" && (id in vars)) {
+        val = vars[id]
+        if (val != "" && val != "true" && val != "false") out = list_append(out, val)
+      }
+      i = j; continue
+    }
+    i++
+  }
+  return out
+}
+function handle(stmt,    s, cond, res, par, tk, p, lhs, op, rhs, rhs_t, val) {
+  gsub(/\r/, "", stmt)
+  s = trim(stmt)
+  if (s == "") return
+  if (s ~ /^import\(/) return
+  if (s ~ /^\} *else *if *\(/) {
+    cond = cond_in_if(s)
+    par = st_parent[nstack]
+    res = (par && !st_taken[nstack] && bool_eval(cond)) ? 1 : 0
+    st_taken[nstack] = st_taken[nstack] || res
+    ACTIVE = res
+    return
+  }
+  if (s ~ /^\} *else/) {
+    par = st_parent[nstack]
+    res = (par && !st_taken[nstack]) ? 1 : 0
+    st_taken[nstack] = 1
+    ACTIVE = res
+    return
+  }
+  if (s ~ /^if *\(/) {
+    cond = cond_in_if(s)
+    res = (ACTIVE && bool_eval(cond)) ? 1 : 0
+    nstack++; st_parent[nstack] = ACTIVE; st_taken[nstack] = res
+    ACTIVE = res
+    return
+  }
+  if (s ~ /^\}/) {
+    if (nstack > 0) { ACTIVE = st_parent[nstack]; nstack-- }
+    return
+  }
+  if (s ~ /\{[ \t]*$/) {
+    nstack++; st_parent[nstack] = ACTIVE; st_taken[nstack] = 1
+    return
+  }
+  if (match(s, /^[A-Za-z_][A-Za-z0-9_]*[ \t]*(\+=|=)/)) {
+    if (!ACTIVE) return
+    tk = substr(s, 1, RLENGTH)
+    if ((p = index(tk, "+=")) > 0) { lhs = substr(tk, 1, p - 1); op = "+=" }
+    else { p = index(tk, "="); lhs = substr(tk, 1, p - 1); op = "=" }
+    gsub(/[ \t]+$/, "", lhs)
+    rhs = substr(s, RLENGTH + 1)
+    rhs_t = trim(rhs)
+    if (rhs_t ~ /^".*"$/ || rhs_t ~ /^(true|false)$/) {
+      if (rhs_t ~ /^"/) val = substr(rhs_t, 2, length(rhs_t) - 2)
+      else val = rhs_t
+    } else if (rhs_t ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && !(rhs_t in vars)) {
+      val = "false"
+    } else if (index(rhs_t, "[") > 0 || index(rhs_t, "+") > 0 ||
+               (rhs_t ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && (rhs_t in vars) && index(vars[rhs_t], SEP) > 0)) {
+      val = eval_list_expr(rhs_t)
+    } else {
+      val = bool_eval(rhs_t) ? "true" : "false"
+    }
+    if (op == "=") vars[lhs] = val
+    else if (op == "+=") {
+      if (vars[lhs] == "") vars[lhs] = val
+      else if (val != "") vars[lhs] = vars[lhs] SEP val
+    }
+  }
+}
+FNR == 1 { ACTIVE = 1; nstack = 0; buf = ""; bdepth = 0 }
+{
+  line = strip_comment($0)
+  if (buf == "") { buf = line; bdepth = 0 }
+  else { buf = buf " " line }
+  bdepth += bracket_delta(line)
+  t = trim(buf)
+  if (bdepth > 0) next
+  if (t ~ /(=|\+=|\+|\|\||&&|,)$/) next
+  handle(buf)
+  buf = ""; bdepth = 0
+}
+END {
+  if (trim(buf) != "") handle(buf)
+  for (i = 1; i <= want_n; i++) {
+    w = wants[i]
+    if (w != "") print w "\t" vars[w]
+  }
+}
+AWK
+)
+
+  GN_LISTS=()
+  local name value
+  while IFS=$'\t' read -r name value; do
+    [ -n "$name" ] || continue
+    GN_LISTS["$name"]="$value"
+  done < <(GN_VARS="$gn_vars" GN_WANT="$want" awk "$awk_prog" "${gni_files[@]}")
+}
+
+# ============================================================
+# 5. 源文件收集
+# ============================================================
+
+collect_sources() {
+  ANGLE_SOURCES=()
+  EGL_SOURCES=()
+  GLESV2_SOURCES=()
+  local -A SEEN=()
+  local -A TARGET_SEEN=()
+
+  # 追加单个源文件（过滤头文件/不存在的文件，去重）
+  add_source() {
+    local f="$1"
+    case "$f" in
+      *.cpp|*.cc|*.c|*.mm) ;;
+      *) return 0 ;;
+    esac
+    if [ ! -f "$REPO_ROOT/$f" ]; then
+      echo "[gen_cmake] [warn] 源文件不存在: $f" >&2
+      return 0
+    fi
+    if [ -z "${SEEN[$f]+x}" ]; then
+      SEEN["$f"]=1
+      ANGLE_SOURCES+=("$f")
+    fi
+  }
+
+  # 从 GN_LISTS 中取一个列表并追加到 angle 目标
+  add_gn_list() {
+    local name="$1" prefix="${2:-}"
+    local value=""
+    if [ -n "${GN_LISTS[$name]+x}" ]; then value="${GN_LISTS[$name]}"; fi
+    [ -n "$value" ] || return 0
+    local IFS=$'\034'
+    local -a items=()
+    read -r -a items <<< "$value"
+    local item
+    for item in "${items[@]}"; do
+      [ -n "$item" ] || continue
+      add_source "${prefix}${item}"
+    done
+  }
+
+  # 把 GN 列表中的实现文件存入某个目标源文件数组
+  add_target_list() {
+    local out_array="$1" name="$2" prefix="${3:-}"
+    local value=""
+    if [ -n "${GN_LISTS[$name]+x}" ]; then value="${GN_LISTS[$name]}"; fi
+    [ -n "$value" ] || return 0
+    local IFS=$'\034'
+    local -a items=()
+    read -r -a items <<< "$value"
+    local item path
+    for item in "${items[@]}"; do
+      [ -n "$item" ] || continue
+      path="${prefix}${item}"
+      case "$path" in
+        *.cpp|*.cc|*.c|*.mm) ;;
+        *) continue ;;
+      esac
+      [ -f "$REPO_ROOT/$path" ] || continue
+      if [ -z "${TARGET_SEEN[$path]+x}" ]; then
+        TARGET_SEEN["$path"]=1
+        if [ "$out_array" = EGL_SOURCES ]; then
+          EGL_SOURCES+=("$path")
+        else
+          GLESV2_SOURCES+=("$path")
+        fi
+        # libGLESv2 / libEGL 实现文件在共享库中也会用到，避免重复编译时保持独立目标
+      fi
+    done
+  }
+
+  # ---- common / image_util / gpu_info_util ----
+  add_gn_list libangle_common_sources
+  add_gn_list libangle_common_shader_state_sources
+  [ "$EN_CL" = 1 ] && add_gn_list libangle_common_cl_sources
+  add_gn_list xxhash_sources
+
+  # 独立 BUILD.gn target 的补充文件（不在 libGLESv2.gni 列表中）
+  add_source src/common/angle_version_info.cpp
+  add_source src/common/gl_enum_utils.cpp
+  add_source src/common/gl_enum_utils_autogen.cpp
+  add_source src/common/serializer/JsonSerializer.cpp
+  if [ "$PLATFORM" = linux ] || [ "$PLATFORM" = android ]; then
+    add_source src/common/linux/dma_buf_utils.cpp
+  fi
+
+  # angle_image_util
+  add_gn_list libangle_image_util_sources
+
+  # angle_gpu_info_util
+  add_gn_list libangle_gpu_info_util_sources
+  add_gn_list libangle_gpu_info_util_vulkan_sources
+  case "$PLATFORM" in
+    android) add_gn_list libangle_gpu_info_util_android_sources ;;
+    linux)   add_gn_list libangle_gpu_info_util_linux_sources ;;
+    ios)     add_gn_list libangle_gpu_info_util_ios_sources ;;
+  esac
+
+  # libANGLE 主体
+  add_gn_list libangle_sources
+  [ "$EN_CL" = 1 ] && add_gn_list libangle_cl_sources
+  [ "$PLATFORM" = ios ] && add_gn_list libangle_mac_sources
+  [ "$PLATFORM" = ios ] && add_source src/libANGLE/renderer/driver_utils_ios.mm
+
+  # frame capture
+  if [ "$FRAME_CAPTURE" = 1 ]; then
+    add_gn_list libangle_capture_sources
+    add_source src/common/frame_capture_shared.cpp
+    add_source src/common/frame_capture_binary_data.cpp
+    add_source src/common/frame_capture_utils.cpp
+    add_source src/common/frame_capture_utils_autogen.cpp
+    add_source src/libANGLE/capture/validation_expression.cpp
+    add_source src/libANGLE/capture/serialize.cpp
+  else
+    add_source src/libANGLE/capture/FrameCapture_mock.cpp
+    add_source src/libANGLE/capture/serialize_mock.cpp
+  fi
+
+  # translator / preprocessor
+  add_gn_list angle_translator_sources
+  add_gn_list angle_translator_essl_symbol_table_sources
+  local needs_glsl_base=0
+  local needs_glsl_and_vulkan_base=0
+  if [ "$EN_ESSL" = 1 ]; then
+    needs_glsl_base=1
+    add_gn_list angle_translator_essl_sources
+  fi
+  if [ "$EN_GLSL" = 1 ]; then
+    needs_glsl_base=1
+    needs_glsl_and_vulkan_base=1
+    add_gn_list angle_translator_glsl_sources
+    [ "$PLATFORM" = ios ] && add_gn_list angle_translator_glsl_apple_sources
+  fi
+  if [ "$EN_VULKAN" = 1 ]; then
+    needs_glsl_base=1
+    needs_glsl_and_vulkan_base=1
+    add_gn_list angle_translator_lib_spirv_sources
+  fi
+  if [ "$EN_MSL" = 1 ]; then
+    add_gn_list angle_translator_lib_msl_sources
+  fi
+  if [ "$EN_IR" = 1 ]; then
+    add_gn_list angle_translator_lib_ir_sources
+  fi
+  [ "$needs_glsl_base" = 1 ] && add_gn_list angle_translator_glsl_base_sources
+  [ "$needs_glsl_and_vulkan_base" = 1 ] && add_gn_list angle_translator_glsl_and_vulkan_base_sources
+  add_gn_list angle_preprocessor_sources
+
+  # 后端
+  if [ "$EN_VULKAN" = 1 ]; then
+    add_gn_list vulkan_backend_sources src/libANGLE/renderer/vulkan/
+    add_source src/libANGLE/renderer/vulkan/vk_mem_alloc_wrapper.cpp
+  fi
+  if [ "$EN_GL" = 1 ]; then
+    add_gn_list gl_backend_sources src/libANGLE/renderer/gl/
+  fi
+  if [ "$EN_METAL" = 1 ] || [ "$EN_MSL" = 1 ]; then
+    add_gn_list metal_backend_sources src/libANGLE/renderer/metal/
+  fi
+
+  # Vulkan loader / ICD / SPIR-V 工具（独立 BUILD.gn target）
+  add_source src/common/vulkan/libvulkan_loader.cpp
+  add_source src/common/vulkan/vulkan_icd.cpp
+  if [ "$PLATFORM" = android ]; then
+    add_source src/common/driver_helper.cpp
+  fi
+  if [ "$EN_VULKAN" = 1 ] || [ "$EN_CL" = 1 ]; then
+    add_source src/common/spirv/angle_spirv_utils.cpp
+    add_source src/common/spirv/spirv_instruction_builder_autogen.cpp
+    add_source src/common/spirv/spirv_instruction_parser_autogen.cpp
+  fi
+
+  # libEGL / libGLESv2 目标源文件
+  add_target_list EGL_SOURCES libegl_sources
+  add_target_list GLESV2_SOURCES libglesv2_entry_point_sources
+  add_target_list GLESV2_SOURCES libglesv2_sources
+  if [ "$EN_CL" = 1 ]; then
+    add_target_list GLESV2_SOURCES libglesv2_cl_sources
+  fi
+  return 0
+}
+
+# ============================================================
+# 6. 依赖拉取（纯 bash）与 Android NDK
+# ============================================================
+
 fetch_deps() {
   if [ "${SKIP_DEPS:-0}" = "1" ]; then
     echo ">>> 跳过依赖拉取 (SKIP_DEPS=1)"
     return 0
   fi
-  echo ">>> 拉取依赖 (GitHub 镜像)..."
-  if ! python3 tools/fetch_deps.py --platform "$PLATFORM" --arch "$ARCH" --mode "$MODE"; then
+
+  echo ">>> 拉取依赖 (GitHub 镜像, bash)..."
+
+  export GIT_TERMINAL_PROMPT=0
+
+  # ---- .gitmodules 解析 ----
+  local -A MOD_URL=()
+  local -A MOD_COND=()
+  local path url cond
+  while IFS=$'\034' read -r path cond url; do
+    [ -n "$path" ] || continue
+    MOD_URL["$path"]="$url"
+    MOD_COND["$path"]="$cond"
+  done < <(awk '
+    /^[[:space:]]*\[submodule[[:space:]]+"/ {
+      if (path != "") print path "\034" cond "\034" url
+      path = ""; url = ""; cond = ""
+      next
+    }
+    /^[[:space:]]*path[[:space:]]*=/ {
+      line = $0; sub(/^[^=]*=[[:space:]]*/, "", line); sub(/[[:space:]]*$/, "", line)
+      path = line; next
+    }
+    /^[[:space:]]*url[[:space:]]*=/ {
+      line = $0; sub(/^[^=]*=[[:space:]]*/, "", line); sub(/[[:space:]]*$/, "", line)
+      url = line; next
+    }
+    /^[[:space:]]*gclient-condition[[:space:]]*=/ {
+      line = $0; sub(/^[^=]*=[[:space:]]*/, "", line); sub(/[[:space:]]*$/, "", line)
+      cond = line; next
+    }
+    END { if (path != "") print path "\034" cond "\034" url }
+  ' .gitmodules)
+
+  # ---- 默认排除列表（与默认后端集合保持同步） ----
+  local -A EXCLUDES=()
+  local ex
+  for ex in \
+    third_party/dawn third_party/perfetto \
+    third_party/OpenCL-CTS/src third_party/OpenCL-Docs/src \
+    third_party/OpenCL-ICD-Loader/src third_party/clspv/src \
+    third_party/SwiftShader \
+    third_party/mesa/src third_party/meson third_party/libdrm/src third_party/llvm/src \
+    tools/clang tools/mb tools/md_browser tools/memory tools/perf \
+    tools/protoc_wrapper tools/valgrind tools/win tools/python tools/rust tools/android \
+    testing third_party/android_build_tools third_party/android_deps \
+    third_party/android_platform third_party/android_sdk third_party/ijar \
+    third_party/flatbuffers/src third_party/requests/src third_party/cpu_features/src \
+    third_party/libpng/src third_party/colorama/src \
+    third_party/libc++/src third_party/libc++abi/src third_party/libunwind/src \
+    third_party/llvm-libc/src third_party/rust third_party/partition_alloc \
+    third_party/clang-format/script third_party/VK-GL-CTS/src third_party/gles1_conform \
+    third_party/googletest/src third_party/vulkan-tools/src \
+    third_party/vulkan-validation-layers/src third_party/lunarg-vulkantools/src \
+    third_party/OpenGL-Registry/src \
+    third_party/wayland/src third_party/wayland-protocols/src \
+    third_party/cherry third_party/Python-Markdown third_party/jinja2 \
+    third_party/markupsafe third_party/jsoncpp third_party/catapult \
+    third_party/gles1_conform third_party/depot_tools third_party/vulkan-deps; do
+    EXCLUDES["$ex"]=1
+  done
+
+  local -A EXTRA_INCLUDE=()
+  if [ -n "${DEPS_INCLUDE:-}" ]; then
+    local IFS=,
+    for ex in ${DEPS_INCLUDE}; do
+      [ -n "$ex" ] && EXTRA_INCLUDE["$ex"]=1
+    done
+  fi
+  local FORCE_DEPS="${DEPS_FORCE:-0}"
+
+  local HOST_OS
+  case "$(uname -s)" in
+    Darwin*) HOST_OS=mac ;;
+    MINGW*|MSYS*|CYGWIN*) HOST_OS=win ;;
+    *) HOST_OS=linux ;;
+  esac
+
+  # ---- gclient-condition 求值 ----
+  local -a _COND_TOKENS=()
+  local _COND_POS=0
+  _cond_peek() { printf '%s' "${_COND_TOKENS[$_COND_POS]:-}"; }
+  _cond_consume() { _COND_POS=$((_COND_POS + 1)); }
+  _cond_parse_atom() {
+    local tok; tok="$(_cond_peek)"; _cond_consume
+    if [ "$tok" = "(" ]; then
+      _cond_parse_or; local r=$?
+      [ "$(_cond_peek)" = ")" ] && _cond_consume
+      return $r
+    fi
+    if [ "$(_cond_peek)" = "==" ]; then
+      _cond_consume
+      local right; right="$(_cond_peek)"; _cond_consume
+      local lval="$tok"
+      case "$tok" in
+        host_os) lval="$HOST_OS" ;;
+      esac
+      [ "$lval" = "$right" ]; return $?
+    fi
+    case "$tok" in
+      build_with_chromium) return 1 ;;
+      checkout_android) [ "$PLATFORM" = android ]; return $? ;;
+      checkout_linux) [ "$PLATFORM" = linux ]; return $? ;;
+      checkout_mac) [ "$PLATFORM" = mac ]; return $? ;;
+      checkout_win) [ "$PLATFORM" = win ]; return $? ;;
+      checkout_ios) [ "$PLATFORM" = ios ]; return $? ;;
+      checkout_angle_dawn_deps) return 1 ;;
+      checkout_angle_cl_deps) return 1 ;;
+      checkout_angle_mesa) return 1 ;;
+      checkout_angle_partition_alloc) return 1 ;;
+      true) return 0 ;;
+      false) return 1 ;;
+      *) return 0 ;; # 未知条件：保守视为真，宁可多拉
+    esac
+  }
+  _cond_parse_not() {
+    if [ "$(_cond_peek)" = "not" ]; then
+      _cond_consume
+      if _cond_parse_not; then return 1; else return 0; fi
+    fi
+    _cond_parse_atom
+  }
+  _cond_parse_and() {
+    local l r
+    if _cond_parse_not; then l=0; else l=1; fi
+    while [ "$(_cond_peek)" = "and" ]; do
+      _cond_consume
+      if _cond_parse_not; then r=0; else r=1; fi
+      if [ "$l" = 0 ] && [ "$r" = 0 ]; then l=0; else l=1; fi
+    done
+    return $l
+  }
+  _cond_parse_or() {
+    local l r
+    if _cond_parse_and; then l=0; else l=1; fi
+    while [ "$(_cond_peek)" = "or" ]; do
+      _cond_consume
+      if _cond_parse_and; then r=0; else r=1; fi
+      if [ "$l" = 0 ] || [ "$r" = 0 ]; then l=0; else l=1; fi
+    done
+    return $l
+  }
+  evaluate_condition() {
+    local condition="$1"
+    local normalized
+    normalized=$(printf '%s' "$condition" | sed -E 's/\(/ ( /g; s/\)/ ) /g; s/==/ == /g; s/"/ /g')
+    _COND_TOKENS=()
+    if [ -n "${normalized// /}" ]; then
+      read -r -a _COND_TOKENS <<< "$normalized"
+    fi
+    _COND_POS=0
+    [ "${#_COND_TOKENS[@]}" -eq 0 ] && return 0
+    _cond_parse_or
+  }
+
+  # ---- URL 映射 ----
+  local MAPPED_URL="" MAPPED_IS_GH=0
+  map_url_to_github() {
+    local u="$1"
+    MAPPED_IS_GH=0
+    if [[ "$u" =~ ^https://chromium\.googlesource\.com/external/github\.com/(.+)$ ]]; then
+      local p="${BASH_REMATCH[1]}"
+      p="${p%.git}"
+      if [[ "$p" == llvm/llvm-project/* ]]; then
+        MAPPED_URL="https://github.com/llvm/llvm-project.git"
+      else
+        MAPPED_URL="https://github.com/${p}.git"
+      fi
+      MAPPED_IS_GH=1
+      return 0
+    fi
+    if [[ "$u" == https://chromium.googlesource.com/chromium/src/* ]]; then
+      local p="${u#https://chromium.googlesource.com/chromium/src/}"
+      p="${p%.git}"
+      MAPPED_URL="https://github.com/chromium-full-mirror/chromium_src_${p//\//_}.git"
+      MAPPED_IS_GH=1
+      return 0
+    fi
+    if [[ "$u" == https://chromium.googlesource.com/chromium/tools/* ]]; then
+      local p="${u#https://chromium.googlesource.com/chromium/tools/}"
+      p="${p%.git}"
+      MAPPED_URL="https://github.com/chromium-full-mirror/chromium_tools_${p//\//_}.git"
+      MAPPED_IS_GH=1
+      return 0
+    fi
+    case "$u" in
+      https://swiftshader.googlesource.com/SwiftShader*) MAPPED_URL="https://github.com/google/swiftshader.git"; MAPPED_IS_GH=1; return 0 ;;
+      https://dawn.googlesource.com/dawn*) MAPPED_URL="https://github.com/google/dawn.git"; MAPPED_IS_GH=1; return 0 ;;
+      https://chromium.googlesource.com/vulkan-deps*) MAPPED_URL="https://github.com/google/vulkan-deps.git"; MAPPED_IS_GH=1; return 0 ;;
+      https://chromium.googlesource.com/catapult*) MAPPED_URL="https://github.com/google/catapult.git"; MAPPED_IS_GH=1; return 0 ;;
+    esac
+    MAPPED_URL="$u"
+    MAPPED_IS_GH=0
+  }
+
+  googlesource_mirror_url() {
+    local u="$1"
+    if [[ "$u" == https://github.com/* ]]; then
+      local rest="${u#https://github.com/}"
+      rest="${rest%.git}"
+      if [[ "$rest" == */* && "${rest#*/}" != */* ]]; then
+        printf 'https://chromium.googlesource.com/external/github.com/%s' "$rest"
+        return 0
+      fi
+    fi
+    return 1
+  }
+
+  pinned_sha() {
+    local p="$1" line
+    line=$(git ls-tree HEAD -- "$p" 2>/dev/null | head -1 || true)
+    if [[ "$line" == 160000\ commit\ *$'\t'* ]]; then
+      printf '%s' "$line" | awk '{print $3}'
+      return 0
+    fi
+    return 1
+  }
+
+  already_ok() {
+    local p="$1" sha="$2"
+    [ -e "$REPO_ROOT/$p/.git" ] || return 1
+    local cur
+    cur=$(git -C "$REPO_ROOT/$p" rev-parse HEAD 2>/dev/null || true)
+    [ "$cur" = "$sha" ]
+  }
+
+  clone_submodule() {
+    local p="$1" u="$2" sha="$3"
+    local full="$REPO_ROOT/$p"
+    if already_ok "$p" "$sha"; then
+      echo "[skip] $p 已是 ${sha:0:10}"
+      return 0
+    fi
+
+    if [ -e "$full" ]; then
+      if [ ! -e "$full/.git" ]; then
+        echo "[clean] $p: 目录不是有效 submodule，重置"
+        rm -rf "$full"
+      elif [ "$FORCE_DEPS" = 1 ]; then
+        echo "[reset] $p"
+        rm -rf "$full"
+      fi
+    fi
+
+    # 不修改受跟踪的 .gitmodules，只更新本地配置
+    git config "submodule.$p.url" "$u" >/dev/null 2>&1 || true
+
+    echo "[fetch] $p <- $u @ ${sha:0:10}"
+    local mod_dir="$REPO_ROOT/.git/modules/$p"
+    if [ ! -d "$mod_dir" ]; then
+      mkdir -p "$mod_dir"
+      git init -q --bare "$mod_dir" >/dev/null 2>&1 || true
+    fi
+    git -C "$mod_dir" remote set-url origin "$u" >/dev/null 2>&1 || \
+      git -C "$mod_dir" remote add origin "$u" >/dev/null 2>&1 || true
+
+    rm -f "$mod_dir/shallow.lock" "$mod_dir/index.lock" "$mod_dir/HEAD.lock"
+
+    if ! git -C "$mod_dir" fetch --depth 1 origin "$sha" >/dev/null 2>&1; then
+      if ! git -C "$mod_dir" fetch --depth 50 origin >/dev/null 2>&1; then
+        echo "[fail] $p: fetch 失败" >&2
+        return 1
+      fi
+    fi
+
+    if [ -d "$full/.git" ]; then
+      rm -rf "$full/.git"
+    fi
+    mkdir -p "$full"
+    local depth rel_mod rel_work ups
+    depth=$(awk -F/ '{print NF}' <<< "$p")
+    ups=$(printf '../%.0s' $(seq 1 "$depth"))
+    rel_mod="${ups}.git/modules/$p"
+    printf 'gitdir: %s\n' "$rel_mod" > "$full/.git"
+
+    ups=$(printf '../%.0s' $(seq 1 $((2 + depth))))
+    rel_work="${ups}${p}"
+    git -C "$mod_dir" config core.bare false >/dev/null 2>&1 || true
+    git -C "$mod_dir" config core.worktree "$rel_work" >/dev/null 2>&1 || true
+
+    if ! git -C "$full" checkout -q -f "$sha" >/dev/null 2>&1; then
+      echo "[fail] $p: checkout 失败" >&2
+      return 1
+    fi
+    if ! already_ok "$p" "$sha"; then
+      echo "[fail] $p: SHA 不匹配 (期望 ${sha:0:10})" >&2
+      return 1
+    fi
+    echo "[ok] $p @ ${sha:0:10}"
+    return 0
+  }
+
+  # ---- 计算待拉取列表 ----
+  local -a SEL_PATH=() SEL_URL=() SEL_SHA=() SEL_GH=()
+  local -a all_paths=()
+  mapfile -t all_paths < <(printf '%s\n' "${!MOD_URL[@]}" | sort)
+  local idx=0
+  for path in "${all_paths[@]}"; do
+    if [ -n "${EXCLUDES[$path]+x}" ] && [ -z "${EXTRA_INCLUDE[$path]+x}" ]; then
+      continue
+    fi
+    cond="${MOD_COND[$path]:-}"
+    if ! evaluate_condition "$cond"; then
+      continue
+    fi
+    if ! sha=$(pinned_sha "$path"); then
+      echo "[skip] $path: 索引中无 pinned SHA"
+      continue
+    fi
+    map_url_to_github "${MOD_URL[$path]}"
+    SEL_PATH[$idx]="$path"
+    SEL_URL[$idx]="$MAPPED_URL"
+    SEL_SHA[$idx]="$sha"
+    SEL_GH[$idx]="$MAPPED_IS_GH"
+    idx=$((idx + 1))
+  done
+
+  echo "=== 计划拉取 ${idx} 个 submodule (platform=${PLATFORM} arch=${ARCH} mode=${MODE}) ==="
+  local i tag
+  for ((i = 0; i < idx; i++)); do
+    if [ "${SEL_GH[$i]}" = 1 ]; then tag="github"; else tag="gs    "; fi
+    printf '  [%s] %-44s %s  %s\n' "$tag" "${SEL_PATH[$i]}" "${SEL_SHA[$i]:0:10}" "${SEL_URL[$i]}"
+  done
+
+  if [ "${DEPS_LIST:-0}" = "1" ]; then
+    return 0
+  fi
+
+  local ok=0 failed=0 mirror
+  for ((i = 0; i < idx; i++)); do
+    path="${SEL_PATH[$i]}"; url="${SEL_URL[$i]}"; sha="${SEL_SHA[$i]}"
+    if clone_submodule "$path" "$url" "$sha"; then
+      ok=$((ok + 1))
+      continue
+    fi
+    # GitHub 缺 pinned commit 时回退 chromium external/github.com 镜像
+    if mirror=$(googlesource_mirror_url "$url") && clone_submodule "$path" "$mirror" "$sha"; then
+      echo "[mirror] $path: 改用 chromium 镜像"
+      ok=$((ok + 1))
+    else
+      failed=$((failed + 1))
+    fi
+  done
+  echo ""
+  echo "=== 依赖拉取完成: 成功 ${ok}, 失败 ${failed} ==="
+  if [ "$failed" -ne 0 ]; then
     echo "[gen_cmake] [warn] 部分依赖拉取失败，继续生成（缺失项会在编译/配置阶段报错）" >&2
   fi
 }
-fetch_deps
 
-# ---------- 源文件收集 ----------
-declare -a ANGLE_SOURCES=()
-declare -A SEEN=()
-add_source() {
-  local f="$1"
-  [ -f "$REPO_ROOT/$f" ] || return 0
-  if [ -z "${SEEN[$f]+x}" ]; then SEEN["$f"]=1; ANGLE_SOURCES+=("$f"); fi
-}
-skip_by_platform() {
-  local rel="$1" base="$2"
-  [ "$base" = "vk_android_utils.cpp" ] && return 0
-  # 目录级排除
-  local -a ex=()
-  case "$PLATFORM" in
-    android) ex=(src/common/gl/cgl/ src/libANGLE/renderer/gl/glx/ src/libANGLE/renderer/gl/wgl/ src/libANGLE/renderer/gl/cgl/ src/libANGLE/renderer/vulkan/linux/ src/libANGLE/renderer/vulkan/mac/ src/libANGLE/renderer/vulkan/win32/ src/libANGLE/renderer/vulkan/fuchsia/ src/libANGLE/renderer/vulkan/null/ src/libANGLE/renderer/metal/ src/libANGLE/renderer/d3d/) ;;
-    linux)   ex=(src/common/gl/cgl/ src/libANGLE/renderer/gl/cgl/ src/libANGLE/renderer/gl/wgl/ src/libANGLE/renderer/gl/android/ src/libANGLE/renderer/vulkan/android/ src/libANGLE/renderer/vulkan/mac/ src/libANGLE/renderer/vulkan/win32/ src/libANGLE/renderer/vulkan/fuchsia/ src/libANGLE/renderer/vulkan/null/ src/libANGLE/renderer/metal/ src/libANGLE/renderer/d3d/) ;;
-    ios)     ex=(src/common/gl/cgl/ src/libANGLE/renderer/vulkan/linux/ src/libANGLE/renderer/vulkan/win32/ src/libANGLE/renderer/vulkan/fuchsia/ src/libANGLE/renderer/vulkan/null/ src/libANGLE/renderer/d3d/ src/libANGLE/renderer/null/ src/libANGLE/renderer/gl/) ;;
-  esac
-  local p
-  for p in "${ex[@]}"; do
-    [[ "$rel" == "$p"* ]] && return 1
+ensure_android_ndk() {
+  # 仅在 GitHub Actions Ubuntu 上检查/拉取 DEPS 指定的 Android NDK
+  [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
+  [ "$(uname -s)" = "Linux" ] || return 0
+  [ "$PLATFORM" = android ] || return 0
+
+  local pinned
+  pinned=$(sed -n "s/.*'android_ndk_version':[[:space:]]*Str('[^']*@\([^']*\)').*/\1/p" DEPS | head -1)
+  if [ -z "$pinned" ]; then
+    pinned=$(sed -n "s/.*'android_ndk_version':[[:space:]]*Str('\([^']*\)').*/\1/p" DEPS | head -1)
+  fi
+  if [ -z "$pinned" ]; then
+    echo "[gen_cmake] [warn] 无法从 DEPS 解析 android_ndk_version" >&2
+    return 0
+  fi
+
+  _ndk_version() {
+    local d="$1"
+    [ -f "$d/source.properties" ] || return 0
+    awk -F= '/^Pkg.Revision[[:space:]]*=/ {
+      v=$2; gsub(/^[ \t]+|[ \t\r]+$/, "", v); print v; exit
+    }' "$d/source.properties"
+  }
+
+  local -a candidates=()
+  local v d
+  for v in ANDROID_NDK_ROOT ANDROID_NDK_HOME ANDROID_NDK ANDROID_NDK_LATEST_HOME; do
+    if [ -n "${!v:-}" ] && [ -f "${!v}/source.properties" ]; then
+      candidates+=("${!v}")
+    fi
   done
-  # 后端/属性裁剪
-  case "$rel" in
-    src/libANGLE/renderer/vulkan/*) [ "$EN_VULKAN" = 1 ] || return 1 ;;
-    src/libANGLE/renderer/metal/*)  { [ "$EN_METAL" = 1 ] || [ "$EN_MSL" = 1 ]; } || return 1 ;;
-    src/libANGLE/renderer/gl/*)     [ "$EN_GL" = 1 ] || return 1 ;;
-    src/compiler/translator/spirv/*) [ "$EN_VULKAN" = 1 ] || return 1 ;;
-    src/compiler/translator/msl/*)   { [ "$EN_METAL" = 1 ] || [ "$EN_MSL" = 1 ]; } || return 1 ;;
-    src/compiler/translator/glsl/*)  { [ "$EN_GLSL" = 1 ] || [ "$EN_MSL" = 1 ]; } || return 1 ;;
-    src/compiler/translator/essl/*)  [ "$EN_ESSL" = 1 ] || return 1 ;;
-    src/compiler/translator/glsl_apple/*) [ "$PLATFORM" = ios ] || return 1 ;;
-  esac
-  if [ "$EN_CL" = 0 ]; then
-    case "$rel" in
-      */renderer/cl/*|*clspv*|*capture_cl_autogen*|*PackedCLEnums*) return 1 ;;
-    esac
-    case "$base" in CL*.cpp|cl_*.cpp|vk_cl_*) return 1 ;; esac
+  local sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+  if [ -z "$sdk_root" ]; then
+    for d in /usr/local/lib/android/sdk "$HOME/Android/Sdk" "$HOME/Library/Android/sdk"; do
+      if [ -d "$d/ndk" ]; then sdk_root="$d"; break; fi
+    done
   fi
-  # 不支持的编译器后端 / 可选特性
-  case "$rel" in
-    src/compiler/fuzz/*|src/compiler/translator/hlsl/*|src/compiler/translator/tree_ops/hlsl/*) return 1 ;;
-    src/compiler/translator/wgsl/*|src/compiler/translator/tree_ops/wgsl/*) return 1 ;;
-    src/compiler/translator/tree_ops/msl/*) { [ "$EN_METAL" = 1 ] || [ "$EN_MSL" = 1 ]; } || return 1 ;;
-    src/compiler/translator/tree_ops/glsl/apple/*) [ "$PLATFORM" = ios ] || return 1 ;;
-    src/compiler/translator/ir/src/*.cpp)
-      pbool angle_ir false || return 1 ;;
-  esac
-  if [ "$FRAME_CAPTURE" = 0 ]; then
-    case "$rel" in
-      *frame_capture_binary_data*|*frame_capture_utils*|*frame_capture_shared*) return 1 ;;
-    esac
+  if [ -n "$sdk_root" ] && [ -d "$sdk_root/ndk" ]; then
+    for d in "$sdk_root"/ndk/*; do
+      [ -f "$d/source.properties" ] && candidates+=("$d")
+    done
   fi
-  # 平台文件名后缀标记
-  case "$base" in
-    *_ios*|*_mac*|*_apple*) [ "$PLATFORM" = ios ] || return 1 ;;
-    *_win*|*_windows*|*_win32*|*_d3d*|*_dxgi*|*_fuchsia*|*_chromeos*|d3d*|dxgi_*) return 1 ;;
-    *_android*) [ "$PLATFORM" = android ] || return 1 ;;
-    *_linux*) [[ "$PLATFORM" == android || "$PLATFORM" == linux ]] || return 1 ;;
-    *_x11*|*_wayland*|*_egl_x11*|*_egl_wayland*) [ "$PLATFORM" = linux ] || return 1 ;;
-  esac
-  return 0
-}
-add_dir_files() {
-  local dir="$1"; shift
-  local -a exts=("$@")
-  [ -d "$REPO_ROOT/$dir" ] || return 0
-  local -a fargs=()
-  for e in "${exts[@]}"; do [ ${#fargs[@]} -gt 0 ] && fargs+=(-o); fargs+=(-name "*.$e"); done
-  while IFS= read -r f; do
-    local rel="${f#$REPO_ROOT/}"
-    local base="${f##*/}"
-    local stem="${base%.*}"
-    case "$stem" in *_test|*_unittest) continue ;; esac
-    case "$rel" in
-      */tests/*|*/unittests/*|*/test/*|*/testing/*) continue ;;
-    esac
-    if [[ "$rel" == src/common/* ]]; then
-      case "$rel" in
-        */third_party/*|*/apple/*|*/eglcontext_test/*) continue ;;
+
+  local best_root="" best_ver=""
+  for d in "${candidates[@]}"; do
+    v=$(_ndk_version "$d")
+    [ -n "$v" ] || continue
+    if [ -z "$best_ver" ]; then
+      best_root="$d"
+      best_ver="$v"
+      continue
+    fi
+    local newer
+    newer=$(printf '%s\n%s\n' "$best_ver" "$v" | sort -V | tail -1)
+    if [ "$newer" = "$v" ] && [ "$v" != "$best_ver" ]; then
+      best_root="$d"
+      best_ver="$v"
+    fi
+  done
+
+  # 版本是否已满足 pinned（>=）
+  local need_fetch=1
+  if [ -n "$best_ver" ]; then
+    if [ "$(printf '%s\n%s\n' "$pinned" "$best_ver" | sort -V | head -1)" = "$pinned" ]; then
+      need_fetch=0
+    fi
+  fi
+
+  if [ "$need_fetch" = 1 ]; then
+    echo ">>> [ndk] 当前 NDK (${best_ver:-未找到}) 低于 DEPS 固定版本 ${pinned}，开始拉取..."
+    # 推断 SDK 根目录
+    if [ -z "$sdk_root" ] && [ -n "$best_root" ]; then
+      case "$best_root" in
+        */ndk/*) sdk_root="${best_root%/ndk/*}" ;;
       esac
-      if [ "$PLATFORM" = ios ]; then
-        case "$rel" in */android/*|*/linux/*|*/win/*|*/vulkan/*|*/gl/*|*/wgpu/*) continue ;; esac
+    fi
+    sdk_root="${sdk_root:-/usr/local/lib/android/sdk}"
+
+    local sdkmanager=""
+    for v in "$sdk_root/cmdline-tools/latest/bin/sdkmanager" \
+             "$sdk_root/tools/bin/sdkmanager" \
+             "$(command -v sdkmanager 2>/dev/null || true)"; do
+      if [ -n "$v" ] && [ -x "$v" ]; then sdkmanager="$v"; break; fi
+    done
+
+    local installed_root=""
+    if [ -n "$sdkmanager" ]; then
+      echo "[ndk] 使用 sdkmanager 安装 ndk;${pinned}"
+      (set +o pipefail; yes | "$sdkmanager" --sdk_root="$sdk_root" --install "ndk;${pinned}" >/dev/null 2>&1) || true
+      if [ -f "$sdk_root/ndk/$pinned/source.properties" ]; then
+        installed_root="$sdk_root/ndk/$pinned"
       fi
     fi
-    skip_by_platform "$rel" "$base" || continue
-    add_source "$rel"
-  done < <(find "$REPO_ROOT/$dir" -type f \( "${fargs[@]}" \) -print | sort)
+
+    if [ -z "$installed_root" ]; then
+      # 直接下载 Google 官方 NDK 归档作为回退（可用 ANGLE_NDK_DOWNLOAD_URL 覆盖）
+      local major="${pinned%%.*}"
+      local dl_url="${ANGLE_NDK_DOWNLOAD_URL:-https://dl.google.com/android/repository/android-ndk-r${major}-linux.zip}"
+      local dl_dir="${HOME}/.cache/angle-ndk"
+      mkdir -p "$dl_dir"
+      local zip_file="$dl_dir/android-ndk-r${major}-linux.zip"
+      echo "[ndk] 回退下载: $dl_url"
+      rm -f "$zip_file"
+      local dl_ok=0
+      if command -v curl >/dev/null 2>&1; then
+        if curl -fL --retry 3 -o "$zip_file" "$dl_url"; then dl_ok=1; fi
+      elif command -v wget >/dev/null 2>&1; then
+        if wget -q -O "$zip_file" "$dl_url"; then dl_ok=1; fi
+      fi
+      if [ "$dl_ok" = 1 ] && [ -f "$zip_file" ] && command -v unzip >/dev/null 2>&1; then
+        rm -rf "$dl_dir/extract"
+        mkdir -p "$dl_dir/extract"
+        unzip -q -o "$zip_file" -d "$dl_dir/extract" || true
+        local extracted
+        extracted=$(find "$dl_dir/extract" -maxdepth 1 -mindepth 1 -type d | head -1 || true)
+        if [ -n "$extracted" ] && [ -f "$extracted/source.properties" ]; then
+          installed_root="$dl_dir/$pinned"
+          rm -rf "$installed_root"
+          mv "$extracted" "$installed_root"
+        fi
+      else
+        echo "[gen_cmake] [warn] NDK 下载失败或缺少 unzip" >&2
+      fi
+    fi
+
+    if [ -n "$installed_root" ]; then
+      local got_ver
+      got_ver=$(_ndk_version "$installed_root")
+      best_root="$installed_root"
+      best_ver="$got_ver"
+      if [ "$got_ver" != "$pinned" ]; then
+        echo "[gen_cmake] [warn] 获取到的 NDK 版本为 ${got_ver}，DEPS 指定为 ${pinned}" >&2
+      fi
+    else
+      echo "[gen_cmake] [warn] 无法获取 NDK ${pinned}，继续使用当前 NDK (${best_root:-无})" >&2
+    fi
+  fi
+
+  if [ -n "$best_root" ]; then
+    export ANGLE_NDK_ROOT="$best_root"
+    if [ -n "${GITHUB_ENV:-}" ]; then
+      echo "ANGLE_NDK_ROOT=$best_root" >> "$GITHUB_ENV"
+    fi
+    echo "[ndk] 使用 NDK: $best_root (Revision ${best_ver}, DEPS ${pinned})"
+  fi
 }
 
-# common / libANGLE 主体 / 编译器 / 工具
-COMMON_EXTS=(cpp); [ "$PLATFORM" = ios ] && COMMON_EXTS+=(mm)
-add_dir_files src/common "${COMMON_EXTS[@]}"
-# libANGLE 顶层（排除 capture/renderer/tests）
-while IFS= read -r f; do
-  rel="${f#$REPO_ROOT/}"
-  base="${f##*/}"
-  stem="${base%.*}"
-  case "$stem" in *_test|*_unittest) continue ;; esac
-  skip_by_platform "$rel" "$base" || continue
-  add_source "$rel"
-done < <(find "$REPO_ROOT/src/libANGLE" -maxdepth 1 -type f \( -name '*.cpp' -o -name '*.mm' \) -print | sort)
-
-# renderer 顶层公共实现
-while IFS= read -r f; do
-  rel="${f#$REPO_ROOT/}"
-  base="${f##*/}"
-  stem="${base%.*}"
-  case "$stem" in *_test|*_unittest) continue ;; esac
-  skip_by_platform "$rel" "$base" || continue
-  add_source "$rel"
-done < <(find "$REPO_ROOT/src/libANGLE/renderer" -maxdepth 1 -type f \( -name '*.cpp' -o -name '*.cc' \) -print | sort)
-
-# renderer 后端
-if [ "$EN_VULKAN" = 1 ] && [ -d "$REPO_ROOT/src/libANGLE/renderer/vulkan" ]; then
-  while IFS= read -r f; do
-    rel="${f#$REPO_ROOT/}"
-  base="${f##*/}"
-  stem="${base%.*}"
-    case "$stem" in *_test|*_unittest) continue ;; esac
-    skip_by_platform "$rel" "$base" || continue
-    add_source "$rel"
-  done < <(find "$REPO_ROOT/src/libANGLE/renderer/vulkan" -maxdepth 1 -type f \( -name '*.cpp' -o -name '*.mm' \) -print | sort)
-  VULKAN_SUB=""
-  case "$PLATFORM" in
-    android) VULKAN_SUB=android ;;
-    linux) VULKAN_SUB=linux ;;
-    ios) VULKAN_SUB=mac ;;
-  esac
-  [ -n "$VULKAN_SUB" ] && add_dir_files "src/libANGLE/renderer/vulkan/$VULKAN_SUB" cpp mm
-fi
-if [ "$EN_METAL" = 1 ] || [ "$EN_MSL" = 1 ]; then add_dir_files src/libANGLE/renderer/metal cpp mm; fi
-if [ "$EN_GL" = 1 ]; then add_dir_files src/libANGLE/renderer/gl cpp; fi
-add_dir_files src/compiler cpp
-for f in \
-  src/gpu_info_util/SystemInfo.cpp \
-  src/image_util/copyimage.cpp \
-  src/image_util/imageformats.cpp \
-  src/image_util/loadimage.cpp \
-  src/image_util/loadimage_astc.cpp \
-  src/image_util/loadimage_etc.cpp \
-  src/image_util/loadimage_paletted.cpp \
-  src/image_util/storeimage_paletted.cpp; do
-  add_source "$f"
-done
-
-# capture / 必需补充文件
-if [ "$FRAME_CAPTURE" = 1 ]; then
-  add_dir_files src/libANGLE/capture cpp
-else
-  add_source src/libANGLE/capture/FrameCapture_mock.cpp
-  add_source src/libANGLE/capture/serialize_mock.cpp
-fi
-for f in \
-  src/common/third_party/xxhash/src/xxhash.c \
-  src/image_util/AstcDecompressorNoOp.cpp \
-  src/gpu_info_util/SystemInfo_vulkan.cpp \
-  src/common/vulkan/libvulkan_loader.cpp \
-  src/common/vulkan/vulkan_icd.cpp \
-  src/common/base/anglebase/sha1.cc; do
-  add_source "$f"
-done
-
-# EGL / GLESv2 目标源文件
-EGL_SOURCES=(src/libEGL/libEGL_autogen.cpp)
-GLESV2_SOURCES=(
-  src/libGLESv2/libGLESv2_autogen.cpp
-  src/libGLESv2/egl_ext_stubs.cpp
-  src/libGLESv2/egl_stubs.cpp
-  src/libGLESv2/egl_stubs_getprocaddress_autogen.cpp
-  src/libGLESv2/entry_points_egl_autogen.cpp
-  src/libGLESv2/entry_points_egl_ext_autogen.cpp
-  src/libGLESv2/entry_points_desktopgl.cpp
-  src/libGLESv2/entry_points_gles_1_0_autogen.cpp
-  src/libGLESv2/entry_points_gles_2_0_autogen.cpp
-  src/libGLESv2/entry_points_gles_3_0_autogen.cpp
-  src/libGLESv2/entry_points_gles_3_1_autogen.cpp
-  src/libGLESv2/entry_points_gles_3_2_autogen.cpp
-  src/libGLESv2/entry_points_gles_ext_autogen.cpp
-  src/libGLESv2/global_state.cpp
-)
-
-# ---------- include / defines / flags ----------
-INCLUDE_DIRS=()
-for d in include src src/common src/libANGLE src/libANGLE/renderer \
-  src/libANGLE/renderer/vulkan src/libANGLE/renderer/gl src/libANGLE/renderer/storage \
-  src/compiler src/compiler/translator src/compiler/translator/ir \
-  src/compiler/translator/essl src/compiler/translator/glsl src/compiler/translator/spirv \
-  src/libEGL src/libGLESv2 src/gpu_info_util src/image_util \
-  src/common/base src/common/bit src/common/math src/common/system \
-  src/common/third_party/xxhash/src src/third_party/ffx_spd src/third_party/libxnvctrl \
-  src/third_party/volk src/third_party/etc_decoder \
-  third_party/rapidjson/src/include third_party/re2/src \
-  third_party/vulkan_memory_allocator/include; do
-  [ -d "$REPO_ROOT/$d" ] && INCLUDE_DIRS+=("$d")
-done
+# ============================================================
+# 7. 编译/链接参数
+# ============================================================
 
 add_flags() {
   CFLAGS=(); CXXFLAGS=(); LDFLAGS=(); COMPILE_OPTS=()
@@ -329,75 +1268,93 @@ add_flags() {
   done
   LDFLAGS=("${filtered[@]}")
 }
-add_flags
 
-DEFINES=(
-  "ANGLE_ENABLE_ASSERTS=$(pbool angle_assert_always_on false && echo 1 || { [ "$MODE" = release ] && echo 0 || echo 1; })"
-  "ANGLE_STATIC=0" "ANGLE_EXPORT=" "ANGLE_UTIL_EXPORT=" "EGLAPI=" "GL_APICALL=" "GL_API="
-  'ANGLE_EGL_LIBRARY_NAME="libEGL"'
-  'ANGLE_GLESV2_LIBRARY_NAME="libGLESv2"'
-  'ANGLE_VULKAN_SECONDARIES_EGL_LIBRARY_NAME="libEGL_vulkan_secondaries"'
-  'ANGLE_VULKAN_SECONDARIES_GLESV2_LIBRARY_NAME="libGLESv2_vulkan_secondaries"'
-  "USE_ANGLE=1"
-  "ANGLE_VULKAN_ENABLED=$(boolv $EN_VULKAN)"
-  "ANGLE_ENABLE_VULKAN=$(boolv $EN_VULKAN)"
-  "ANGLE_ENABLE_GL=$(boolv $EN_GL)"
-  "ANGLE_ENABLE_GLSL=$(boolv $EN_GLSL)"
-  "ANGLE_ENABLE_ESSL=$(boolv $EN_ESSL)"
-  "ANGLE_ENABLE_METAL=$(boolv $EN_METAL)"
-  "ANGLE_ENABLE_MSL=$(boolv $EN_MSL)"
-  "ANGLE_ENABLE_TRACE=$(pbool angle_enable_trace false && echo 1 || echo 0)"
-  "ANGLE_ENABLE_PERF_COUNTER_OUTPUT=$(pbool angle_enable_perf_counter_output false && echo 1 || echo 0)"
-  "ANGLE_HAS_FRAME_CAPTURE=$(boolv $FRAME_CAPTURE)"
-  "ANGLE_CAPTURE_ENABLED=$(boolv $FRAME_CAPTURE)"
-  "TYPEDEF_OGL_EGLIMAGE_H_" "ANGLE_SOUND=0" "ANGLE_EVENT_TRACKING=0"
-  "ANGLE_FEATURE_WEBGL=0" "ANGLE_FEATURE_WEBGL2=0" "ANGLE_FEATURE_WEBGL_COMPATIBILITY=0"
-  "ANGLE_FEATURE_WEBGPU=0" "ANGLE_FEATURE_CL=$(boolv $EN_CL)" "ANGLE_FEATURE_OPENCL=$(boolv $EN_CL)"
-  "ANGLE_FEATURE_PROGRAM_CACHE=0" "ANGLE_FEATURE_GL_ANGLE_robustness=0"
-  "GL_ANGLE_no_alias_multitexture=1"
-)
-pbool dcheck_always_on false && DEFINES+=("DCHECK_ALWAYS_ON=1")
-pbool angle_enable_vulkan_validation_layers false && DEFINES+=("ANGLE_ENABLE_VULKAN_VALIDATION_LAYERS=1")
-pbool angle_enable_vulkan_api_dump_layer false && DEFINES+=("ANGLE_ENABLE_VULKAN_API_DUMP_LAYER=1")
-pbool angle_always_log_info false && DEFINES+=("ANGLE_ALWAYS_LOG_INFO=1")
-pbool angle_use_android_tls_slot false && DEFINES+=("ANGLE_USE_ANDROID_TLS_SLOT=1")
-case "$PLATFORM" in
-  android)
-    DEFINES+=(PLATFORM_ANDROID=1 __ANDROID__=1 ANDROID=1 ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1 ANGLE_ENABLE_COMPRESSED_TEXTURE_STREAMING=1 _LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE VK_USE_PLATFORM_ANDROID_KHR=1)
-    case "$ARCH" in
-      arm64|arm64e) DEFINES+=(__aarch64__=1) ;;
-      arm32) DEFINES+=(__arm__=1 ARM_NEON=1) ;;
-      x86) DEFINES+=(__i386__=1) ;;
-      x86_64) DEFINES+=(__x86_64__=1) ;;
-    esac ;;
-  linux)
-    DEFINES+=(PLATFORM_LINUX=1 LINUX=1 ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1) ;;
-  ios)
-    DEFINES+=(PLATFORM_IOS=1 TARGET_OS_IPHONE=1 IOS=1 ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1 VK_USE_PLATFORM_METAL_EXT=1) ;;
-esac
-if pbool is_debug false; then DEFINES+=(NDEBUG=0); else DEFINES+=(NDEBUG=1); fi
-if pbool angle_assert_always_on false && [ "$MODE" = release ]; then
-  for d in "${DEFINES[@]}"; do [ "$d" = "ANGLE_ENABLE_ASSERTS=1" ] && continue 2; done
-  DEFINES+=(ANGLE_ENABLE_ASSERTS=1)
-fi
+# ============================================================
+# 8. 生成 CMakeLists.txt（入口）
+# ============================================================
 
-LIBS=()
-case "$PLATFORM" in
-  android) LIBS=(log android z EGL GLESv2) ;;
-  ios)
-    { [ "$EN_METAL" = 1 ] || [ "$EN_MSL" = 1 ]; } && LIBS+=(Metal MetalKit QuartzCore)
-    LIBS+=(CoreGraphics IOSurface Foundation CoreFoundation) ;;
-  linux) LIBS=(z pthread dl) ;;
-esac
-
-cmake_quote() { local s="${1//\\/\\\\}"; s="${s//\"/\\\"}"; printf '"%s"' "$s"; }
-emit_sources() { local indent="$1"; shift; local x; for x in "$@"; do printf '%s${ANGLE_ROOT}/%s\n' "$indent" "$x"; done; }
-emit_include_dirs() { local indent="$1"; shift; local x; for x in "$@"; do printf '%s${ANGLE_ROOT}/%s\n' "$indent" "$x"; done; }
-emit_list_lines() { local indent="$1"; shift; local x; for x in "$@"; do printf '%s%s\n' "$indent" "$x"; done; }
-emit_options() { local line=""; local x; for x in "${COMPILE_OPTS[@]}"; do line+="$(cmake_quote "$x") "; done; [ -n "$line" ] && printf '  %s\n' "${line% }"; }
-
-# ---------- 生成 CMakeLists.txt ----------
 gen_cmake() {
+  # 所有阶段都在这里按顺序执行
+  parse_args "$@"
+  read_dir_structure
+  read_properties
+  init_backends
+  fetch_deps
+  ensure_android_ndk
+  read_gni_lists
+  collect_sources
+  add_flags
+
+  # ---- 编译宏 ----
+  DEFINES=(
+    "ANGLE_ENABLE_ASSERTS=$(pbool angle_assert_always_on false && echo 1 || { [ "$MODE" = release ] && echo 0 || echo 1; })"
+    "ANGLE_STATIC=0" "ANGLE_EXPORT=" "ANGLE_UTIL_EXPORT=" "EGLAPI=" "GL_APICALL=" "GL_API="
+    'ANGLE_EGL_LIBRARY_NAME="libEGL"'
+    'ANGLE_GLESV2_LIBRARY_NAME="libGLESv2"'
+    'ANGLE_VULKAN_SECONDARIES_EGL_LIBRARY_NAME="libEGL_vulkan_secondaries"'
+    'ANGLE_VULKAN_SECONDARIES_GLESV2_LIBRARY_NAME="libGLESv2_vulkan_secondaries"'
+    "USE_ANGLE=1"
+    "ANGLE_VULKAN_ENABLED=$(boolv $EN_VULKAN)"
+    "ANGLE_ENABLE_VULKAN=$(boolv $EN_VULKAN)"
+    "ANGLE_ENABLE_GL=$(boolv $EN_GL)"
+    "ANGLE_ENABLE_GLSL=$(boolv $EN_GLSL)"
+    "ANGLE_ENABLE_ESSL=$(boolv $EN_ESSL)"
+    "ANGLE_ENABLE_METAL=$(boolv $EN_METAL)"
+    "ANGLE_ENABLE_MSL=$(boolv $EN_MSL)"
+    "ANGLE_ENABLE_TRACE=$(pbool angle_enable_trace false && echo 1 || echo 0)"
+    "ANGLE_ENABLE_PERF_COUNTER_OUTPUT=$(pbool angle_enable_perf_counter_output false && echo 1 || echo 0)"
+    "ANGLE_HAS_FRAME_CAPTURE=$(boolv $FRAME_CAPTURE)"
+    "ANGLE_CAPTURE_ENABLED=$(boolv $FRAME_CAPTURE)"
+    "ANGLE_HAS_RAPIDJSON=1"
+    "TYPEDEF_OGL_EGLIMAGE_H_" "ANGLE_SOUND=0" "ANGLE_EVENT_TRACKING=0"
+    "ANGLE_FEATURE_WEBGL=0" "ANGLE_FEATURE_WEBGL2=0" "ANGLE_FEATURE_WEBGL_COMPATIBILITY=0"
+    "ANGLE_FEATURE_WEBGPU=0" "ANGLE_FEATURE_CL=$(boolv $EN_CL)" "ANGLE_FEATURE_OPENCL=$(boolv $EN_CL)"
+    "ANGLE_FEATURE_PROGRAM_CACHE=0" "ANGLE_FEATURE_GL_ANGLE_robustness=0"
+    "GL_ANGLE_no_alias_multitexture=1"
+  )
+  [ "$EN_EXPLICIT_CONTEXT" = 1 ] && DEFINES+=("ANGLE_ENABLE_EXPLICIT_CONTEXT=1")
+  pbool dcheck_always_on false && DEFINES+=("DCHECK_ALWAYS_ON=1")
+  pbool angle_enable_vulkan_validation_layers false && DEFINES+=("ANGLE_ENABLE_VULKAN_VALIDATION_LAYERS=1")
+  pbool angle_enable_vulkan_api_dump_layer false && DEFINES+=("ANGLE_ENABLE_VULKAN_API_DUMP_LAYER=1")
+  pbool angle_always_log_info false && DEFINES+=("ANGLE_ALWAYS_LOG_INFO=1")
+  pbool angle_use_android_tls_slot false && DEFINES+=("ANGLE_USE_ANDROID_TLS_SLOT=1")
+  case "$PLATFORM" in
+    android)
+      DEFINES+=(PLATFORM_ANDROID=1 __ANDROID__=1 ANDROID=1 ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1 ANGLE_ENABLE_COMPRESSED_TEXTURE_STREAMING=1 _LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE VK_USE_PLATFORM_ANDROID_KHR=1)
+      case "$ARCH" in
+        arm64|arm64e) DEFINES+=(__aarch64__=1) ;;
+        arm32) DEFINES+=(__arm__=1 ARM_NEON=1) ;;
+        x86) DEFINES+=(__i386__=1) ;;
+        x86_64) DEFINES+=(__x86_64__=1) ;;
+      esac ;;
+    linux)
+      DEFINES+=(PLATFORM_LINUX=1 LINUX=1 ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1) ;;
+    ios)
+      DEFINES+=(PLATFORM_IOS=1 TARGET_OS_IPHONE=1 IOS=1 ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1 VK_USE_PLATFORM_METAL_EXT=1) ;;
+  esac
+  if pbool is_debug false; then DEFINES+=(NDEBUG=0); else DEFINES+=(NDEBUG=1); fi
+  if pbool angle_assert_always_on false && [ "$MODE" = release ]; then
+    for d in "${DEFINES[@]}"; do [ "$d" = "ANGLE_ENABLE_ASSERTS=1" ] && continue 2; done
+    DEFINES+=(ANGLE_ENABLE_ASSERTS=1)
+  fi
+
+  # ---- 链接库 ----
+  LIBS=()
+  case "$PLATFORM" in
+    android) LIBS=(log android z EGL GLESv2) ;;
+    ios)
+      { [ "$EN_METAL" = 1 ] || [ "$EN_MSL" = 1 ]; } && LIBS+=(Metal MetalKit QuartzCore)
+      LIBS+=(CoreGraphics IOSurface Foundation CoreFoundation) ;;
+    linux) LIBS=(z pthread dl) ;;
+  esac
+
+  # ---- 嵌套的 CMake 输出辅助 ----
+  cmake_quote() { local s="${1//\\/\\\\}"; s="${s//\"/\\\"}"; printf '"%s"' "$s"; }
+  emit_sources() { local indent="$1"; shift; local x; for x in "$@"; do printf '%s${ANGLE_ROOT}/%s\n' "$indent" "$x"; done; }
+  emit_include_dirs() { local indent="$1"; shift; local x; for x in "$@"; do printf '%s${ANGLE_ROOT}/%s\n' "$indent" "$x"; done; }
+  emit_list_lines() { local indent="$1"; shift; local x; for x in "$@"; do printf '%s%s\n' "$indent" "$x"; done; }
+  emit_options() { local line=""; local x; for x in "${COMPILE_OPTS[@]}"; do line+="$(cmake_quote "$x") "; done; [ -n "$line" ] && printf '  %s\n' "${line% }"; }
+
   mkdir -p "$(dirname "$OUT")"
   local cxxstd=20; pbool use_cxx23 false && cxxstd=23
   local build_type=Debug; [ "$MODE" = release ] && build_type=Release
@@ -540,7 +1497,7 @@ if(NOT EXISTS ${ANGLE_ROOT}/third_party/spirv-tools/src/external/spirv-headers)
                SYMBOLIC)
 endif()
 if(NOT EXISTS ${ANGLE_ROOT}/third_party/spirv-tools/src/external/spirv-headers/include/spirv/unified1)
-  message(FATAL_ERROR "spirv-headers 缺失，请先运行 tools/fetch_deps.py")
+  message(FATAL_ERROR "spirv-headers 缺失，请先运行 bash scripts/gen_cmake.bash 拉取依赖")
 endif()
 add_subdirectory(${ANGLE_ROOT}/third_party/spirv-tools/src
   ${CMAKE_BINARY_DIR}/spirv-tools EXCLUDE_FROM_ALL)
@@ -664,10 +1621,11 @@ set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME EGL)
 set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME GLESv2)
 EOF
   } > "$OUT"
+
+  echo "[gen_cmake] 已生成: $OUT"
+  echo "  platform=$PLATFORM arch=$ARCH mode=$MODE"
+  echo "  sources: ${#ANGLE_SOURCES[@]}  includes: ${#INCLUDE_DIRS[@]}  defines: ${#DEFINES[@]}"
+  echo "  compile opts: ${#COMPILE_OPTS[@]}  link opts: ${#LDFLAGS[@]}"
 }
 
-gen_cmake
-echo "[gen_cmake] 已生成: $OUT"
-echo "  platform=$PLATFORM arch=$ARCH mode=$MODE"
-echo "  sources: ${#ANGLE_SOURCES[@]}  includes: ${#INCLUDE_DIRS[@]}  defines: ${#DEFINES[@]}"
-echo "  compile opts: ${#COMPILE_OPTS[@]}  link opts: ${#LDFLAGS[@]}"
+gen_cmake "$@"

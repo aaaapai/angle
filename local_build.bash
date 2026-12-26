@@ -8,8 +8,8 @@
 #
 # 与旧版 local_build.bash 的区别：
 #   * 不再使用 gclient / depot_tools / GN；
-#   * 依赖由 tools/fetch_deps.py 从 GitHub 镜像按需拉取（googlesource 不可达时
-#     仍可构建）；
+#   * 依赖由 scripts/gen_cmake.bash 内置的 fetch_deps 从 GitHub 镜像按需拉取
+#     （googlesource 不可达时仍可构建）；
 #   * 构建文件由 scripts/gen_cmake.bash 从 ANGLE 的 GN 定义和 args.gn 属性自动生成；
 #   * 产物输出到 <repo>/../build/<platform>-<arch>[-<mode>]。
 #
