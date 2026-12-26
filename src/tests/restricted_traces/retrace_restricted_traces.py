@@ -233,6 +233,7 @@ def upgrade_single_trace(args, trace_binary, trace, out_path, no_overwrite, c_so
     # can accurately re-trace the MEC. With a later start frame, the MEC captures the state at the
     # end of the frame preceding start_frame.
     additional_env = {
+        'ANGLE_CAPTURE_ENABLED': '1',
         'ANGLE_CAPTURE_LABEL': trace,
         'ANGLE_CAPTURE_OUT_DIR': trace_path,
         'ANGLE_CAPTURE_FRAME_START': str(start_frame + 1),

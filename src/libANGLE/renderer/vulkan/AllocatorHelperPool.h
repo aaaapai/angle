@@ -11,6 +11,7 @@
 #define LIBANGLE_RENDERER_VULKAN_ALLOCATORHELPERPOOL_H_
 
 #include "common/PoolAlloc.h"
+#include "common/SharedRingBufferAllocator.h"
 #include "common/unsafe_buffers.h"
 #include "common/vulkan/vk_headers.h"
 #include "libANGLE/renderer/vulkan/vk_command_buffer_utils.h"
@@ -25,29 +26,49 @@ namespace priv
 class SecondaryCommandBuffer;
 }  // namespace priv
 
-using DedicatedCommandMemoryAllocator = angle::PoolAllocator;
-
-// Used in CommandBufferHelperCommon
-class DedicatedCommandBlockAllocator
+// Runtime-selectable command memory allocator used by SecondaryCommandBuffer.
+class CommandMemoryAllocator final : angle::NonCopyable
 {
   public:
-    DedicatedCommandBlockAllocator() = default;
-    void resetAllocator();
+    CommandMemoryAllocator() = default;
 
-    DedicatedCommandMemoryAllocator *getAllocator() { return &mAllocator; }
+    // Passing nullptr selects the dedicated pool allocator instead of the shared ring buffer.
+    void initialize(angle::SharedRingBufferAllocator *sharedAllocator);
+    void reset();
+
+    uint8_t *fastAllocate(size_t numBytes);
 
   private:
     static constexpr size_t kDefaultPoolAllocatorPageSize = 16 * 1024;
-    // Using a pool allocator per CBH to avoid threading issues that occur w/ shared allocator
-    // between multiple CBHs.
-    DedicatedCommandMemoryAllocator mAllocator{kDefaultPoolAllocatorPageSize, 1};
+
+    angle::PoolAllocator mDedicatedAllocator{kDefaultPoolAllocatorPageSize, 1};
+#if ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC
+    angle::SharedRingBufferAllocator::Handle mSharedAllocator;
+    bool mUseSharedAllocator = false;
+#endif
 };
 
-// Used in SecondaryCommandBuffer
-class DedicatedCommandBlockPool final
+// Used in CommandBufferHelperCommon. Selects the active command memory allocator when initialized.
+class CommandBlockAllocator final : angle::NonCopyable
 {
   public:
-    DedicatedCommandBlockPool()
+    CommandBlockAllocator() = default;
+
+    // Selects the shared ring buffer or dedicated pool allocator based on the runtime switch.
+    void initialize(angle::SharedRingBufferAllocator *sharedAllocator);
+    void resetAllocator();
+
+    CommandMemoryAllocator *getAllocator() { return &mAllocator; }
+
+  private:
+    CommandMemoryAllocator mAllocator;
+};
+
+// Used in SecondaryCommandBuffer.
+class CommandBlockPool final
+{
+  public:
+    CommandBlockPool()
         : mAllocator(nullptr),
           mCurrentWritePointer(nullptr),
           mCurrentBytesRemaining(0),
@@ -73,7 +94,7 @@ class DedicatedCommandBlockPool final
     void reset(CommandBufferCommandTracker *commandBufferTracker);
 
     // Initialize the SecondaryCommandBuffer by setting the allocator it will use
-    angle::Result initialize(DedicatedCommandMemoryAllocator *allocator);
+    angle::Result initialize(CommandMemoryAllocator *allocator);
 
     bool valid() const { return mAllocator != nullptr; }
     bool empty() const;
@@ -128,15 +149,18 @@ class DedicatedCommandBlockPool final
         return headerPointer;
     }
 
-    // Using a pool allocator per CBH to avoid threading issues that occur w/ shared allocator
-    // between multiple CBHs.
-    DedicatedCommandMemoryAllocator *mAllocator;
+    // Allocator backing this command stream.
+    CommandMemoryAllocator *mAllocator;
     uint8_t *mCurrentWritePointer;
     size_t mCurrentBytesRemaining;
 
     // Points to the parent command buffer.
     priv::SecondaryCommandBuffer *mCommandBuffer;
 };
+
+using SecondaryCommandMemoryAllocator = CommandMemoryAllocator;
+using SecondaryCommandBlockPool       = CommandBlockPool;
+using SecondaryCommandBlockAllocator  = CommandBlockAllocator;
 
 }  // namespace vk
 }  // namespace rx

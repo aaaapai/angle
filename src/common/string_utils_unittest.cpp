@@ -508,6 +508,19 @@ TEST_F(EndsWithTest, Strings)
     runTest();
 }
 
+TEST(StringUtilsTest, IsTruthyString)
+{
+    EXPECT_TRUE(IsTruthyString("1"));
+    EXPECT_TRUE(IsTruthyString("true"));
+    EXPECT_TRUE(IsTruthyString("on"));
+
+    EXPECT_FALSE(IsTruthyString(""));
+    EXPECT_FALSE(IsTruthyString("0"));
+    EXPECT_FALSE(IsTruthyString("false"));
+    EXPECT_FALSE(IsTruthyString("off"));
+    EXPECT_FALSE(IsTruthyString("TRUE"));
+}
+
 // Test IsPrintableAscii and IsOctalDigit across all 256 byte values.
 TEST(StringUtilsTest, AsciiAndOctalPredicates)
 {

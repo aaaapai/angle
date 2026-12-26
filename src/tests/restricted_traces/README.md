@@ -230,7 +230,7 @@ export LABEL=angry_birds_2
 
 Note: If running an executable, not an application/APK, these settings don't apply.
 
-Next, opt the application into using your ANGLE with capture enabled by default:
+Next, opt the application into using your ANGLE APK built with frame capture support:
 ```
 adb shell settings put global angle_debug_package org.chromium.angle
 adb shell settings put global angle_gl_driver_selection_pkgs $PACKAGE_NAME
@@ -241,8 +241,7 @@ adb shell settings put global angle_gl_driver_selection_values angle
 
 We also need to set some debug properties used by the tracer.
 
-Ensure frame capture is enabled. This might be redundant, but ensure the property isn't set to
-zero, which disables frame capture.
+Frame capture is disabled by default. Enable it explicitly:
 ```
 adb shell setprop debug.angle.capture.enabled 1
 ```
