@@ -39,6 +39,13 @@ namespace gl
 namespace
 {
 
+// Compatibility: framebuffer completeness failures are warnings, not hard errors.  Rendering
+// with a mismatched, non-renderable or otherwise "incomplete" attachment set is allowed so that
+// apps keep producing output instead of failing the draw.  Real backend failures (device lost,
+// OOM, syncState failures) are still propagated as errors.
+#define WARN_INCOMPLETE_IGNORED(reason) \
+    ALWAYS_WARN_ONCE("Framebuffer is incomplete (continuing anyway): " << (reason))
+
 // Check the |checkAttachment| in reference to |firstAttachment| for the sake of multiview
 // framebuffer completeness.
 FramebufferStatus CheckMultiviewStateMatchesForCompleteness(
@@ -50,19 +57,16 @@ FramebufferStatus CheckMultiviewStateMatchesForCompleteness(
 
     if (firstAttachment->isMultiview() != checkAttachment->isMultiview())
     {
-        return FramebufferStatus::Incomplete(GL_FRAMEBUFFER_INCOMPLETE_VIEW_TARGETS_OVR,
-                                             err::kFramebufferIncompleteMultiviewMismatch);
+        WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteMultiviewMismatch);
     }
     if (firstAttachment->getNumViews() != checkAttachment->getNumViews())
     {
-        return FramebufferStatus::Incomplete(GL_FRAMEBUFFER_INCOMPLETE_VIEW_TARGETS_OVR,
-                                             err::kFramebufferIncompleteMultiviewViewsMismatch);
+        WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteMultiviewViewsMismatch);
     }
     if (checkAttachment->getBaseViewIndex() + checkAttachment->getNumViews() >
         checkAttachment->getSize().depth)
     {
-        return FramebufferStatus::Incomplete(GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
-                                             err::kFramebufferIncompleteMultiviewBaseViewMismatch);
+        WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteMultiviewBaseViewMismatch);
     }
 
     return FramebufferStatus::Complete();
@@ -76,14 +80,12 @@ FramebufferStatus CheckAttachmentCompleteness(const Context *context,
     const Extents &size = attachment.getSize();
     if (size.width == 0 || size.height == 0)
     {
-        return FramebufferStatus::Incomplete(GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
-                                             err::kFramebufferIncompleteAttachmentZeroSize);
+        WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteAttachmentZeroSize);
     }
 
     if (!attachment.isRenderable(context))
     {
-        return FramebufferStatus::Incomplete(GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
-                                             err::kFramebufferIncompleteAttachmentNotRenderable);
+        WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteAttachmentNotRenderable);
     }
 
     if (attachment.type() == GL_TEXTURE)
@@ -108,8 +110,7 @@ FramebufferStatus CheckAttachmentCompleteness(const Context *context,
         {
             if (size.depth >= context->getCaps().maxFramebufferLayers)
             {
-                return FramebufferStatus::Incomplete(
-                    GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
+                WARN_INCOMPLETE_IGNORED(
                     err::kFramebufferIncompleteAttachmentDepthGreaterThanMaxLayers);
             }
         }
@@ -121,7 +122,7 @@ FramebufferStatus CheckAttachmentCompleteness(const Context *context,
         const char *error = nullptr;
         if (!texture->isFramebufferAttachmentComplete(attachmentMipLevel, &error))
         {
-            return FramebufferStatus::Incomplete(GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT, error);
+            WARN_INCOMPLETE_IGNORED(error ? error : err::kFramebufferIncompleteAttachment);
         }
     }
 
@@ -134,9 +135,7 @@ FramebufferStatus CheckAttachmentSampleCounts(const Context *context,
 {
     if (currAttachmentSamples != samples)
     {
-        return FramebufferStatus::Incomplete(
-            GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE,
-            err::kFramebufferIncompleteMultisampleInconsistentSampleCounts);
+        WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteMultisampleInconsistentSampleCounts);
     }
 
     return FramebufferStatus::Complete();
@@ -159,8 +158,7 @@ FramebufferStatus CheckAttachmentSampleCompleteness(const Context *context,
         const TextureCaps &formatCaps = context->getTextureCaps().get(sizedInternalFormat);
         if (static_cast<GLuint>(attachment.getSamples()) > formatCaps.sampleCounts.getMaxSamples())
         {
-            return FramebufferStatus::Incomplete(
-                GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE,
+            WARN_INCOMPLETE_IGNORED(
                 err::kFramebufferIncompleteAttachmentSamplesGreaterThanMaxSupportedSamples);
         }
 
@@ -168,8 +166,7 @@ FramebufferStatus CheckAttachmentSampleCompleteness(const Context *context,
         bool fixedSampleloc = texture->getAttachmentFixedSampleLocations(attachmentImageIndex);
         if (fixedSampleLocations->valid() && fixedSampleloc != fixedSampleLocations->value())
         {
-            return FramebufferStatus::Incomplete(
-                GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE,
+            WARN_INCOMPLETE_IGNORED(
                 err::kFramebufferIncompleteMultisampleInconsistentFixedSampleLocations);
         }
         else
@@ -189,7 +186,10 @@ FramebufferStatus CheckAttachmentSampleCompleteness(const Context *context,
                 context, currRenderToTextureSamples, renderToTextureSamples->value());
             if (!sampleCountStatus.isComplete())
             {
-                return sampleCountStatus;
+                WARN_INCOMPLETE_IGNORED(
+                    sampleCountStatus.reason
+                        ? sampleCountStatus.reason
+                        : err::kFramebufferIncompleteMultisampleInconsistentSampleCounts);
             }
         }
     }
@@ -210,7 +210,10 @@ FramebufferStatus CheckAttachmentSampleCompleteness(const Context *context,
                 CheckAttachmentSampleCounts(context, attachment.getSamples(), samples->value());
             if (!sampleCountStatus.isComplete())
             {
-                return sampleCountStatus;
+                WARN_INCOMPLETE_IGNORED(
+                    sampleCountStatus.reason
+                        ? sampleCountStatus.reason
+                        : err::kFramebufferIncompleteMultisampleInconsistentSampleCounts);
             }
         }
     }
@@ -1303,9 +1306,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
             const InternalFormat &format = *colorAttachment.getFormat().info;
             if (format.depthBits > 0 || format.stencilBits > 0)
             {
-                return FramebufferStatus::Incomplete(
-                    GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
-                    err::kFramebufferIncompleteDepthStencilInColorBuffer);
+                WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteDepthStencilInColorBuffer);
             }
 
             FramebufferStatus attachmentSampleCompleteness = CheckAttachmentSampleCompleteness(
@@ -1323,8 +1324,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
                 {
                     if (format.pixelBytes != colorbufferSize.value())
                     {
-                        return FramebufferStatus::Incomplete(
-                            GL_FRAMEBUFFER_UNSUPPORTED,
+                        WARN_INCOMPLETE_IGNORED(
                             err::kFramebufferIncompleteAttachmentInconsistantBitPlanes);
                     }
                 }
@@ -1361,8 +1361,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
                 ASSERT(isLayered.valid());
                 if (isLayered.value() != colorAttachment.isLayered())
                 {
-                    return FramebufferStatus::Incomplete(
-                        GL_FRAMEBUFFER_INCOMPLETE_LAYER_TARGETS_EXT,
+                    WARN_INCOMPLETE_IGNORED(
                         err::kFramebufferIncompleteMismatchedLayeredAttachments);
                 }
                 else if (isLayered.value())
@@ -1371,8 +1370,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
                     if (colorAttachmentsTextureType.value() !=
                         colorAttachment.getTextureImageIndex().getType())
                     {
-                        return FramebufferStatus::Incomplete(
-                            GL_FRAMEBUFFER_INCOMPLETE_LAYER_TARGETS_EXT,
+                        WARN_INCOMPLETE_IGNORED(
                             err::kFramebufferIncompleteMismatchedLayeredTexturetypes);
                     }
                 }
@@ -1397,8 +1395,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
         const InternalFormat &format = *depthAttachment.getFormat().info;
         if (format.depthBits == 0)
         {
-            return FramebufferStatus::Incomplete(
-                GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
+            WARN_INCOMPLETE_IGNORED(
                 err::kFramebufferIncompleteAttachmentNoDepthBitsInDepthBuffer);
         }
 
@@ -1431,9 +1428,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
             ASSERT(isLayered.valid());
             if (isLayered.value() != depthAttachment.isLayered())
             {
-                return FramebufferStatus::Incomplete(
-                    GL_FRAMEBUFFER_INCOMPLETE_LAYER_TARGETS_EXT,
-                    err::kFramebufferIncompleteMismatchedLayeredAttachments);
+                WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteMismatchedLayeredAttachments);
             }
         }
     }
@@ -1451,8 +1446,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
         const InternalFormat &format = *stencilAttachment.getFormat().info;
         if (format.stencilBits == 0)
         {
-            return FramebufferStatus::Incomplete(
-                GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
+            WARN_INCOMPLETE_IGNORED(
                 err::kFramebufferIncompleteAttachmentNoStencilBitsInStencilBuffer);
         }
 
@@ -1485,9 +1479,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
             ASSERT(isLayered.valid());
             if (isLayered.value() != stencilAttachment.isLayered())
             {
-                return FramebufferStatus::Incomplete(
-                    GL_FRAMEBUFFER_INCOMPLETE_LAYER_TARGETS_EXT,
-                    err::kFramebufferIncompleteMismatchedLayeredAttachments);
+                WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteMismatchedLayeredAttachments);
             }
         }
     }
@@ -1496,9 +1488,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
     if (state.getClientVersion() >= ES_3_0 && depthAttachment.isAttached() &&
         stencilAttachment.isAttached() && stencilAttachment != depthAttachment)
     {
-        return FramebufferStatus::Incomplete(
-            GL_FRAMEBUFFER_UNSUPPORTED,
-            err::kFramebufferIncompleteDepthAndStencilBuffersNotTheSame);
+        WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteDepthAndStencilBuffersNotTheSame);
     }
 
     // [QCOM_texture_foveated] - Additions to Chapter 9.4 (Framebuffer Completeness) -
@@ -1519,8 +1509,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
     if (multipleAttachmentsAreFoveated || depthAttachmentIsFoveated ||
         stencilAttachmentIsFoveated || framebufferAndAttachmentsAreFoveated)
     {
-        return FramebufferStatus::Incomplete(GL_FRAMEBUFFER_INCOMPLETE_FOVEATION_QCOM,
-                                             err::kFramebufferIncompleteFoveatedRendering);
+        WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteFoveatedRendering);
     }
 
     // Special additional validation for WebGL 1 DEPTH/STENCIL/DEPTH_STENCIL.
@@ -1528,9 +1517,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
     {
         if (!mState.mWebGLDepthStencilConsistent)
         {
-            return FramebufferStatus::Incomplete(
-                GL_FRAMEBUFFER_UNSUPPORTED,
-                err::kFramebufferIncompleteWebGLDepthStencilInconsistant);
+            WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteWebGLDepthStencilInconsistant);
         }
 
         if (mState.mWebGLDepthStencilAttachment.isAttached())
@@ -1538,8 +1525,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
             if (mState.mWebGLDepthStencilAttachment.getDepthSize() == 0 ||
                 mState.mWebGLDepthStencilAttachment.getStencilSize() == 0)
             {
-                return FramebufferStatus::Incomplete(
-                    GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
+                WARN_INCOMPLETE_IGNORED(
                     err::kFramebufferIncompleteAttachmentWebGLDepthStencilNoDepthOrStencilBits);
             }
 
@@ -1554,15 +1540,13 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
         else if (mState.mStencilAttachment.isAttached() &&
                  mState.mStencilAttachment.getDepthSize() > 0)
         {
-            return FramebufferStatus::Incomplete(
-                GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
+            WARN_INCOMPLETE_IGNORED(
                 err::kFramebufferIncompleteAttachmentWebGLStencilBufferHasDepthBits);
         }
         else if (mState.mDepthAttachment.isAttached() &&
                  mState.mDepthAttachment.getStencilSize() > 0)
         {
-            return FramebufferStatus::Incomplete(
-                GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
+            WARN_INCOMPLETE_IGNORED(
                 err::kFramebufferIncompleteAttachmentWebGLDepthBufferHasStencilBits);
         }
     }
@@ -1574,8 +1558,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
     GLint defaultHeight = mState.getDefaultHeight();
     if (!hasAttachments && (defaultWidth == 0 || defaultHeight == 0))
     {
-        return FramebufferStatus::Incomplete(GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT,
-                                             err::kFramebufferIncompleteDefaultZeroSize);
+        WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteDefaultZeroSize);
     }
 
     // In ES 2.0 and WebGL, all color attachments must have the same width and height.
@@ -1590,8 +1573,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
     // textures, the value of TEXTURE_FIXED_SAMPLE_LOCATIONS must be TRUE for all attached textures.
     if (fixedSampleLocations.valid() && hasRenderbuffer && !fixedSampleLocations.value())
     {
-        return FramebufferStatus::Incomplete(
-            GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE,
+        WARN_INCOMPLETE_IGNORED(
             err::kFramebufferIncompleteMultisampleNonFixedSamplesWithRenderbuffers);
     }
 
@@ -1602,8 +1584,7 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
     {
         if (!mState.colorAttachmentsAreUniqueImages())
         {
-            return FramebufferStatus::Incomplete(GL_FRAMEBUFFER_UNSUPPORTED,
-                                                 err::kFramebufferIncompleteAttachmentsNotUnique);
+            WARN_INCOMPLETE_IGNORED(err::kFramebufferIncompleteAttachmentsNotUnique);
         }
     }
 
