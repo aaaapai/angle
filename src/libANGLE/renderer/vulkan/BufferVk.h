@@ -203,6 +203,9 @@ class BufferVk : public BufferImpl
     angle::Result unmap(const gl::Context *context,
                         GLboolean *result,
                         BufferFeedback *feedback) override;
+    angle::Result flushMappedRange(const gl::Context *context,
+                                   size_t offset,
+                                   size_t length) override;
     angle::Result getSubData(const gl::Context *context,
                              GLintptr offset,
                              GLsizeiptr size,
