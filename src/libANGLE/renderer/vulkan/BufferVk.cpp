@@ -11,6 +11,7 @@
 #include "common/unsafe_buffers.h"
 
 #include "common/FixedVector.h"
+#include "common/perf_tracker.h"
 #include "common/debug.h"
 #include "common/mathutil.h"
 #include "common/utilities.h"
@@ -493,6 +494,8 @@ angle::Result BufferVk::setData(const gl::Context *context,
                                 BufferFeedback *feedback,
                                 gl::ZeroFillRequired zeroFillRequired)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "BufferVk::setData");
+    ANGLE_PERF_COUNTER("gl.bufferData");
     // setDataWithUsageFlags() is always called for the Vulkan backend, and the setData() callback
     // is not used.
     UNREACHABLE();
@@ -805,6 +808,7 @@ angle::Result BufferVk::mapRangeImpl(ContextVk *contextVk,
                                      void **mapPtr,
                                      BufferFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "BufferVk::mapRangeImpl");
     vk::Renderer *renderer = contextVk->getRenderer();
     ASSERT(mBuffer.valid());
     ASSERT(offset + length <= static_cast<VkDeviceSize>(mState.getSize()));
@@ -903,8 +907,38 @@ angle::Result BufferVk::unmap(const gl::Context *context,
     return angle::Result::Continue;
 }
 
+angle::Result BufferVk::flushMappedRange(const gl::Context *context, size_t offset, size_t length)
+{
+    ANGLE_PERF_SCOPE("BackendVk", "BufferVk::flushMappedRange");
+    ContextVk *contextVk   = vk::GetImpl(context);
+    vk::Renderer *renderer = contextVk->getRenderer();
+
+    if (!mIsMappedForWrite || length == 0)
+    {
+        return angle::Result::Continue;
+    }
+
+    // Offset received from the front-end is relative to the mapped range.
+    const VkDeviceSize absoluteOffset = mMappedRange.low() + offset;
+    ASSERT(absoluteOffset + length <= mMappedRange.high());
+
+    if (mIsStagingBufferMapped)
+    {
+        ASSERT(mStagingBuffer.valid());
+        // The staging buffer mirrors the mapped range starting at offset 0.
+        ANGLE_TRY(mStagingBuffer.flush(renderer, offset, length));
+        return angle::Result::Continue;
+    }
+
+    ASSERT(mBuffer.valid());
+    ASSERT(mBuffer.isHostVisible());
+    ANGLE_TRY(mBuffer.flush(renderer, absoluteOffset, length));
+    return angle::Result::Continue;
+}
+
 angle::Result BufferVk::unmapImpl(ContextVk *contextVk, BufferFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "BufferVk::unmapImpl");
     ASSERT(mBuffer.valid());
 
     if (mIsStagingBufferMapped)
@@ -1223,6 +1257,7 @@ angle::Result BufferVk::setDataImpl(ContextVk *contextVk,
                                     BufferUpdateType updateType,
                                     BufferFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "BufferVk::setDataImpl");
     // if the buffer is currently in use
     //     if it isn't an external buffer and not a self-copy and sub data size meets threshold
     //          acquire a new BufferHelper from the pool

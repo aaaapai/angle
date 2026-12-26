@@ -3,7 +3,18 @@
 # ANGLE 本地/交叉构建（交互式）
 # 平台：android / ios / linux
 # 架构：arm64 / arm32 / x86 / x86_64
-# 模式：release / debug / fastdebug（fastdebug 仅 android-arm64）
+# 模式：release / debug / fastdebug / release-benchmark
+#
+# 与旧版 local_build.bash 的区别：
+#   * 不再使用 gclient / depot_tools / GN；
+#   * 依赖由 scripts/gen_cmake.py 内置的 fetch_deps 从 GitHub 镜像按需拉取
+#     （googlesource 不可达时仍可构建）；
+#   * 构建文件由 scripts/gen_cmake.py 从 ANGLE 的 GN 定义和 args.gn 属性自动生成；
+#   * 产物输出到 <repo>/../build/<platform>-<arch>[-<mode>]。
+#
+# 用法：
+#   ./local_build.bash                       # 交互式
+#   ./local_build.bash android arm64 release # 参数式
 #
 set -euo pipefail
 
@@ -91,6 +102,26 @@ if [ "$MODE" != "release" ]; then
   OUT_DIR="${OUT_DIR}-${MODE}"
 fi
 
+if [ $# -ge 1 ]; then
+  MODE="$1"; shift
+else
+  echo ""
+  echo "选择构建模式:"
+  echo "  1) release   2) debug   3) fastdebug   4) release-benchmark"
+  echo "     (release-benchmark = release + 轻量性能追踪器，退出时输出汇总报告)"
+  read -rp "输入编号 [1]: " _n
+  MODE="${_n:-1}"
+  case "$MODE" in
+    1) MODE=release ;; 2) MODE=debug ;; 3) MODE=fastdebug ;;
+    4) MODE=release-benchmark ;;
+    release|debug|fastdebug|release-benchmark) ;;
+    *) echo "无效选项"; exit 1 ;;
+  esac
+fi
+
+OUT_DIR="${OUTPUT_ROOT}/${PLATFORM}-${ARCH}"
+[ "$MODE" != "release" ] && OUT_DIR="${OUT_DIR}-${MODE}"
+
 echo ""
 echo "构建配置:"
 echo "  平台:   $PLATFORM"
@@ -107,9 +138,15 @@ fi
 # ---------- 环境 ----------
 export PATH="$SCRIPT_DIR/depot_tools:$PATH"
 
-if [ ! -d "$SCRIPT_DIR/depot_tools" ]; then
-  echo ">>> 未找到 depot_tools，正在克隆..."
-  git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git
+# ---------- 配置 ----------
+echo ">>> CMake 配置..."
+OBJ_DIR="$OUT_DIR/obj"
+mkdir -p "$OBJ_DIR"
+cd "$OBJ_DIR"
+
+CMAKE_BUILD_TYPE=Release
+if [ "$MODE" = "debug" ] || [ "$MODE" = "fastdebug" ]; then
+  CMAKE_BUILD_TYPE=Debug
 fi
 
 if [ ! -f "$SCRIPT_DIR/.gclient" ]; then

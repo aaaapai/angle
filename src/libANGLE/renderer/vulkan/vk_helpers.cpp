@@ -13,6 +13,7 @@
 #include "common/unsafe_buffers.h"
 
 #include "common/aligned_memory.h"
+#include "common/perf_tracker.h"
 #include "common/span.h"
 #include "common/utilities.h"
 #include "common/vulkan/vk_headers.h"
@@ -1468,6 +1469,7 @@ angle::Result OutsideRenderPassCommandBufferHelper::flushToPrimary(
     CommandsState *commandsState,
     PrimaryCommandBuffer *primaryCommands)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "OutsideRenderPassCB::flushToPrimary");
     ANGLE_TRACE_EVENT0("gpu.angle", "OutsideRenderPassCommandBufferHelper::flushToPrimary");
     ASSERT(!empty());
 
@@ -2618,6 +2620,7 @@ angle::Result RenderPassCommandBufferHelper::flushToPrimary(Context *context,
                                                             const RenderPass &renderPass,
                                                             VkFramebuffer framebufferOverride)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "RenderPassCB::flushToPrimary");
     Renderer *renderer = context->getRenderer();
     // |framebufferOverride| must only be provided if the initial framebuffer the render pass was
     // started with is not usable (due to the addition of resolve attachments after the fact).
@@ -4978,6 +4981,8 @@ angle::Result BufferHelper::init(ErrorContext *context,
                               &bufferMemoryTypeIndex, &deviceMemory.get(), &sizeOut));
 
     ASSERT(sizeOut >= createInfo->size);
+    ANGLE_PERF_ADD_COUNTER("vk.bufferMemoryBytes", sizeOut);
+    ANGLE_PERF_COUNTER("vk.bufferAllocations");
 
     mSuballocation.initWithEntireBuffer(context, buffer.get(), MemoryAllocationType::Buffer,
                                         bufferMemoryTypeIndex, deviceMemory.get(),
@@ -5380,6 +5385,7 @@ angle::Result BufferHelper::map(ErrorContext *context, uint8_t **ptrOut)
 
 angle::Result BufferHelper::mapWithOffset(ErrorContext *context, uint8_t **ptrOut, size_t offset)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "BufferHelper::mapWithOffset");
     uint8_t *mapBufPointer;
     ANGLE_TRY(map(context, &mapBufPointer));
     *ptrOut = ANGLE_UNSAFE_TODO(mapBufPointer + offset);
@@ -5388,7 +5394,8 @@ angle::Result BufferHelper::mapWithOffset(ErrorContext *context, uint8_t **ptrOu
 
 angle::Result BufferHelper::flush(Renderer *renderer, VkDeviceSize offset, VkDeviceSize size)
 {
-    mSuballocation.flush(renderer);
+    ANGLE_PERF_SCOPE("BackendVk", "BufferHelper::flush");
+    mSuballocation.flush(renderer, offset, size);
     return angle::Result::Continue;
 }
 angle::Result BufferHelper::flush(Renderer *renderer)
@@ -6750,6 +6757,8 @@ VkResult ImageHelper::initMemory(ErrorContext *context,
     mIsReleasedToExternal    = false;
     mIsForeignImage          = false;
     *sizeOut                 = mAllocationSize;
+    ANGLE_PERF_ADD_COUNTER("vk.imageMemoryBytes", mAllocationSize);
+    ANGLE_PERF_COUNTER("vk.imageAllocations");
 
     return VK_SUCCESS;
 }

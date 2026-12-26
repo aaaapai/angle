@@ -11,6 +11,7 @@
 #include "common/unsafe_buffers.h"
 
 #include "common/bitset_utils.h"
+#include "common/perf_tracker.h"
 #include "common/debug.h"
 #include "common/system_utils.h"
 #include "common/utilities.h"
@@ -1745,6 +1746,7 @@ bool ContextVk::hasSomethingToFlush() const
 
 angle::Result ContextVk::flushImpl(const gl::Context *context)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::flushImpl");
     // Skip if there's nothing to flush.
     if (!hasSomethingToFlush())
     {
@@ -1888,6 +1890,7 @@ angle::Result ContextVk::finishImpl(const gl::Context *context,
 
 angle::Result ContextVk::onFrameBoundary(const gl::Context *contextGL)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::onFrameBoundary");
     mShareGroupVk->onFrameBoundary();
     return mRenderer->onFrameBoundary(contextGL);
 }
@@ -1902,6 +1905,7 @@ inline angle::Result ContextVk::setupDraw(const gl::Context *context,
                                    const void *indices,
                                    DirtyBits dirtyBitMask)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::setupDraw");
     if (mode != mCurrentDrawMode) [[unlikely]]
     {
         updateTopology(mode);
@@ -2002,6 +2006,7 @@ angle::Result ContextVk::setupIndexedDraw(const gl::Context *context,
                                           gl::DrawElementsType indexType,
                                           const void *indices)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::setupIndexedDraw");
     ASSERT(mode != gl::PrimitiveMode::LineLoop);
 
     if (indexType != mCurrentDrawElementsType)
@@ -4177,6 +4182,8 @@ angle::Result ContextVk::submitCommands(const vk::Semaphore *signalSemaphore,
                                         const vk::SharedExternalFence *externalFence,
                                         QueueSubmitReason reason)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::submitCommands");
+    ANGLE_PERF_COUNTER("vk.submitCommands");
     if (kEnableCommandStreamDiagnostics)
     {
         dumpCommandStreamDiagnostics();
@@ -4315,6 +4322,7 @@ angle::Result ContextVk::drawArrays(const gl::Context *context,
                                     GLint first,
                                     GLsizei count)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::drawArrays");
     uint32_t clampedVertexCount = gl::GetClampedVertexCount<uint32_t>(count);
 
     if (mode == gl::PrimitiveMode::LineLoop)
@@ -4340,6 +4348,7 @@ angle::Result ContextVk::drawArraysInstanced(const gl::Context *context,
                                              GLsizei count,
                                              GLsizei instances)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::drawArraysInstanced");
     if (mode == gl::PrimitiveMode::LineLoop)
     {
         uint32_t clampedVertexCount = gl::GetClampedVertexCount<uint32_t>(count);
@@ -4389,6 +4398,7 @@ angle::Result ContextVk::drawElements(const gl::Context *context,
                                       gl::DrawElementsType type,
                                       const void *indices)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::drawElements");
     if (mode == gl::PrimitiveMode::LineLoop)
     {
         uint32_t indexCount;
@@ -4433,6 +4443,7 @@ angle::Result ContextVk::drawElementsInstanced(const gl::Context *context,
                                                const void *indices,
                                                GLsizei instances)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::drawElementsInstanced");
     if (mode == gl::PrimitiveMode::LineLoop)
     {
         uint32_t indexCount;
@@ -4457,6 +4468,7 @@ angle::Result ContextVk::drawElementsInstancedBaseVertex(const gl::Context *cont
                                                          GLsizei instances,
                                                          GLint baseVertex)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::drawElementsInstancedBaseVertex");
     if (mode == gl::PrimitiveMode::LineLoop)
     {
         uint32_t indexCount;
@@ -4886,6 +4898,8 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
                                               GLsizei drawcount,
                                               const GLint *baseVertices)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::multiDrawElementsBatched");
+    ANGLE_PERF_COUNTER("vk.multiDrawBatched");
     VertexArrayVk *vertexArrayVk = getVertexArray();
 
     if (type != mCurrentDrawElementsType) [[unlikely]]
@@ -6256,6 +6270,7 @@ angle::Result ContextVk::syncState(const gl::Context *context,
                                    const gl::state::ExtendedDirtyBits extendedBitMask,
                                    gl::Command command)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::syncState");
     const gl::State &glState                       = context->getState();
     const gl::ProgramExecutable *programExecutable = glState.getProgramExecutable();
 
@@ -8496,6 +8511,7 @@ angle::Result ContextVk::flushAndSubmitCommandsImpl(const vk::Semaphore *signalS
                                                     const vk::SharedExternalFence *externalFence,
                                                     QueueSubmitReason queueSubmitReason)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::flushAndSubmitCommands");
     // Even if render pass does not have any command, we may still need to submit it in case it has
     // CLEAR loadOp.
     bool someCommandsNeedFlush =
@@ -9017,6 +9033,8 @@ angle::Result ContextVk::flushCommandsAndEndRenderPassWithoutSubmit(RenderPassCl
 
 angle::Result ContextVk::flushCommandsAndEndRenderPass(RenderPassClosureReason reason)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::flushCommandsAndEndRenderPass");
+    ANGLE_PERF_COUNTER("vk.renderPassCloses");
     // The main reason we have mHasDeferredRenderPassFlush is not to break render pass just because
     // we want to issue a flush. So there must be a started RP if it is true. Otherwise we should
     // just issue a flushAndSubmitCommands immediately instead of set mHasDeferredRenderPassFlush to

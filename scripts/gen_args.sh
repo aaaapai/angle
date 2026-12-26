@@ -3,8 +3,8 @@
 # gen_args.sh <platform> <arch> <mode> <out-dir>
 #
 #   platform : android | ios | linux
-#   arch     : arm64 | arm32 | x86 | x86_64
-#   mode     : release | debug | fastdebug
+#   arch     : arm64 | arm64e | arm32 | x86 | x86_64
+#   mode     : release | debug | fastdebug | release-benchmark
 #   out-dir  : GN 输出目录名，例如 Android-arm64-fastdebug
 #
 # 流程：
@@ -42,7 +42,7 @@ fi
 
 # ---------- 参数校验 ----------
 case "$MODE" in
-  release|debug|fastdebug) ;;
+  release|debug|fastdebug|release-benchmark) ;;
   *) echo "[gen_args] 未知模式: $MODE" >&2; exit 1 ;;
 esac
 
@@ -73,7 +73,10 @@ mkdir -p "$(dirname "$OUT_FILE")"
 #  的差异（典型例子：iOS fastdebug 打开 Vulkan 验证层，而 platform-ios 默认关闭）。
 #  这两个 section 都可以不存在，匹配不到只是不生效，不影响其它 section。
 # ============================================================
-PRIORITY="platform-$PLATFORM-$ARCH_KEY,platform-$PLATFORM-$MODE,platform-$PLATFORM,mode-$MODE,arch-$ARCH_KEY,base"
+# release-benchmark 在 args.gn.in 中复用 mode-release 的配置段。
+MODE_KEY="$MODE"
+[ "$MODE" = "release-benchmark" ] && MODE_KEY="release"
+PRIORITY="platform-$PLATFORM-$ARCH_KEY,platform-$PLATFORM-$MODE,platform-$PLATFORM,mode-$MODE_KEY,arch-$ARCH_KEY,base"
 
 awk -v priority="$PRIORITY" '
 BEGIN {
@@ -174,7 +177,100 @@ END {
 #   找不到则视为无 polly（占位行删除）
 # ============================================================
 POLLY_LINES=""
-if [ "$MODE" = "release" ] && [ "$PLATFORM" != "ios" ]; then
+
+merged_prop() {
+  local key="$1"
+  awk -v key="$key" '
+    $0 ~ ("^" key "[ \t]*=") {
+      line = $0
+      sub(/^[^=]*=[ \t]*/, "", line)
+      sub(/[ \t]*$/, "", line)
+      val = line
+    }
+    END { if (val != "") print val }
+  ' "$OUT_FILE.tmp"
+}
+
+# 判断是否启用 Chromium 自带 libc++（libcxx unstable）。
+# 兼容 libcxx_abi_unstable（历史名称）与 libcxx_unstable 两种 key；
+# 二者任一显式为 false，或 use_custom_libcxx=false 时视为关闭。
+LIBCXX_UNSTABLE=0
+_use_custom_libcxx="$(merged_prop use_custom_libcxx)"
+[ -n "$_use_custom_libcxx" ] || _use_custom_libcxx=true
+_libcxx_unstable="$(merged_prop libcxx_unstable)"
+[ -n "$_libcxx_unstable" ] || _libcxx_unstable="$(merged_prop libcxx_abi_unstable)"
+[ -n "$_libcxx_unstable" ] || _libcxx_unstable="$_use_custom_libcxx"
+# 允许外部（如 CI 开关 / gen_cmake.py --libcxx-unstable）覆盖。
+case "${ANGLE_LIBCXX_UNSTABLE:-}" in
+  true|1|on)  _libcxx_unstable=true ;;
+  false|0|off) _libcxx_unstable=false ;;
+esac
+if [ "$_use_custom_libcxx" = "true" ] && [ "$_libcxx_unstable" = "true" ]; then
+  LIBCXX_UNSTABLE=1
+fi
+
+find_ndk_polly() {
+  local -a roots=()
+  local r base d v
+  for r in \
+    "${ANGLE_NDK_ROOT:-}" \
+    "${ANDROID_NDK_ROOT:-}" \
+    "${ANDROID_NDK_HOME:-}" \
+    "${ANDROID_NDK:-}" \
+    "${ANDROID_NDK_LATEST_HOME:-}" \
+    "${NDK_ROOT:-}" \
+    "/opt/android-ndk"; do
+    [ -n "$r" ] && roots+=("$r")
+  done
+  for base in \
+    "${ANDROID_HOME:-}" \
+    "${ANDROID_SDK_ROOT:-}" \
+    "/opt/android-sdk" \
+    "${HOME:-}/Android/Sdk"; do
+    [ -n "$base" ] || continue
+    if [ -d "$base/ndk" ]; then
+      while IFS= read -r d; do
+        [ -n "$d" ] && roots+=("$d")
+      done < <(find "$base/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -r)
+    fi
+    [ -d "$base/ndk-bundle" ] && roots+=("$base/ndk-bundle")
+  done
+  for r in "${roots[@]}"; do
+    [ -d "$r" ] || continue
+    for d in "$r"/toolchains/llvm/prebuilt/*/lib "$r"/toolchains/llvm/prebuilt/*/lib64; do
+      [ -d "$d" ] || continue
+      for v in "$d/LLVMPolly.so" "$d/libLLVMPolly.so"; do
+        if [ -f "$v" ]; then printf '%s\n' "$v"; return 0; fi
+      done
+    done
+  done
+  return 1
+}
+
+# 查找当前编译工具链自带的 LLVMPolly.so（Android 用 NDK；Linux 用系统 clang）。
+# pass 插件与 clang 的 LLVM 版本强绑定，必须与真正编译 ANGLE 的 clang 匹配。
+find_clang_polly() {
+  local -a roots=()
+  local c r d v
+  for c in clang clang++; do
+    command -v "$c" >/dev/null 2>&1 || continue
+    r="$(readlink -f "$(command -v "$c")" 2>/dev/null || true)"
+    [ -n "$r" ] && roots+=("$(dirname "$r")/../lib" "$(dirname "$r")/../lib64")
+    r="$("$c" -print-resource-dir 2>/dev/null || true)"
+    [ -n "$r" ] && roots+=("$(dirname "$r")/lib" "$(dirname "$r")/lib64")
+  done
+  for d in /usr/lib/llvm-*/lib /usr/lib /usr/local/lib /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu; do
+    [ -d "$d" ] && roots+=("$d")
+  done
+  for d in "${roots[@]}"; do
+    for v in "$d/LLVMPolly.so" "$d/libLLVMPolly.so"; do
+      if [ -f "$v" ]; then printf '%s\n' "$v"; return 0; fi
+    done
+  done
+  return 1
+}
+
+if [ "$MODE_KEY" = "release" ] && [ "$PLATFORM" != "ios" ]; then
   POLLY_PLUGIN="${POLLY_PLUGIN_PATH:-}"
   if [ -z "$POLLY_PLUGIN" ] || [ ! -f "$POLLY_PLUGIN" ]; then
     for f in \
