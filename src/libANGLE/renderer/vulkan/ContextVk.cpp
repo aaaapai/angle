@@ -3504,8 +3504,16 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicDepthBias(DirtyBits::Iterator
         depthBiasConstantFactor *= 2.0f;
     }
 
-    // Note: depth bias clamp is only exposed in EXT_polygon_offset_clamp.
-    mRenderPassCommandBuffer->setDepthBias(depthBiasConstantFactor, rasterState.polygonOffsetClamp,
+    // Note: depth bias clamp is only exposed in EXT_polygon_offset_clamp.  When the device lacks
+    // the depthBiasClamp feature, force the clamp to 0 (slope/constant bias still apply).
+    float depthBiasClamp = rasterState.polygonOffsetClamp;
+    if (depthBiasClamp != 0.0f &&
+        getRenderer()->getPhysicalDeviceFeatures().depthBiasClamp != VK_TRUE)
+    {
+        ALWAYS_WARN_ONCE("Vulkan: depthBiasClamp unavailable; clamping depth bias clamp to 0");
+        depthBiasClamp = 0.0f;
+    }
+    mRenderPassCommandBuffer->setDepthBias(depthBiasConstantFactor, depthBiasClamp,
                                            rasterState.polygonOffsetFactor);
     return angle::Result::Continue;
 }

@@ -3822,12 +3822,29 @@ void GraphicsPipelineDesc::initializePipelineShadersState(
     // Rasterizer state.
     stateOut->rasterState.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
     stateOut->rasterState.flags = 0;
-    stateOut->rasterState.depthClampEnable =
-        static_cast<VkBool32>(mShaders.shaders.bits.depthClampEnable);
+    {
+        const VkPhysicalDeviceFeatures &pdf =
+            context->getRenderer()->getPhysicalDeviceFeatures();
+        bool depthClampEnable = mShaders.shaders.bits.depthClampEnable && pdf.depthClamp == VK_TRUE;
+        if (mShaders.shaders.bits.depthClampEnable && pdf.depthClamp != VK_TRUE)
+        {
+            ALWAYS_WARN_ONCE("Vulkan: depthClamp unavailable; ignoring depth clamp state");
+        }
+        VkPolygonMode polygonMode =
+            static_cast<VkPolygonMode>(mShaders.shaders.bits.polygonMode);
+        if (polygonMode != VK_POLYGON_MODE_FILL && pdf.fillModeNonSolid != VK_TRUE)
+        {
+            ALWAYS_WARN_ONCE(
+                "Vulkan: fillModeNonSolid unavailable; emulating LINE/POINT polygon mode with "
+                "FILL");
+            polygonMode = VK_POLYGON_MODE_FILL;
+        }
+        stateOut->rasterState.depthClampEnable =
+            static_cast<VkBool32>(depthClampEnable);
+        stateOut->rasterState.polygonMode = polygonMode;
+    }
     stateOut->rasterState.rasterizerDiscardEnable =
         static_cast<VkBool32>(mShaders.shaders.bits.rasterizerDiscardEnable);
-    stateOut->rasterState.polygonMode =
-        static_cast<VkPolygonMode>(mShaders.shaders.bits.polygonMode);
     stateOut->rasterState.cullMode  = static_cast<VkCullModeFlags>(mShaders.shaders.bits.cullMode);
     stateOut->rasterState.frontFace = static_cast<VkFrontFace>(mShaders.shaders.bits.frontFace);
     stateOut->rasterState.depthBiasEnable =
@@ -4031,15 +4048,32 @@ void GraphicsPipelineDesc::initializePipelineSharedNonVertexInputState(
     stateOut->multisampleState.rasterizationSamples =
         gl_vk::GetSamples(multisample.bits.rasterizationSamplesMinusOne + 1,
                           context->getFeatures().limitSampleCountTo2.enabled);
-    stateOut->multisampleState.sampleShadingEnable =
-        static_cast<VkBool32>(multisample.bits.sampleShadingEnable);
-    stateOut->multisampleState.minSampleShading =
-        static_cast<float>(multisample.bits.minSampleShading) / kMinSampleShadingScale;
-    stateOut->multisampleState.pSampleMask = &stateOut->sampleMask;
-    stateOut->multisampleState.alphaToCoverageEnable =
-        static_cast<VkBool32>(multisample.bits.alphaToCoverageEnable);
-    stateOut->multisampleState.alphaToOneEnable =
-        static_cast<VkBool32>(multisample.bits.alphaToOneEnable);
+    {
+        const VkPhysicalDeviceFeatures &pdf =
+            context->getRenderer()->getPhysicalDeviceFeatures();
+        bool sampleShadingEnable =
+            multisample.bits.sampleShadingEnable && pdf.sampleRateShading == VK_TRUE;
+        if (multisample.bits.sampleShadingEnable && pdf.sampleRateShading != VK_TRUE)
+        {
+            ALWAYS_WARN_ONCE(
+                "Vulkan: sampleRateShading unavailable; disabling pipeline sample shading");
+        }
+        bool alphaToOneEnable =
+            multisample.bits.alphaToOneEnable && pdf.alphaToOne == VK_TRUE;
+        if (multisample.bits.alphaToOneEnable && pdf.alphaToOne != VK_TRUE)
+        {
+            ALWAYS_WARN_ONCE("Vulkan: alphaToOne unavailable; disabling alpha-to-one state");
+        }
+        stateOut->multisampleState.sampleShadingEnable =
+            static_cast<VkBool32>(sampleShadingEnable);
+        stateOut->multisampleState.minSampleShading =
+            static_cast<float>(multisample.bits.minSampleShading) / kMinSampleShadingScale;
+        stateOut->multisampleState.pSampleMask = &stateOut->sampleMask;
+        stateOut->multisampleState.alphaToCoverageEnable =
+            static_cast<VkBool32>(multisample.bits.alphaToCoverageEnable);
+        stateOut->multisampleState.alphaToOneEnable =
+            static_cast<VkBool32>(alphaToOneEnable);
+    }
 
     if (context->getFeatures().supportsAlphaToCoverageEnableDynamicState.enabled)
     {
@@ -4066,10 +4100,19 @@ void GraphicsPipelineDesc::initializePipelineFragmentOutputState(
 {
     stateOut->blendState.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     stateOut->blendState.flags = 0;
-    stateOut->blendState.logicOpEnable =
-        static_cast<VkBool32>(mFragmentOutput.blendMaskAndLogic.bits.logicOpEnable);
-    stateOut->blendState.logicOp =
-        static_cast<VkLogicOp>(mFragmentOutput.blendMaskAndLogic.bits.logicOp);
+    {
+        const VkPhysicalDeviceFeatures &pdf =
+            context->getRenderer()->getPhysicalDeviceFeatures();
+        bool logicOpEnable =
+            mFragmentOutput.blendMaskAndLogic.bits.logicOpEnable && pdf.logicOp == VK_TRUE;
+        if (mFragmentOutput.blendMaskAndLogic.bits.logicOpEnable && pdf.logicOp != VK_TRUE)
+        {
+            ALWAYS_WARN_ONCE("Vulkan: logicOp unavailable; disabling pipeline logic op state");
+        }
+        stateOut->blendState.logicOpEnable = static_cast<VkBool32>(logicOpEnable);
+        stateOut->blendState.logicOp =
+            static_cast<VkLogicOp>(mFragmentOutput.blendMaskAndLogic.bits.logicOp);
+    }
     stateOut->blendState.attachmentCount =
         static_cast<uint32_t>(mSharedNonVertexInput.renderPass.colorAttachmentRange());
     stateOut->blendState.pAttachments = stateOut->blendAttachmentState.data();
@@ -5495,7 +5538,40 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
 {
     const gl::Extensions &extensions = contextVk->getExtensions();
 
-    bool anisotropyEnable = extensions.textureFilterAnisotropicEXT && mMaxAnisotropy > 1.0f;
+    const bool supportsAnisotropy =
+        contextVk->getRenderer()->getPhysicalDeviceFeatures().samplerAnisotropy == VK_TRUE;
+    bool anisotropyEnable =
+        extensions.textureFilterAnisotropicEXT && mMaxAnisotropy > 1.0f && supportsAnisotropy;
+    if (extensions.textureFilterAnisotropicEXT && mMaxAnisotropy > 1.0f && !supportsAnisotropy)
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: samplerAnisotropy unavailable; falling back to trilinear filtering");
+    }
+
+    // Emulate missing sampler address-mode extensions with CLAMP_TO_EDGE on all Vulkan 1.1
+    // devices instead of asserting or creating an invalid sampler.
+    const bool supportsCustomBorderColor =
+        contextVk->getFeatures().supportsCustomBorderColor.enabled;
+    const bool supportsMirrorClampToEdge =
+        contextVk->getFeatures().supportsSamplerMirrorClampToEdge.enabled;
+    auto fallbackAddressMode = [&](VkSamplerAddressMode mode) -> VkSamplerAddressMode
+    {
+        if (mode == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER && !supportsCustomBorderColor)
+        {
+            ALWAYS_WARN_ONCE(
+                "Vulkan: customBorderColor unavailable; emulating CLAMP_TO_BORDER with "
+                "CLAMP_TO_EDGE");
+            return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        }
+        if (mode == VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE && !supportsMirrorClampToEdge)
+        {
+            ALWAYS_WARN_ONCE(
+                "Vulkan: samplerMirrorClampToEdge unavailable; emulating MIRROR_CLAMP_TO_EDGE "
+                "with CLAMP_TO_EDGE");
+            return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        }
+        return mode;
+    };
 
     VkSamplerCreateInfo createInfo     = {};
     createInfo.sType                   = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -5503,9 +5579,9 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
     createInfo.magFilter               = static_cast<VkFilter>(mMagFilter);
     createInfo.minFilter               = static_cast<VkFilter>(mMinFilter);
     createInfo.mipmapMode              = static_cast<VkSamplerMipmapMode>(mMipmapMode);
-    createInfo.addressModeU            = static_cast<VkSamplerAddressMode>(mAddressModeU);
-    createInfo.addressModeV            = static_cast<VkSamplerAddressMode>(mAddressModeV);
-    createInfo.addressModeW            = static_cast<VkSamplerAddressMode>(mAddressModeW);
+    createInfo.addressModeU = fallbackAddressMode(static_cast<VkSamplerAddressMode>(mAddressModeU));
+    createInfo.addressModeV = fallbackAddressMode(static_cast<VkSamplerAddressMode>(mAddressModeV));
+    createInfo.addressModeW = fallbackAddressMode(static_cast<VkSamplerAddressMode>(mAddressModeW));
     createInfo.mipLodBias              = mMipLodBias;
     createInfo.anisotropyEnable        = anisotropyEnable;
     createInfo.maxAnisotropy           = mMaxAnisotropy;
