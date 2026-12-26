@@ -446,6 +446,7 @@ def init_backends():
     EN_USE_GBM = 1 if pbool("angle_use_gbm", False) else 0
 
     EN_LIBCXX_UNSTABLE = 0
+    want_libcxx_unstable = False
     if pbool("use_custom_libcxx", True):
         unstable = ""
         if "libcxx_unstable" in PROPS:
@@ -454,8 +455,15 @@ def init_backends():
             unstable = prop("libcxx_abi_unstable", "false")
         else:
             unstable = "true"
-        if unstable == "true":
-            EN_LIBCXX_UNSTABLE = 1
+        want_libcxx_unstable = unstable == "true"
+    if PLATFORM == "ios":
+        # iOS 不支持 bundled libc++，强制使用 Xcode 工具链 libc++。
+        if want_libcxx_unstable or LIBCXX_UNSTABLE_CLI == "true":
+            log("[gen_cmake] [warn] iOS 不支持 libcxx unstable（bundled libc++），"
+                "已强制关闭并使用 Xcode 工具链 libc++", err=True)
+        EN_LIBCXX_UNSTABLE = 0
+    elif want_libcxx_unstable:
+        EN_LIBCXX_UNSTABLE = 1
 
 
 def finalize_libcxx():
