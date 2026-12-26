@@ -2365,6 +2365,7 @@ void Renderer::onDestroy(vk::ErrorContext *context)
 
     mOutsideRenderPassCommandBufferRecycler.onDestroy();
     mRenderPassCommandBufferRecycler.onDestroy();
+    mSharedCommandBufferAllocator.release();
 
     mImageMemorySuballocator.destroy(this);
     mAllocator.destroy();

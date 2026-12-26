@@ -20,7 +20,19 @@ void DedicatedCommandBlockAllocator::resetAllocator()
     mAllocator.reset();
 }
 
-void DedicatedCommandBlockPool::reset(CommandBufferCommandTracker *commandBufferTracker)
+void SharedRingBufferCommandBlockAllocator::initialize(
+    angle::SharedRingBufferAllocator *sharedAllocator)
+{
+    mAllocator.initialize(sharedAllocator);
+}
+
+void SharedRingBufferCommandBlockAllocator::resetAllocator()
+{
+    mAllocator.reset();
+}
+
+template <typename AllocatorT>
+void CommandBlockPool<AllocatorT>::reset(CommandBufferCommandTracker *commandBufferTracker)
 {
     mCommandBuffer->clearCommands();
     mCurrentWritePointer   = nullptr;
@@ -29,7 +41,8 @@ void DedicatedCommandBlockPool::reset(CommandBufferCommandTracker *commandBuffer
 }
 
 // Initialize the SecondaryCommandBuffer by setting the allocator it will use
-angle::Result DedicatedCommandBlockPool::initialize(DedicatedCommandMemoryAllocator *allocator)
+template <typename AllocatorT>
+angle::Result CommandBlockPool<AllocatorT>::initialize(AllocatorT *allocator)
 {
     ASSERT(allocator);
     ASSERT(mCommandBuffer->hasEmptyCommands());
@@ -41,12 +54,14 @@ angle::Result DedicatedCommandBlockPool::initialize(DedicatedCommandMemoryAlloca
     return angle::Result::Continue;
 }
 
-bool DedicatedCommandBlockPool::empty() const
+template <typename AllocatorT>
+bool CommandBlockPool<AllocatorT>::empty() const
 {
     return mCommandBuffer->checkEmptyForPoolAlloc();
 }
 
-void DedicatedCommandBlockPool::allocateNewBlock(size_t blockSize)
+template <typename AllocatorT>
+void CommandBlockPool<AllocatorT>::allocateNewBlock(size_t blockSize)
 {
     ASSERT(mAllocator);
     mCurrentWritePointer   = mAllocator->fastAllocate(blockSize);
@@ -54,11 +69,15 @@ void DedicatedCommandBlockPool::allocateNewBlock(size_t blockSize)
     mCommandBuffer->pushToCommands(mCurrentWritePointer);
 }
 
-void DedicatedCommandBlockPool::getMemoryUsageStats(size_t *usedMemoryOut,
-                                                    size_t *allocatedMemoryOut) const
+template <typename AllocatorT>
+void CommandBlockPool<AllocatorT>::getMemoryUsageStats(size_t *usedMemoryOut,
+                                                       size_t *allocatedMemoryOut) const
 {
     mCommandBuffer->getMemoryUsageStatsForPoolAlloc(kBlockSize, usedMemoryOut, allocatedMemoryOut);
 }
+
+template class CommandBlockPool<DedicatedCommandMemoryAllocator>;
+template class CommandBlockPool<SharedRingBufferCommandMemoryAllocator>;
 
 }  // namespace vk
 }  // namespace rx

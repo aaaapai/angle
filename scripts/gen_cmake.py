@@ -2024,6 +2024,9 @@ def gen_cmake(argv):
         if pbool("angle_enable_custom_vulkan_render_pass_cmd_buffers",
                  custom_vk_cmd_buffers):
             defines.append("ANGLE_USE_CUSTOM_VULKAN_RENDER_PASS_CMD_BUFFERS=1")
+        # GN 默认使用共享 ring buffer 分配自定义 secondary command buffer 内存。
+        if pbool("angle_enable_vulkan_shared_ring_buffer_cmd_alloc", True):
+            defines.append("ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC=1")
         # GN vulkan/BUILD.gn declare_args 默认 true，args.gn 可显式关闭。
         if pbool("angle_enable_crc_for_pipeline_cache", True):
             defines.append("ANGLE_ENABLE_CRC_FOR_PIPELINE_CACHE")
