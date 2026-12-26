@@ -377,7 +377,7 @@ def read_dir_structure():
               "src/libEGL", "src/libGLESv2", "src/gpu_info_util", "src/image_util",
               "src/common/base", "src/common/bit", "src/common/math", "src/common/system",
               "src/common/third_party/xxhash/src", "src/third_party/ffx_spd", "src/third_party/libxnvctrl",
-              "src/third_party/volk", "src/third_party/etc_decoder"):
+              "src/third_party/volk/src", "src/third_party/etc_decoder"):
         if os.path.isdir(os.path.join(REPO_ROOT, d)):
             INCLUDE_DIRS.append(d)
 
@@ -1972,6 +1972,10 @@ def gen_cmake(argv):
         defines.append("ANGLE_GENERATE_SHADER_DEBUG_INFO")
     if EN_VULKAN == 1:
         defines.append("ANGLE_ENABLE_VULKAN=1")
+    # GN angle_shared_libvulkan 默认在所有当前支持的平台（Android/Linux/iOS）开启：
+    # 通过 volk 动态加载 Vulkan 入口，必须与 angle_volk 静态库成对使用。
+    if NEED_VULKAN_DEPS == 1:
+        defines.append("ANGLE_SHARED_LIBVULKAN=1")
     if EN_GL == 1:
         defines.append("ANGLE_ENABLE_GL=1")
     if EN_GLSL == 1:
