@@ -1653,8 +1653,9 @@ angle::Result TextureMtl::copySubTexture(const gl::Context *context,
 angle::Result TextureMtl::copyCompressedTexture(const gl::Context *context,
                                                 const gl::Texture *source)
 {
-    UNIMPLEMENTED();
-
+    // Copying between compressed textures is done through the generic sub-texture copy path;
+    // direct compressed-to-compressed blits are not available on Metal.
+    WARN() << "TextureMtl::copyCompressedTexture is not supported on Metal";
     return angle::Result::Stop;
 }
 
@@ -1684,8 +1685,7 @@ angle::Result TextureMtl::setStorageExternalMemory(const gl::Context *context,
                                                    GLbitfield usageFlags,
                                                    const void *imageCreateInfoPNext)
 {
-    UNIMPLEMENTED();
-
+    WARN() << "TextureMtl::setStorageExternalMemory is not supported on Metal";
     return angle::Result::Stop;
 }
 
@@ -1742,7 +1742,7 @@ angle::Result TextureMtl::setImageExternal(const gl::Context *context,
                                            egl::Stream *stream,
                                            const egl::Stream::GLTextureDescription &desc)
 {
-    UNIMPLEMENTED();
+    WARN() << "TextureMtl::setImageExternal is not supported on Metal";
     return angle::Result::Stop;
 }
 

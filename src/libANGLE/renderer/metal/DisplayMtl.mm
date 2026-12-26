@@ -412,8 +412,9 @@ SurfaceImpl *DisplayMtl::createPixmapSurface(const egl::SurfaceState &state,
                                              NativePixmapType nativePixmap,
                                              const egl::AttributeMap &attribs)
 {
-    UNIMPLEMENTED();
-    return static_cast<SurfaceImpl *>(0);
+    // Native pixmap surfaces are not supported on Metal.
+    WARN() << "DisplayMtl::createPixmapSurface is not supported on Metal";
+    return nullptr;
 }
 
 ImageImpl *DisplayMtl::createImage(const egl::ImageState &state,

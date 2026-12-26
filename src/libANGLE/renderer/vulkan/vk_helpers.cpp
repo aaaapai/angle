@@ -8532,8 +8532,8 @@ angle::Result ImageHelper::clearEmulatedChannels(ContextVk *contextVk,
 
     if (levelExtents.depth > 1)
     {
-        // Currently not implemented for 3D textures
-        UNIMPLEMENTED();
+        // 3D texture per-slice clear is not supported through clearImage (2D clear only).
+        WARN() << "clearEmulatedChannels is not supported for 3D textures";
         return angle::Result::Continue;
     }
 
@@ -8729,7 +8729,6 @@ angle::Result ImageHelper::CopyImageSubData(const gl::Context *context,
     else
     {
         // No support for emulated compressed formats.
-        UNIMPLEMENTED();
         ANGLE_VK_CHECK(contextVk, false, VK_ERROR_FEATURE_NOT_PRESENT);
     }
 

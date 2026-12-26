@@ -1024,7 +1024,7 @@ MTLSamplerMinMagFilter GetFilter(GLenum filter)
         case GL_NEAREST:
             return MTLSamplerMinMagFilterNearest;
         default:
-            UNIMPLEMENTED();
+            WARN() << "GetFilter: invalid filter enum " << filter;
             return MTLSamplerMinMagFilterNearest;
     }
 }
@@ -1043,7 +1043,7 @@ MTLSamplerMipFilter GetMipmapFilter(GLenum filter)
         case GL_LINEAR_MIPMAP_NEAREST:
             return MTLSamplerMipFilterNearest;
         default:
-            UNIMPLEMENTED();
+            WARN() << "GetMipmapFilter: invalid filter enum " << filter;
             return MTLSamplerMipFilterNotMipmapped;
     }
 }

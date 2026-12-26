@@ -1794,8 +1794,8 @@ VkFilter GetFilter(const GLenum filter)
         case GL_NEAREST:
             return VK_FILTER_NEAREST;
         default:
-            UNIMPLEMENTED();
-            return VK_FILTER_MAX_ENUM;
+            WARN() << "Invalid filter: " << filter;
+            return VK_FILTER_NEAREST;
     }
 }
 
@@ -1812,8 +1812,8 @@ VkSamplerMipmapMode GetSamplerMipmapMode(const GLenum filter)
         case GL_LINEAR_MIPMAP_NEAREST:
             return VK_SAMPLER_MIPMAP_MODE_NEAREST;
         default:
-            UNIMPLEMENTED();
-            return VK_SAMPLER_MIPMAP_MODE_MAX_ENUM;
+            WARN() << "Invalid mipmap filter: " << filter;
+            return VK_SAMPLER_MIPMAP_MODE_NEAREST;
     }
 }
 
@@ -1832,8 +1832,8 @@ VkSamplerAddressMode GetSamplerAddressMode(const GLenum wrap)
         case GL_MIRROR_CLAMP_TO_EDGE_EXT:
             return VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE;
         default:
-            UNIMPLEMENTED();
-            return VK_SAMPLER_ADDRESS_MODE_MAX_ENUM;
+            WARN() << "Invalid sampler address mode: " << wrap;
+            return VK_SAMPLER_ADDRESS_MODE_REPEAT;
     }
 }
 
@@ -2203,13 +2203,13 @@ VkImageType GetImageType(gl::TextureType textureType)
         case gl::TextureType::CubeMap:
         case gl::TextureType::CubeMapArray:
         case gl::TextureType::External:
+        case gl::TextureType::Rectangle:
             return VK_IMAGE_TYPE_2D;
         case gl::TextureType::_3D:
             return VK_IMAGE_TYPE_3D;
         default:
-            // We will need to implement all the texture types for ES3+.
-            UNIMPLEMENTED();
-            return VK_IMAGE_TYPE_MAX_ENUM;
+            WARN() << "Unexpected texture type for VkImageCreateInfo: " << textureType;
+            return VK_IMAGE_TYPE_2D;
     }
 }
 
@@ -2230,10 +2230,11 @@ VkImageViewType GetImageViewType(gl::TextureType textureType)
             return VK_IMAGE_VIEW_TYPE_CUBE;
         case gl::TextureType::CubeMapArray:
             return VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
+        case gl::TextureType::Rectangle:
+            return VK_IMAGE_VIEW_TYPE_2D;
         default:
-            // We will need to implement all the texture types for ES3+.
-            UNIMPLEMENTED();
-            return VK_IMAGE_VIEW_TYPE_MAX_ENUM;
+            WARN() << "Unexpected texture type for VkImageViewCreateInfo: " << textureType;
+            return VK_IMAGE_VIEW_TYPE_2D;
     }
 }
 

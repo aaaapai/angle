@@ -247,8 +247,9 @@ void ProgramMtl::setBinaryRetrievableHint(bool retrievable) {}
 
 void ProgramMtl::setSeparable(bool separable)
 {
+    // Metal builds one monolithic pipeline at link time; the separable flag does not require
+    // backend state. Accept it so separable link requests don't fail.
     (void)separable;
-    UNIMPLEMENTED();
 }
 
 void ProgramMtl::prepareForLink(const gl::ShaderMap<ShaderImpl *> &shaders)

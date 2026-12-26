@@ -3229,7 +3229,8 @@ angle::Result UtilsVk::clearImage(ContextVk *contextVk,
     if (!vk::FormatHasNecessaryFeature(renderer, dstActualFormat.id, dst->getTilingMode(),
                                        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
     {
-        UNIMPLEMENTED();
+        WARN() << "clearImage requires a renderable color format ("
+               << dstActualFormat.name << ")";
         return angle::Result::Continue;
     }
 

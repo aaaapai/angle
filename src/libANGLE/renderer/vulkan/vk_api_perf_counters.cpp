@@ -15,18 +15,11 @@ namespace vk
 {
 namespace
 {
-#if defined(ANGLE_PLATFORM_APPLE)
-static VulkanApiPerfCounters sVulkanApiPerfCounters;
-#else
 thread_local VulkanApiPerfCounters sVulkanApiPerfCounters;
-#endif
 }  // anonymous namespace
 
 VulkanApiPerfCounters &GetCurrentThreadVulkanApiPerfCounters()
 {
-#if defined(ANGLE_PLATFORM_APPLE)
-    UNIMPLEMENTED();
-#endif
     return sVulkanApiPerfCounters;
 }
 

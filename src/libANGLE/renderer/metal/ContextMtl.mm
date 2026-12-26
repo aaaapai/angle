@@ -1756,8 +1756,8 @@ SamplerImpl *ContextMtl::createSampler(const gl::SamplerState &state)
 // Program Pipeline object creation
 ProgramPipelineImpl *ContextMtl::createProgramPipeline(const gl::ProgramPipelineState &data)
 {
-    // NOTE(hqle): ES 3.0
-    UNIMPLEMENTED();
+    // NOTE(hqle): Metal builds monolithic pipelines; program pipeline objects are not supported.
+    WARN() << "Program pipelines are not supported on the Metal backend.";
     return nullptr;
 }
 
@@ -1891,8 +1891,15 @@ angle::Result ContextMtl::memoryBarrier(const gl::Context *context, GLbitfield b
 #endif
             break;
         default:
-            UNIMPLEMENTED();
-            return angle::Result::Stop;
+            // Be conservative: any other barrier bit combination widens to a full barrier.
+            scope = MTLBarrierScopeTextures | MTLBarrierScopeBuffers;
+#if TARGET_OS_OSX || TARGET_OS_MACCATALYST
+            if (getDisplay()->hasFragmentMemoryBarriers())
+            {
+                scope |= MTLBarrierScopeRenderTargets;
+            }
+#endif
+            break;
     }
     MTLRenderStages stages = MTLRenderStageVertex;
     if (getDisplay()->hasFragmentMemoryBarriers())

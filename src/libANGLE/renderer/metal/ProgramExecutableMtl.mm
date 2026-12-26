@@ -1341,7 +1341,8 @@ angle::Result ProgramExecutableMtl::bindShaderImages(
     {
         if (imageBinding.boundImageUnits.size() != 1)
         {
-            UNIMPLEMENTED();
+            // Array-of-images uniforms (image unit arrays) are not bound on Metal.
+            WARN() << "bindShaderImages: image unit arrays are not supported on Metal";
             continue;
         }
 
@@ -1366,7 +1367,8 @@ angle::Result ProgramExecutableMtl::bindShaderImages(
         TextureMtl *textureMtl = mtl::GetImpl(imageUnit.texture.get());
         if (imageUnit.layered)
         {
-            UNIMPLEMENTED();
+            // Only single-layer image bindings are supported on Metal.
+            WARN() << "bindShaderImages: layered image bindings are not supported on Metal";
             continue;
         }
         ANGLE_TRY(textureMtl->bindToShaderImage(

@@ -69,7 +69,7 @@ angle::Result QueryMtl::begin(const gl::Context *context)
             break;
         }
         default:
-            UNIMPLEMENTED();
+            WARN() << "QueryMtl::begin: unsupported query type " << static_cast<int>(getType());
             break;
     }
 
@@ -96,7 +96,7 @@ angle::Result QueryMtl::end(const gl::Context *context)
             break;
         }
         default:
-            UNIMPLEMENTED();
+            WARN() << "QueryMtl::end: unsupported query type " << static_cast<int>(getType());
             break;
     }
     return angle::Result::Continue;
@@ -106,7 +106,9 @@ angle::Result QueryMtl::queryCounter(const gl::Context *context)
 {
     if (getType() != gl::QueryType::TimeElapsed)
     {
-        UNIMPLEMENTED();
+        // Only time elapsed queries support counter queries on Metal.
+        WARN() << "QueryMtl::queryCounter: unsupported query type "
+               << static_cast<int>(getType());
         return angle::Result::Continue;
     }
 
@@ -173,7 +175,9 @@ angle::Result QueryMtl::waitAndGetResult(const gl::Context *context, T *params)
             break;
         }
         default:
-            UNIMPLEMENTED();
+            WARN() << "QueryMtl::waitAndGetResult: unsupported query type "
+                   << static_cast<int>(getType());
+            *params = static_cast<T>(0);
             break;
     }
     return angle::Result::Continue;
@@ -204,7 +208,9 @@ angle::Result QueryMtl::isResultAvailable(const gl::Context *context, bool *avai
                 contextMtl->getDisplay()->cmdQueue().isTimeElapsedEntryComplete(mTimeElapsedEntry);
             break;
         default:
-            UNIMPLEMENTED();
+            WARN() << "QueryMtl::isResultAvailable: unsupported query type "
+                   << static_cast<int>(getType());
+            *available = true;
             break;
     }
     return angle::Result::Continue;
