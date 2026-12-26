@@ -559,8 +559,12 @@ inline void ContextPrivateBlendFunc(PrivateState *privateState,
                                     GLenum sfactor,
                                     GLenum dfactor)
 {
-    privateState->setBlendFactors(sfactor, dfactor, sfactor, dfactor);
-    if (privateState->getExtensions().blendFuncExtendedEXT)
+    const bool changed = privateState->setBlendFactors(sfactor, dfactor, sfactor, dfactor);
+    if (ANGLE_LIKELY(!changed))
+    {
+        return;
+    }
+    if (ANGLE_UNLIKELY(privateState->getExtensions().blendFuncExtendedEXT))
     {
         privateStateCache->onBlendEquationOrFuncChange();
     }
@@ -587,8 +591,13 @@ inline void ContextPrivateBlendFuncSeparate(PrivateState *privateState,
                                             GLenum srcAlpha,
                                             GLenum dstAlpha)
 {
-    privateState->setBlendFactors(srcRGB, dstRGB, srcAlpha, dstAlpha);
-    if (privateState->getExtensions().blendFuncExtendedEXT)
+    const bool changed =
+        privateState->setBlendFactors(srcRGB, dstRGB, srcAlpha, dstAlpha);
+    if (ANGLE_LIKELY(!changed))
+    {
+        return;
+    }
+    if (ANGLE_UNLIKELY(privateState->getExtensions().blendFuncExtendedEXT))
     {
         privateStateCache->onBlendEquationOrFuncChange();
     }
