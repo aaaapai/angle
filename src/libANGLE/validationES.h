@@ -10,6 +10,7 @@
 #define LIBANGLE_VALIDATION_ES_H_
 
 #include "common/PackedEnums.h"
+#include "common/perf_tracker.h"
 #include "common/mathutil.h"
 #include "common/utilities.h"
 #include "libANGLE/Context.h"
@@ -1007,6 +1008,7 @@ ANGLE_INLINE bool ValidateDrawArraysCommonMulti(const Context *context,
                                                 GLsizei primcount,
                                                 bool &drawBaseValidated)
 {
+    ANGLE_PERF_SCOPE("Validation", "ValidateDrawArrays");
     if (ANGLE_UNLIKELY(first < 0))
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, err::kNegativeStart);
@@ -1156,6 +1158,7 @@ ANGLE_INLINE bool ValidateDrawElementsCommonMulti(const Context *context,
                                                   bool &elementsBaseValidated,
                                                   bool &drawBaseValidated)
 {
+    ANGLE_PERF_SCOPE("Validation", "ValidateDrawElements");
     if (ANGLE_UNLIKELY(
             !ValidateDrawElementsBaseMulti(context, entryPoint, mode, type, elementsBaseValidated)))
     {

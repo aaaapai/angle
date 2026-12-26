@@ -17,7 +17,7 @@
 
 用法：
   python3 scripts/gen_cmake.py --platform android|linux|ios --arch ARCH \
-      --mode release|debug|fastdebug --out CMakeLists.txt
+      --mode release|debug|fastdebug|release-benchmark --out CMakeLists.txt
 """
 
 import os
@@ -115,6 +115,8 @@ def parse_args(argv):
             ARCH = argv[i + 1]; i += 2
         elif a == "--mode":
             MODE = argv[i + 1]; i += 2
+            if MODE in ("benchmark", "releasebenchmark", "ReleaseBenchmark"):
+                MODE = "release-benchmark"
         elif a == "--out":
             OUT = argv[i + 1]; i += 2
         elif a == "--enable-cl":
@@ -132,14 +134,14 @@ def parse_args(argv):
             LIBCXX_UNSTABLE_CLI = "false"; i += 1
         elif a in ("-h", "--help"):
             log("usage: %s --platform android|linux|ios --arch ARCH "
-                "--mode release|debug|fastdebug --out CMakeLists.txt "
+                "--mode release|debug|fastdebug|release-benchmark --out CMakeLists.txt "
                 "[--libcxx-unstable true|false] [--enable-cl] [--frame-capture]" % sys.argv[0])
             sys.exit(0)
         else:
             log("未知参数: %s" % a, err=True)
             sys.exit(1)
 
-    if MODE not in ("release", "debug", "fastdebug"):
+    if MODE not in ("release", "debug", "fastdebug", "release-benchmark"):
         log("未知模式: %s" % MODE, err=True)
         sys.exit(1)
     if PLATFORM not in ("android", "linux", "ios"):
@@ -1013,6 +1015,8 @@ def collect_sources():
     add_gn_list("xxhash_sources")
 
     add_source("src/common/angle_version_info.cpp")
+    if MODE == "release-benchmark":
+        add_source("src/common/perf_tracker.cpp")
     add_source("src/common/gl_enum_utils.cpp")
     add_source("src/common/gl_enum_utils_autogen.cpp")
     if PLATFORM in ("linux", "android"):
@@ -1892,7 +1896,7 @@ def add_flags():
     # 调试/诊断向参数只在 debug/fastdebug 保留，release 不启用：
     # 栈变量 pattern 初始化、保留帧指针、未定义行为 trap 以及调试变量保留都会
     # 带来额外的运行时/代码生成开销，不应进入发布构建。
-    if MODE != "release":
+    if MODE in ("debug", "fastdebug"):
         gn_default_cflags += [
             "-mllvm=-instcombine-lower-dbg-declare=0",
             "-mllvm=-split-threshold-for-reg-with-hint=0",
@@ -1909,7 +1913,7 @@ def add_flags():
         gn_default_cflags.append("-mno-outline")
     if pbool("exclude_unwind_tables", False):
         gn_default_cflags += ["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"]
-    if MODE == "release":
+    if MODE in ("release", "release-benchmark"):
         gn_default_cflags.append("-g0")
     COMPILE_OPTS += [o for o in gn_default_cflags if o not in seen]
 
@@ -1975,8 +1979,10 @@ def gen_cmake(argv):
         "ANGLE_FEATURE_PROGRAM_CACHE=0", "ANGLE_FEATURE_GL_ANGLE_robustness=0",
         "GL_ANGLE_no_alias_multitexture=1",
     ]
-    if pbool("angle_assert_always_on", False) or MODE != "release":
+    if pbool("angle_assert_always_on", False) or MODE in ("debug", "fastdebug"):
         defines.append("ANGLE_ENABLE_ASSERTS=1")
+    if MODE == "release-benchmark":
+        defines.append("ANGLE_ENABLE_PERF_BENCHMARK=1")
     if pbool("is_debug", False):
         defines.append("ANGLE_GENERATE_SHADER_DEBUG_INFO")
     if EN_VULKAN == 1:
@@ -2210,7 +2216,7 @@ def gen_cmake(argv):
     w = out_lines.append
 
     cxxstd = 23 if pbool("use_cxx23", False) else 20
-    build_type = "Release" if MODE == "release" else "Debug"
+    build_type = "Release" if MODE in ("release", "release-benchmark") else "Debug"
     # 发布构建自动 strip 共享库；debug/fastdebug 默认保留调试符号。
     strip_release = pbool("enable_stripping", False) and pbool("strip_debug_info", False)
     libcxx_link_targets = ""

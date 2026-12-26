@@ -4,7 +4,7 @@
 #
 # 平台：android / linux / ios
 # 架构：arm64 / arm32 / x86 / x86_64
-# 模式：release / debug / fastdebug
+# 模式：release / debug / fastdebug / release-benchmark
 #
 # 与旧版 local_build.bash 的区别：
 #   * 不再使用 gclient / depot_tools / GN；
@@ -91,11 +91,14 @@ if [ $# -ge 1 ]; then
 else
   echo ""
   echo "选择构建模式:"
-  echo "  1) release   2) debug   3) fastdebug"
+  echo "  1) release   2) debug   3) fastdebug   4) release-benchmark"
+  echo "     (release-benchmark = release + 轻量性能追踪器，退出时输出汇总报告)"
   read -rp "输入编号 [1]: " _n
   MODE="${_n:-1}"
   case "$MODE" in
     1) MODE=release ;; 2) MODE=debug ;; 3) MODE=fastdebug ;;
+    4) MODE=release-benchmark ;;
+    release|debug|fastdebug|release-benchmark) ;;
     *) echo "无效选项"; exit 1 ;;
   esac
 fi
@@ -141,7 +144,7 @@ mkdir -p "$OBJ_DIR"
 cd "$OBJ_DIR"
 
 CMAKE_BUILD_TYPE=Release
-if [ "$MODE" != "release" ]; then
+if [ "$MODE" = "debug" ] || [ "$MODE" = "fastdebug" ]; then
   CMAKE_BUILD_TYPE=Debug
 fi
 

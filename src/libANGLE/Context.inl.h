@@ -12,6 +12,7 @@
 #define LIBANGLE_CONTEXT_INL_H_
 
 #include "libANGLE/Context.h"
+#include "common/perf_tracker.h"
 #include "libANGLE/GLES1Renderer.h"
 #include "libANGLE/renderer/ContextImpl.h"
 
@@ -205,6 +206,7 @@ ANGLE_INLINE angle::Result Context::syncDirtyObjects(const state::DirtyObjects &
 
 ANGLE_INLINE angle::Result Context::prepareForDraw(PrimitiveMode mode)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::prepareForDraw");
     if (isGLES1())
     {
         // Lazily create the fixed-function renderer only when compatibility mode is actually used;
@@ -224,6 +226,8 @@ ANGLE_INLINE angle::Result Context::prepareForDraw(PrimitiveMode mode)
 
 ANGLE_INLINE void Context::drawArrays(PrimitiveMode mode, GLint first, GLsizei count)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::drawArrays");
+    ANGLE_PERF_COUNTER("gl.drawCalls");
     // No-op if count draws no primitives for given mode
     if (noopDraw(mode, count))
     {
@@ -241,6 +245,8 @@ ANGLE_INLINE void Context::drawElements(PrimitiveMode mode,
                                         DrawElementsType type,
                                         const void *indices)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::drawElements");
+    ANGLE_PERF_COUNTER("gl.drawCalls");
     // No-op if count draws no primitives for given mode
     if (noopDraw(mode, count))
     {

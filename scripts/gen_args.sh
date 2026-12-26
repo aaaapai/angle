@@ -4,7 +4,7 @@
 #
 #   platform : android | ios | linux
 #   arch     : arm64 | arm64e | arm32 | x86 | x86_64
-#   mode     : release | debug | fastdebug
+#   mode     : release | debug | fastdebug | release-benchmark
 #   out-dir  : GN 输出目录名，例如 Android-arm64-fastdebug
 #
 # 流程：
@@ -47,7 +47,7 @@ fi
 
 # ---------- 参数校验 ----------
 case "$MODE" in
-  release|debug|fastdebug) ;;
+  release|debug|fastdebug|release-benchmark) ;;
   *) echo "[gen_args] 未知模式: $MODE" >&2; exit 1 ;;
 esac
 
@@ -79,7 +79,10 @@ mkdir -p "$(dirname "$OUT_FILE")"
 #  的差异（典型例子：iOS fastdebug 打开 Vulkan 验证层，而 platform-ios 默认关闭）。
 #  这两个 section 都可以不存在，匹配不到只是不生效，不影响其它 section。
 # ============================================================
-PRIORITY="platform-$PLATFORM-$ARCH_KEY,platform-$PLATFORM-$MODE,platform-$PLATFORM,mode-$MODE,arch-$ARCH_KEY,base"
+# release-benchmark 在 args.gn.in 中复用 mode-release 的配置段。
+MODE_KEY="$MODE"
+[ "$MODE" = "release-benchmark" ] && MODE_KEY="release"
+PRIORITY="platform-$PLATFORM-$ARCH_KEY,platform-$PLATFORM-$MODE,platform-$PLATFORM,mode-$MODE_KEY,arch-$ARCH_KEY,base"
 
 awk -v priority="$PRIORITY" '
 BEGIN {
@@ -276,7 +279,7 @@ find_clang_polly() {
   return 1
 }
 
-if [ "$MODE" = "release" ] && [ "$PLATFORM" != "ios" ]; then
+if [ "$MODE_KEY" = "release" ] && [ "$PLATFORM" != "ios" ]; then
   POLLY_PLUGIN="${POLLY_PLUGIN_PATH:-}"
   if [ -n "$POLLY_PLUGIN" ] && [ ! -f "$POLLY_PLUGIN" ]; then
     echo "[gen_args] [warn] POLLY_PLUGIN_PATH 不存在: $POLLY_PLUGIN" >&2

@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <limits>
 #include "common/system_utils.h"
+#include "common/perf_tracker.h"
 #include "libANGLE/renderer/vulkan/SyncVk.h"
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
 #include "vulkan/vulkan_core.h"
@@ -874,6 +875,7 @@ angle::Result CommandQueue::submitCommands(ErrorContext *context,
                                            const QueueSerial &submitQueueSerial,
                                            CommandsState &&commandsState)
 {
+    ANGLE_PERF_SCOPE("VulkanSubmit", "CommandQueue::submitCommands");
     ANGLE_TRACE_EVENT0("gpu.angle", "CommandQueue::submitCommands");
     std::lock_guard<angle::SimpleMutex> lock(mQueueSubmitMutex);
     Renderer *renderer = context->getRenderer();
@@ -987,6 +989,8 @@ angle::Result CommandQueue::queueSubmitLocked(ErrorContext *context,
                                               DeviceScoped<CommandBatch> &commandBatch,
                                               const QueueSerial &submitQueueSerial)
 {
+    ANGLE_PERF_SCOPE("VulkanSubmit", "vkQueueSubmit");
+    ANGLE_PERF_COUNTER("vk.queueSubmits");
     ANGLE_TRACE_EVENT0("gpu.angle", "CommandQueue::queueSubmitLocked");
     Renderer *renderer = context->getRenderer();
 
@@ -1156,6 +1160,8 @@ angle::Result CommandQueue::finishOneCommandBatch(ErrorContext *context,
                                                   uint64_t timeout,
                                                   std::unique_lock<angle::SimpleMutex> *lock)
 {
+    ANGLE_PERF_SCOPE("VulkanSync", "CommandQueue::finishOneCommandBatch");
+    ANGLE_PERF_COUNTER("vk.fenceWaits");
     ASSERT(!mInFlightCommands.empty());
     ASSERT(lock->owns_lock());
 

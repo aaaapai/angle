@@ -11,6 +11,7 @@
 #include "common/unsafe_buffers.h"
 
 #include "libANGLE/Context.h"
+#include "common/perf_tracker.h"
 #include "libANGLE/Context.inl.h"
 #include "libANGLE/Framebuffer.h"
 #include "libANGLE/PixelLocalStorage.h"
@@ -298,11 +299,13 @@ SemaphoreImpl *ContextGL::createSemaphore()
 
 angle::Result ContextGL::flush(const gl::Context *context)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::flush");
     return mRenderer->flush();
 }
 
 angle::Result ContextGL::finish(const gl::Context *context)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::finish");
     return mRenderer->finish();
 }
 
@@ -395,6 +398,7 @@ angle::Result ContextGL::drawArrays(const gl::Context *context,
                                     GLint first,
                                     GLsizei count)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::drawArrays");
     const gl::ProgramExecutable *executable = context->getState().getProgramExecutable();
     const GLsizei instanceCount             = GetDrawAdjustedInstanceCount(executable);
 
@@ -421,6 +425,7 @@ angle::Result ContextGL::drawArraysInstanced(const gl::Context *context,
                                              GLsizei count,
                                              GLsizei instanceCount)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::drawArraysInstanced");
     const gl::ProgramExecutable *executable = context->getState().getProgramExecutable();
     const GLsizei adjustedInstanceCount =
         GetInstancedDrawAdjustedInstanceCount(executable, instanceCount);
@@ -560,6 +565,7 @@ angle::Result ContextGL::drawElements(const gl::Context *context,
                                       gl::DrawElementsType type,
                                       const void *indices)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::drawElements");
     const gl::State &glState                = context->getState();
     const gl::ProgramExecutable *executable = glState.getProgramExecutable();
     const GLsizei instanceCount             = GetDrawAdjustedInstanceCount(executable);
@@ -622,6 +628,7 @@ angle::Result ContextGL::drawElementsInstanced(const gl::Context *context,
                                                const void *indices,
                                                GLsizei instances)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "ContextGL::drawElementsInstanced");
     const gl::ProgramExecutable *executable = context->getState().getProgramExecutable();
     const GLsizei adjustedInstanceCount =
         GetInstancedDrawAdjustedInstanceCount(executable, instances);

@@ -12,6 +12,7 @@
 #include "angle_gl.h"
 
 #include "common/BinaryStream.h"
+#include "common/perf_tracker.h"
 #include "common/CompiledShaderState.h"
 #include "common/PackedEnums.h"
 #include "common/angle_version_info.h"
@@ -1310,6 +1311,8 @@ ShCompileOptions TCompiler::adjustOptions(const ShCompileOptions &compileOptions
 bool TCompiler::compile(angle::Span<const char *const> shaderStrings,
                         const ShCompileOptions &compileOptionsIn)
 {
+    ANGLE_PERF_SCOPE("Translator", "TCompiler::compile");
+    ANGLE_PERF_COUNTER("shader.compiles");
 #if defined(ANGLE_FUZZER_CORPUS_OUTPUT_DIR)
     DumpFuzzerCase(shaderStrings.data(), shaderStrings.size(), mShaderType, mShaderSpec,
                    mOutputType, compileOptionsIn);

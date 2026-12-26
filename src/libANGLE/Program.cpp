@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "common/angle_version_info.h"
+#include "common/perf_tracker.h"
 #include "common/bitset_utils.h"
 #include "common/debug.h"
 #include "common/platform.h"
@@ -999,6 +1000,8 @@ void Program::syncExecutableOnSuccessfulLink()
 
 angle::Result Program::link(const Context *context, angle::JobResultExpectancy resultExpectancy)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Program::link");
+    ANGLE_PERF_COUNTER("program.links");
     auto *platform   = ANGLEPlatformCurrent();
     double startTime = platform->currentTime(platform);
 
