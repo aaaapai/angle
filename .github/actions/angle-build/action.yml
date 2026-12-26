@@ -15,6 +15,10 @@ inputs:
     description: 'Glob of files/directories to upload, relative to the out-dir'
     required: false
     default: '*.so'
+  use-cache:
+    description: 'Whether to restore and save CI caches'
+    required: false
+    default: 'true'
 
 runs:
   using: 'composite'
@@ -40,6 +44,7 @@ runs:
 
     - name: Cache depot_tools
       id: cache-depot-tools
+      if: inputs.use-cache == 'true'
       uses: actions/cache@main
       with:
         path: |
@@ -51,9 +56,9 @@ runs:
           build/linux
           third_party/rust-toolchain
           tools/glslang
-        key: depot-tools-${{ runner.os }}-${{ inputs.platform }}-v2
+        key: depot-tools-${{ runner.os }}-${{ runner.arch }}-${{ inputs.platform }}-v2
         restore-keys: |
-          depot-tools-${{ runner.os }}-${{ inputs.platform }}-
+          depot-tools-${{ runner.os }}-${{ runner.arch }}-${{ inputs.platform }}-
 
     - name: Setup depot_tools
       if: steps.cache-depot-tools.outputs.cache-hit != 'true'
@@ -88,12 +93,12 @@ runs:
     - name: ccache
       uses: hendrikmuhs/ccache-action@main
       with:
-        key: angle-ccache-${{ runner.os }}-${{ inputs.platform }}-${{ inputs.arch }}
+        key: angle-ccache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.platform }}-${{ inputs.arch }}
         max-size: '3G'
         update-package-index: false
-        restore: true
+        restore: ${{ inputs.use-cache == 'true' }}
         variant: 'ccache'
-        save: true
+        save: ${{ inputs.use-cache == 'true' }}
         append-timestamp: true
         install: 'yes'
         job-summary: 'CCache Statistics'

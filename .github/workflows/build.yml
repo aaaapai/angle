@@ -33,6 +33,14 @@ on:
           - 'arm64-fastdebug'
           - 'x86_64-fastdebug'
           - 'all'
+      ios_runner:
+        description: 'macOS runner for iOS builds (macos-15-intel disables caching)'
+        required: true
+        default: 'macos-15'
+        type: choice
+        options:
+          - 'macos-15'
+          - 'macos-15-intel'
       linux_arch:
         description: 'Linux architectures (ignored unless platform is linux or all)'
         required: true
@@ -44,7 +52,7 @@ on:
           - 'all'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.platform }}-${{ inputs.android_arch }}-${{ inputs.ios_arch }}-${{ inputs.linux_arch }}
+  group: ${{ github.workflow }}-${{ inputs.platform }}-${{ inputs.android_arch }}-${{ inputs.ios_arch }}-${{ inputs.ios_runner }}-${{ inputs.linux_arch }}
   cancel-in-progress: true
 
 jobs:
@@ -88,7 +96,7 @@ jobs:
 
   ios:
     if: ${{ inputs.platform == 'ios' || inputs.platform == 'all' }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.ios_runner }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
@@ -104,3 +112,4 @@ jobs:
           arch: ${{ matrix.arch }}
           out-dir: ios-${{ matrix.arch }}
           upload-path: '*.framework'
+          use-cache: ${{ inputs.ios_runner != 'macos-15-intel' }}
