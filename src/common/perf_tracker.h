@@ -17,6 +17,7 @@
 //     ANGLE_PERF_ENABLE=0|1     是否启用追踪（默认启用）
 //     ANGLE_PERF_REPORT=<path>  报告输出文件（默认输出到 stderr；"1"/"stderr" 也输出到 stderr）
 //     ANGLE_PERF_TOP=<N>        按耗时排序输出的作用域条数（默认 40）
+//     ANGLE_PERF_INTERVAL=<N>   每隔 N 秒输出一次累计汇总（默认 5；<=0 关闭定时输出）
 //
 
 #ifndef COMMON_PERF_TRACKER_H_

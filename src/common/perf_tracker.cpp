@@ -19,6 +19,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -57,13 +58,21 @@ std::atomic<Counter *> gCounters{nullptr};
 std::atomic<bool> gEnabled{false};
 std::once_flag gInitFlag;
 
-// Report() can be triggered both by Display::terminate() and atexit.  It must not be a
-// once-only dump: a transient display can terminate early (e.g. during renderer probing), and
-// a one-shot guard would swallow the summary for the real application display later.  Instead
-// remember the last reported snapshot signature and only skip truly unchanged reports.
-std::mutex gReportMutex;
+// Report() can be triggered by the periodic reporter, Display::terminate() and atexit.  It must
+// not be a once-only dump: a transient display can terminate early (e.g. during renderer
+// probing), and a one-shot guard would swallow the summary for the real application display
+// later.  Instead remember the last reported snapshot signature and only skip truly unchanged
+// reports.
+std::atomic<bool> gShuttingDown{false};
 bool gHasReported       = false;
 uint64_t gLastReportSig = 0;
+
+// Intentionally leaked so the periodic reporter can still use it during process teardown.
+std::mutex &ReportMutex()
+{
+    static std::mutex *mutex = new std::mutex();
+    return *mutex;
+}
 
 struct CpuTimes
 {
@@ -221,7 +230,43 @@ bool EnvDisabled()
 
 void ReportAtExit()
 {
+    gShuttingDown.store(true, std::memory_order_relaxed);
     Report();
+}
+
+uint64_t PeriodicIntervalMs()
+{
+    const char *env = getenv("ANGLE_PERF_INTERVAL");
+    if (env == nullptr || env[0] == '\0')
+    {
+        return 5000;
+    }
+    const long seconds = strtol(env, nullptr, 10);
+    if (seconds <= 0)
+    {
+        return 0;
+    }
+    return static_cast<uint64_t>(seconds) * 1000ull;
+}
+
+void PeriodicReportLoop(uint64_t intervalMs)
+{
+    while (!gShuttingDown.load(std::memory_order_relaxed))
+    {
+        // Sleep in short slices so teardown is not delayed by the full interval.
+        uint64_t remainingMs = intervalMs;
+        while (remainingMs > 0 && !gShuttingDown.load(std::memory_order_relaxed))
+        {
+            const uint64_t sliceMs = remainingMs < 200 ? remainingMs : 200;
+            std::this_thread::sleep_for(std::chrono::milliseconds(sliceMs));
+            remainingMs -= sliceMs;
+        }
+        if (gShuttingDown.load(std::memory_order_relaxed))
+        {
+            break;
+        }
+        Report();
+    }
 }
 
 void EnsureInit()
@@ -233,6 +278,12 @@ void EnsureInit()
         gStart.mem         = ReadMemoryStats();
         gStart.gpuBusyNs   = ReadGpuBusyNs();
         std::atexit(ReportAtExit);
+
+        const uint64_t intervalMs = PeriodicIntervalMs();
+        if (gEnabled.load(std::memory_order_relaxed) && intervalMs > 0)
+        {
+            std::thread(PeriodicReportLoop, intervalMs).detach();
+        }
     });
 }
 
@@ -395,7 +446,7 @@ uint64_t SnapshotSignature()
 
 void Report()
 {
-    std::lock_guard<std::mutex> lock(gReportMutex);
+    std::lock_guard<std::mutex> lock(ReportMutex());
     if (!gEnabled.load(std::memory_order_relaxed))
     {
         return;
