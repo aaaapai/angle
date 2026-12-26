@@ -983,7 +983,6 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     // Drives the self-paced submission policy: batches are submitted when the queue is observed
     // drained, so the batch size adapts to the measured GPU/CPU speed ratio with no render pass
     // count or command count thresholds.
-    angle::Result isGpuQueueDrained(bool *drainedOut);
     void UpdateOutsideSerialReserve();
 
     angle::Result onFrameBoundary(const gl::Context *contextGL);
@@ -1819,6 +1818,20 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     // The size of copy commands issued between buffers and images. Used to submit the command
     // buffer for the outside render pass.
     VkDeviceSize mEstimatedPendingImageGarbageSize;
+
+    // The number of render passes since the last submission of all commands.
+    VkDeviceSize mRenderPassCountSinceSubmit;
+
+    // Adaptive submission budget in render passes.  Resets to 1 at every frame boundary (submit
+    // the first render pass early so the GPU starts working while the CPU records the rest of the
+    // frame) and doubles after every automatic budget-triggered submission so long frames coalesce
+    // into fewer, larger submissions.  This replaces manually tuned fixed render-pass/command
+    // count thresholds.
+    uint32_t mRenderPassBatchBudget;
+
+    // Render-pass write commands accumulated since the last submission, used together with the
+    // adaptive budget to trigger submission at draw time and at FBO boundaries.
+    size_t mCommandsPendingSubmissionCount;
 
     // Self-sizing reservation of queue serials for outside-render-pass command buffers.  Outside
     // commands flushed while a render pass is open must have a smaller serial than the render pass,

@@ -147,8 +147,6 @@ constexpr angle::PackedEnumMap<QueueSubmitReason, const char *> kQueueSubmitReas
      "Queue submission imminent due to exceeding the threshold for render pass command count"},
     {QueueSubmitReason::RenderPassCommandLimitReached,
      "Queue submission imminent due to exceeding write command limit at draw time"},
-    {QueueSubmitReason::PacingGpuQueueDrained,
-     "Queue submission due to GPU queue drain at render pass boundary (self-paced submission)"},
     {QueueSubmitReason::BufferToImageUpdateLimitReached,
      "Queue submission imminent due to exceeding buffer-to-image update size limit"},
     {QueueSubmitReason::ForceSubmitStagedTexture,

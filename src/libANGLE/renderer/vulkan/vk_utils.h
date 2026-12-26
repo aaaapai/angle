@@ -24,6 +24,7 @@
 #include "common/backtrace_utils.h"
 #include "common/debug.h"
 #include "common/span.h"
+#include "common/spirv/spirv_types.h"
 #include "libANGLE/Error.h"
 #include "libANGLE/Observer.h"
 #include "libANGLE/angletypes.h"
@@ -1238,10 +1239,18 @@ class Recycler final : angle::NonCopyable
 using ShaderModulePtr = SharedPtr<ShaderModule>;
 using ShaderModuleMap = gl::ShaderMap<ShaderModulePtr>;
 
+// Returns a minimal valid SPIR-V module for |shaderType|: an empty "main" with no inputs, outputs
+// or side effects.  Used as a last-resort substitute when a linked shader stage has no compiled
+// binary, so that vkCreateShaderModule() is never called with codeSize == 0.
+const angle::spirv::Blob &GetEmptyShaderSpirv(gl::ShaderType shaderType);
+
+// Creates a Vulkan shader module from |shaderCode|.  If |shaderCode| is empty, an empty fallback
+// shader for |fallbackShaderType| is created instead (never a zero-sized module).
 angle::Result InitShaderModule(ErrorContext *context,
                                ShaderModulePtr *shaderModulePtr,
                                const uint32_t *shaderCode,
-                               size_t shaderCodeSize);
+                               size_t shaderCodeSize,
+                               gl::ShaderType fallbackShaderType = gl::ShaderType::InvalidEnum);
 
 void MakeDebugUtilsLabel(GLenum source, const char *marker, VkDebugUtilsLabelEXT *label);
 
@@ -1823,10 +1832,6 @@ enum class QueueSubmitReason
     // In case of reaching the render pass limit in the command buffer, it should be submitted.
     RenderPassCountLimitReached,
     RenderPassCommandLimitReached,
-
-    // The GPU queue was observed drained at a render pass boundary; the accumulated commands are
-    // submitted so the device keeps working while the CPU records subsequent render passes.
-    PacingGpuQueueDrained,
 
     // Outside command buffer submission
     BufferToImageUpdateLimitReached,
