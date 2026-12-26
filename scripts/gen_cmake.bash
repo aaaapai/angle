@@ -1097,10 +1097,11 @@ fetch_deps() {
   }
 
   # ---- URL 映射 ----
-  local MAPPED_URL="" MAPPED_IS_GH=0
+  local MAPPED_URL="" MAPPED_IS_GH=0 MAPPED_SPARSE_SUBDIR=""
   map_url_to_github() {
     local u="$1"
     MAPPED_IS_GH=0
+    MAPPED_SPARSE_SUBDIR=""
     if [[ "$u" == https://github.com/* ]]; then
       MAPPED_URL="$u"
       MAPPED_IS_GH=1
@@ -1109,10 +1110,11 @@ fetch_deps() {
     if [[ "$u" =~ ^https://chromium\.googlesource\.com/external/github\.com/(.+)$ ]]; then
       local p="${BASH_REMATCH[1]}"
       p="${p%.git}"
-      # Chromium 的 llvm-project/<subproject> 镜像仓库按 pinned SHA 拉取，
-      # 不能映射到 llvm-project 单体仓库的默认分支。
+      # Chromium 的 llvm-project/<subproject> 指向 llvm-project 单体仓库的
+      # 对应子目录；走 GitHub partial clone + sparse-checkout，只拉该子目录。
       if [[ "$p" == llvm/llvm-project/* ]]; then
-        MAPPED_URL="$u"
+        MAPPED_URL="https://github.com/llvm/llvm-project.git"
+        MAPPED_SPARSE_SUBDIR="${p#llvm/llvm-project/}"
         MAPPED_IS_GH=0
       else
         MAPPED_URL="https://github.com/${p}.git"
@@ -1269,8 +1271,51 @@ fetch_deps() {
     return 0
   }
 
+  # LLVM 单体仓库 partial clone：只检出指定子目录，避免完整克隆 llvm-project。
+  clone_llvm_sparse() {
+    local p="$1" u="$2" sha="$3" subdir="$4"
+    local full="$REPO_ROOT/$p"
+    if [ -e "$full/.git" ] && [ -n "$(ls -A "$full" 2>/dev/null)" ] && \
+       [ "$(git -C "$full" rev-parse HEAD 2>/dev/null || true)" = "$sha" ]; then
+      echo "[skip] $p 已是 ${sha:0:10} (sparse:$subdir)"
+      git config "submodule.$p.ignore" all >/dev/null 2>&1 || true
+      return 0
+    fi
+
+    rm -rf "$full"
+    mkdir -p "$full"
+    echo "[sparse] $p <- $u @ ${sha:0:10} ($subdir)"
+    git -C "$full" init -q
+    git -C "$full" remote add origin "$u"
+    git -C "$full" config remote.origin.promisor true
+    git -C "$full" config remote.origin.partialclonefilter blob:none
+    git -C "$full" config core.sparseCheckout true
+    mkdir -p "$full/.git/info"
+    printf '/%s/\n' "$subdir" > "$full/.git/info/sparse-checkout"
+
+    if ! git -C "$full" fetch --depth 1 --filter=blob:none origin "$sha" >/dev/null 2>&1; then
+      if ! git -C "$full" fetch --filter=blob:none origin "$sha" >/dev/null 2>&1; then
+        echo "[fail] $p: sparse fetch 失败" >&2
+        return 1
+      fi
+    fi
+    if ! git -C "$full" checkout -q -f "$sha" >/dev/null 2>&1; then
+      echo "[fail] $p: sparse checkout 失败" >&2
+      return 1
+    fi
+    git config "submodule.$p.ignore" all >/dev/null 2>&1 || true
+    echo "[ok] $p @ ${sha:0:10} ($subdir, sparse)"
+    return 0
+  }
+
   # ---- 计算待拉取列表 ----
-  local -a SEL_PATH=() SEL_URL=() SEL_SHA=() SEL_GH=()
+  local LLVM_PROJECT_URL="https://github.com/llvm/llvm-project.git"
+  local LLVM_PROJECT_SHA
+  LLVM_PROJECT_SHA=$(pinned_sha "third_party/llvm/src" 2>/dev/null || true)
+  if [ -z "$LLVM_PROJECT_SHA" ] && [ -f DEPS ]; then
+    LLVM_PROJECT_SHA=$(sed -n 's#.*external/github.com/llvm/llvm-project@\([0-9a-f]*\)'"'"'.*#\1#p' DEPS | head -1)
+  fi
+  local -a SEL_PATH=() SEL_URL=() SEL_SHA=() SEL_GH=() SEL_SPARSE=()
   local -a all_paths=()
   local _mod_key
   while IFS= read -r _mod_key; do
@@ -1289,7 +1334,13 @@ fetch_deps() {
     local _mod_url=""
     if assoc_get MOD_URL "$path"; then _mod_url="$ASSOC_VALUE"; fi
     map_url_to_github "$_mod_url"
-    if [ "$MAPPED_IS_GH" = 1 ]; then
+    if [ -n "$MAPPED_SPARSE_SUBDIR" ]; then
+      if [ -z "$LLVM_PROJECT_SHA" ]; then
+        echo "[skip] $path: DEPS 中无 llvm-project pinned SHA"
+        continue
+      fi
+      sha="$LLVM_PROJECT_SHA"
+    elif [ "$MAPPED_IS_GH" = 1 ]; then
       sha="default"
     else
       if ! sha=$(pinned_sha "$path"); then
@@ -1301,13 +1352,17 @@ fetch_deps() {
     SEL_URL[$idx]="$MAPPED_URL"
     SEL_SHA[$idx]="$sha"
     SEL_GH[$idx]="$MAPPED_IS_GH"
+    SEL_SPARSE[$idx]="$MAPPED_SPARSE_SUBDIR"
     idx=$((idx + 1))
   done
 
   echo "=== 计划拉取 ${idx} 个 submodule (platform=${PLATFORM} arch=${ARCH} mode=${MODE}) ==="
   local i tag
   for ((i = 0; i < idx; i++)); do
-    if [ "${SEL_GH[$i]}" = 1 ]; then
+    if [ -n "${SEL_SPARSE[$i]}" ]; then
+      tag="sparse"
+      printf '  [%s] %-44s %-8s %s (%s)\n' "$tag" "${SEL_PATH[$i]}" "${SEL_SHA[$i]:0:10}" "${SEL_URL[$i]}" "${SEL_SPARSE[$i]}"
+    elif [ "${SEL_GH[$i]}" = 1 ]; then
       tag="github"
       printf '  [%s] %-44s %-8s %s\n' "$tag" "${SEL_PATH[$i]}" "main" "${SEL_URL[$i]}"
     else
@@ -1323,7 +1378,13 @@ fetch_deps() {
   local ok=0 failed=0
   for ((i = 0; i < idx; i++)); do
     path="${SEL_PATH[$i]}"; url="${SEL_URL[$i]}"; sha="${SEL_SHA[$i]}"
-    if [ "${SEL_GH[$i]}" = 1 ]; then
+    if [ -n "${SEL_SPARSE[$i]}" ]; then
+      if clone_llvm_sparse "$path" "$url" "$sha" "${SEL_SPARSE[$i]}"; then
+        ok=$((ok + 1))
+      else
+        failed=$((failed + 1))
+      fi
+    elif [ "${SEL_GH[$i]}" = 1 ]; then
       if clone_github_default "$path" "$url"; then
         ok=$((ok + 1))
       else
