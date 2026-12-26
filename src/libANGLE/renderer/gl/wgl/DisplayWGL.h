@@ -10,7 +10,6 @@
 #define LIBANGLE_RENDERER_GL_WGL_DISPLAYWGL_H_
 
 #include <thread>
-#include <unordered_map>
 
 #include "common/SimpleMutex.h"
 #include "libANGLE/renderer/gl/DisplayGL.h"

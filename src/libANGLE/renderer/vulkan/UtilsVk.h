@@ -29,6 +29,7 @@
 
 #include <array>
 
+#include "common/hash_containers.h"
 #include "common/span.h"
 #include "libANGLE/renderer/vulkan/BufferVk.h"
 #include "libANGLE/renderer/vulkan/vk_cache_utils.h"
@@ -712,10 +713,10 @@ class UtilsVk : angle::NonCopyable
     angle::PackedEnumMap<Function, vk::PipelineLayoutPtr> mPipelineLayouts;
     angle::PackedEnumMap<Function, vk::DynamicDescriptorPool> mDescriptorPools;
 
-    std::unordered_map<vk::SamplerDesc, vk::DescriptorSetLayoutPointerArray>
+    angle::HashMap<vk::SamplerDesc, vk::DescriptorSetLayoutPointerArray>
         mImageCopyWithSamplerDescriptorSetLayouts;
-    std::unordered_map<vk::SamplerDesc, vk::PipelineLayoutPtr> mImageCopyWithSamplerPipelineLayouts;
-    std::unordered_map<vk::SamplerDesc, vk::DynamicDescriptorPool>
+    angle::HashMap<vk::SamplerDesc, vk::PipelineLayoutPtr> mImageCopyWithSamplerPipelineLayouts;
+    angle::HashMap<vk::SamplerDesc, vk::DynamicDescriptorPool>
         mImageCopyWithSamplerDescriptorPools;
 
     std::array<ComputeShaderProgramAndPipelines, vk::InternalShader::ConvertIndex_comp::kArrayLen>
@@ -734,6 +735,8 @@ class UtilsVk : angle::NonCopyable
     std::array<GraphicsShaderProgramAndPipelines, vk::InternalShader::ImageCopy_frag::kArrayLen>
         mImageCopy;
     GraphicsShaderProgramAndPipelines mImageCopyFloat;
+    // Note: std::unordered_map is used because GraphicsShaderProgramAndPipelines (which holds
+    // vk::ShaderProgramHelper) is not swappable/movable as required by ska::flat_hash_map.
     std::unordered_map<vk::SamplerDesc, GraphicsShaderProgramAndPipelines> mImageCopyWithSampler;
     std::array<ComputeShaderProgramAndPipelines,
                vk::InternalShader::CopyImageToBuffer_comp::kArrayLen>
@@ -754,7 +757,7 @@ class UtilsVk : angle::NonCopyable
 
     // Unresolve shaders are special as they are generated on the fly due to the large number of
     // combinations.
-    std::unordered_map<uint32_t, vk::ShaderModulePtr> mUnresolveFragShaders;
+    angle::HashMap<uint32_t, vk::ShaderModulePtr> mUnresolveFragShaders;
     std::unordered_map<uint32_t, GraphicsShaderProgramAndPipelines> mUnresolve;
 
     ComputeShaderProgramAndPipelines mGenerateFragmentShadingRateAttachment;

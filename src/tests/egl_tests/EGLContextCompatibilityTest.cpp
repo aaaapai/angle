@@ -15,6 +15,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "common/hash_containers.h"
 #include "common/debug.h"
 #include "test_utils/ANGLETest.h"
 #include "test_utils/angle_test_configs.h"
@@ -524,7 +525,7 @@ void RegisterContextCompatibilityTests()
         std::string rendererName = GetRendererName(renderer);
 
         {
-            std::unordered_set<std::string> configNameSet;
+            angle::HashSet<std::string> configNameSet;
 
             for (EGLConfig config : GetConfigs(display))
             {

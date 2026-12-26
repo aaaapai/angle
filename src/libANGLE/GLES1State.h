@@ -10,7 +10,6 @@
 #ifndef LIBANGLE_GLES1STATE_H_
 #define LIBANGLE_GLES1STATE_H_
 
-#include <unordered_set>
 
 #include "common/FixedVector.h"
 #include "common/angleutils.h"
