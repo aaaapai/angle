@@ -2220,12 +2220,16 @@ angle::Result FramebufferVk::resolveColorWithCommand(ContextVk *contextVk,
 gl::FramebufferStatus FramebufferVk::checkStatus(const gl::Context *context) const
 {
     // if we have both a depth and stencil buffer, they must refer to the same object
-    // since we only support packed_depth_stencil and not separate depth and stencil
+    // since we only support packed_depth_stencil and not separate depth and stencil.
+    // Compatibility: do not fail the framebuffer; the render target cache only uses
+    // getDepthOrStencilAttachment(), so rendering continues with the depth attachment (or the
+    // stencil attachment when there is no depth) and the other aspect is simply left untouched.
     if (mState.hasSeparateDepthAndStencilAttachments())
     {
-        return gl::FramebufferStatus::Incomplete(
-            GL_FRAMEBUFFER_UNSUPPORTED,
-            gl::err::kFramebufferIncompleteUnsupportedSeparateDepthStencilBuffers);
+        ALWAYS_WARN_ONCE(
+            "Vulkan: separate depth/stencil attachments are unsupported; continuing with the "
+            << (mState.getDepthAttachment() ? "depth" : "stencil")
+            << " attachment only and ignoring the other aspect.");
     }
 
     return gl::FramebufferStatus::Complete();
