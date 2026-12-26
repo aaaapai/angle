@@ -6,7 +6,7 @@ inputs:
     description: 'android | linux | ios'
     required: true
   arch:
-    description: 'Target architecture (arm64, arm32, x86, x86_64, arm64-fastdebug, x86_64-debug)'
+    description: 'Target architecture (arm64, arm32, x86, x86_64; optional -fastdebug/-debug/-release-benchmark suffix)'
     required: true
   out-dir:
     description: 'Output directory name'
@@ -34,6 +34,9 @@ runs:
         if [[ "$ARCH_IN" == *-fastdebug ]]; then
           ARCH="${ARCH_IN%-fastdebug}"
           MODE=fastdebug
+        elif [[ "$ARCH_IN" == *-release-benchmark ]]; then
+          ARCH="${ARCH_IN%-release-benchmark}"
+          MODE=release-benchmark
         elif [[ "$ARCH_IN" == *-debug ]]; then
           ARCH="${ARCH_IN%-debug}"
           MODE=debug
@@ -96,9 +99,9 @@ runs:
         mkdir -p "$OUT/obj"
         cd "$OUT/obj"
 
-        BUILD_TYPE=Release
-        if [ "$MODE" != "release" ]; then
-          BUILD_TYPE=Debug
+        BUILD_TYPE=Debug
+        if [ "$MODE" = "release" ] || [ "$MODE" = "release-benchmark" ]; then
+          BUILD_TYPE=Release
         fi
 
         case "${{ inputs.platform }}" in
