@@ -236,18 +236,14 @@ int GetAndroidSDKVersion();
 // frameworks/native/opengl/libs/EGL/egl_cache.cpp.
 struct AndroidBlobCacheProperties
 {
-    // The debug property overrides the read-only one when it is set.  Multifile is off by default.
-    bool isMultifileEnabled() const
-    {
-        return debugMultifileEnabled.value_or(multifileEnabled.value_or(false));
-    }
+    // Multifile is enabled by default.
+    bool isMultifileEnabled() const { return multifileEnabled.value_or(true); }
 
     // Each property is empty when it is unset or does not parse: a boolean, as
     // android::base::GetBoolProperty() reads it, for the multifile properties, and an integer for
     // the limits.
-    std::optional<bool> multifileEnabled;        // ro.egl.blobcache.multifile
-    std::optional<bool> debugMultifileEnabled;   // debug.egl.blobcache.multifile
-    std::optional<int64_t> multifileLimit;       // ro.egl.blobcache.multifile_limit
+    std::optional<bool> multifileEnabled;    // ANGLE_EGL_BLOBCACHE_MULTIFILE
+    std::optional<int64_t> multifileLimit;   // ro.egl.blobcache.multifile_limit
     std::optional<int64_t> debugMultifileLimit;  // debug.egl.blobcache.multifile_limit
 };
 AndroidBlobCacheProperties GetAndroidBlobCacheProperties();

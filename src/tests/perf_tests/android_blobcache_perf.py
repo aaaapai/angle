@@ -247,11 +247,6 @@ def main():
     if not android_helper.IsAndroid():
         sys.exit(
             f'{SUITE} here is not built for Android; run this from an Android build directory')
-    if not args.test_blob_cache and 'true' not in (
-            adb_shell('getprop debug.egl.blobcache.multifile'),
-            adb_shell('getprop ro.egl.blobcache.multifile')):
-        sys.exit('The multifile blob cache is off; turn it on with\n'
-                 '  adb shell setprop debug.egl.blobcache.multifile true')
     # Installs the test APK unless it's already there, and creates the directories it needs
     android_helper.PrepareTestSuite(SUITE)
 

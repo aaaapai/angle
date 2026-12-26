@@ -53,7 +53,8 @@ struct Counter
 Site *GetSite(const char *category, const char *name);
 Counter *GetCounter(const char *name);
 
-// 立即输出当前汇总报告（正常由进程退出时的 atexit 自动调用）。
+// 立即输出当前汇总报告（由 Display::terminate 与进程退出时的 atexit 自动调用；
+// 若自上次输出后没有新的统计活动则跳过，避免重复输出）。
 void Report();
 
 #if defined(ANGLE_ENABLE_PERF_BENCHMARK)

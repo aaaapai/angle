@@ -648,9 +648,9 @@ uint32_t GetAndroidUserId()
 #endif
 }
 
-// Android's multifile blob cache directory, named as libEGL names it.  It lives in the test
-// package's cache directory in device encrypted storage, and every ANGLE test APK is
-// com.android.angle.test.
+// Android's multifile blob cache directory, named as libEGL names it.  It lives in the app's
+// cache directory, which the framework exposes to native code as TMPDIR (and which every ANGLE
+// test APK maps to com.android.angle.test).
 std::filesystem::path GetAndroidBlobCacheDir()
 {
     std::string suffix;
@@ -660,8 +660,16 @@ std::filesystem::path GetAndroidBlobCacheDir()
     {
         suffix = debugSuffix;
     }
-    return "/data/user_de/" + std::to_string(GetAndroidUserId()) +
-           "/com.android.angle.test/cache/com.android.opengl.shaders_cache.multifile" + suffix;
+
+    const Optional<std::string> tempDir = angle::GetTempDirectory();
+    if (!tempDir.valid())
+    {
+        WARN() << "TMPDIR is not set; using the app's device encrypted cache directory";
+        return "/data/user_de/" + std::to_string(GetAndroidUserId()) +
+               "/com.android.angle.test/cache/com.android.opengl.shaders_cache.multifile" + suffix;
+    }
+    return std::filesystem::path(tempDir.value()) /
+           ("com.android.opengl.shaders_cache.multifile" + suffix);
 }
 
 // Drops a file from the kernel's page cache, so that it's next read from storage.  Sets

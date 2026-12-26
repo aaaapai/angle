@@ -14,6 +14,7 @@
 #include "common/android_util.h"
 #include "common/platform.h"
 #include "common/string_utils.h"
+#include "common/system_utils.h"
 #include "gpu_info_util/SystemInfo.h"
 
 #if defined(ANGLE_PLATFORM_LINUX)
@@ -303,13 +304,8 @@ int GetAndroidSDKVersion()
 namespace
 {
 // Accepts the same values as android::base::GetBoolProperty().
-std::optional<bool> GetBoolProperty(const char *name)
+std::optional<bool> ParseBoolValue(const std::string &value)
 {
-    std::string value;
-    if (!angle::android::GetSystemProperty(name, &value))
-    {
-        return std::nullopt;
-    }
     if (value == "1" || value == "y" || value == "yes" || value == "on" || value == "true")
     {
         return true;
@@ -337,10 +333,13 @@ std::optional<int64_t> GetInt64Property(const char *name)
 AndroidBlobCacheProperties GetAndroidBlobCacheProperties()
 {
     AndroidBlobCacheProperties properties;
-    properties.multifileEnabled      = GetBoolProperty("ro.egl.blobcache.multifile");
-    properties.debugMultifileEnabled = GetBoolProperty("debug.egl.blobcache.multifile");
-    properties.multifileLimit        = GetInt64Property("ro.egl.blobcache.multifile_limit");
-    properties.debugMultifileLimit   = GetInt64Property("debug.egl.blobcache.multifile_limit");
+    const std::string multifileEnv = angle::GetEnvironmentVar("ANGLE_EGL_BLOBCACHE_MULTIFILE");
+    if (!multifileEnv.empty())
+    {
+        properties.multifileEnabled = ParseBoolValue(multifileEnv);
+    }
+    properties.multifileLimit      = GetInt64Property("ro.egl.blobcache.multifile_limit");
+    properties.debugMultifileLimit = GetInt64Property("debug.egl.blobcache.multifile_limit");
     return properties;
 }
 

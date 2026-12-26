@@ -55,8 +55,15 @@ thread_local int tDepth = 0;
 std::atomic<Site *> gSites{nullptr};
 std::atomic<Counter *> gCounters{nullptr};
 std::atomic<bool> gEnabled{false};
-std::atomic<bool> gReported{false};
 std::once_flag gInitFlag;
+
+// Report() can be triggered both by Display::terminate() and atexit.  It must not be a
+// once-only dump: a transient display can terminate early (e.g. during renderer probing), and
+// a one-shot guard would swallow the summary for the real application display later.  Instead
+// remember the last reported snapshot signature and only skip truly unchanged reports.
+std::mutex gReportMutex;
+bool gHasReported       = false;
+uint64_t gLastReportSig = 0;
 
 struct CpuTimes
 {
@@ -365,16 +372,42 @@ ScopedTimer::~ScopedTimer()
     tDepth = mToken;
 }
 
+uint64_t SnapshotSignature()
+{
+    uint64_t hash = 1469598103934665603ull;
+    for (Site *site = gSites.load(std::memory_order_acquire); site != nullptr; site = site->next)
+    {
+        hash ^= site->calls.load(std::memory_order_relaxed);
+        hash *= 1099511628211ull;
+        hash ^= site->inclusiveNs.load(std::memory_order_relaxed);
+        hash *= 1099511628211ull;
+        hash ^= site->selfNs.load(std::memory_order_relaxed);
+        hash *= 1099511628211ull;
+    }
+    for (Counter *counter = gCounters.load(std::memory_order_acquire); counter != nullptr;
+         counter = counter->next)
+    {
+        hash ^= counter->value.load(std::memory_order_relaxed);
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
 void Report()
 {
-    if (gReported.exchange(true, std::memory_order_acq_rel))
-    {
-        return;
-    }
+    std::lock_guard<std::mutex> lock(gReportMutex);
     if (!gEnabled.load(std::memory_order_relaxed))
     {
         return;
     }
+
+    const uint64_t signature = SnapshotSignature();
+    if (gHasReported && signature == gLastReportSig)
+    {
+        return;
+    }
+    gHasReported       = true;
+    gLastReportSig     = signature;
 
     const uint64_t endNs = NowNs();
     CpuTimes endCpu      = ReadCpuTimes();

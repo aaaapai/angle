@@ -172,7 +172,8 @@ out/Android/android_blobcache_perf -n 10000 -w draw_immediately --test-blob-cach
 ```
 
 By default the script measures Android's own blob cache. The platform EGL loader loads ANGLE from
-the test APK, so the device has to allow that, and the multifile blob cache has to be on. The
+the test APK, so the device has to allow that; the multifile blob cache is on by default (control
+it with the `ANGLE_EGL_BLOBCACHE_MULTIFILE` environment variable). The
 platform blob cache lives as long as the process, so each phase runs in a process of its own, as a
 disabled `VulkanPipelineBinaryAndroidBenchmark` story of its own, and the hit and store counts
 aren't available. The loader doesn't pass display attributes on, so the script sets each cache
