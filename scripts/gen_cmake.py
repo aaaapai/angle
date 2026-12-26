@@ -2535,11 +2535,12 @@ def gen_cmake(argv):
         w("target_link_libraries(angle PUBLIC SPIRV-Tools SPIRV-Tools-static)")
     w("")
     w("add_library(angle_egl_shared SHARED")
-    if PLATFORM == "ios":
-        # iOS 当前产物是 .dylib 而非 framework，直接链接实现，避免 loader 按 framework 路径查找。
-        egl_shared_srcs = ["src/libEGL/libEGL_autogen.cpp"] + GLESV2_SOURCES
-    else:
-        egl_shared_srcs = ["src/libEGL/libEGL_autogen.cpp"]
+    # 与 GN 的 libEGL_egl_loader 一致：libEGL 编译 EGL loader，运行时按
+    # ANGLE_DISPATCH_LIBRARY 加载 libGLESv2，不能直接链接 libGLESv2。
+    egl_shared_srcs = [
+        "src/libEGL/libEGL_autogen.cpp",
+        "src/libEGL/egl_loader_autogen.cpp",
+    ]
     for idx, s in enumerate(egl_shared_srcs):
         suffix = ")" if idx == len(egl_shared_srcs) - 1 else ""
         w("  ${ANGLE_ROOT}/%s%s" % (s, suffix))
@@ -2547,11 +2548,7 @@ def gen_cmake(argv):
     for idx, s in enumerate(GLESV2_SOURCES):
         suffix = ")" if idx == len(GLESV2_SOURCES) - 1 else ""
         w("  ${ANGLE_ROOT}/%s%s" % (s, suffix))
-    # libEGL 只保留薄包装层；非 iOS 直接依赖 GLESv2 共享库，避免 Android 上 dlopen 路径问题。
-    if PLATFORM == "ios":
-        w("target_link_libraries(angle_egl_shared PRIVATE angle)")
-    else:
-        w("target_link_libraries(angle_egl_shared PRIVATE angle_glesv2_shared)")
+    w("target_link_libraries(angle_egl_shared PRIVATE angle)")
     w("target_link_libraries(angle_glesv2_shared PRIVATE angle)")
     w("foreach(lib angle_egl_shared angle_glesv2_shared)")
     w("  target_include_directories(${lib} PRIVATE")
@@ -2574,6 +2571,8 @@ def gen_cmake(argv):
     w("endforeach()")
     w('target_compile_definitions(angle_egl_shared PRIVATE LIBEGL_IMPLEMENTATION)')
     w('target_compile_definitions(angle_glesv2_shared PRIVATE LIBGLESV2_IMPLEMENTATION)')
+    w('target_compile_definitions(angle_egl_shared PRIVATE ANGLE_USE_EGL_LOADER)')
+    w('target_compile_definitions(angle_egl_shared PRIVATE ANGLE_DISPATCH_LIBRARY="libGLESv2%s")' % ANGLE_LIBS_SUFFIX)
     w("foreach(lib angle_egl_shared angle_glesv2_shared)")
     w("  target_compile_definitions(${lib} PRIVATE")
     w('    "ANGLE_EXPORT=__attribute__((visibility(\\"default\\")))"')
