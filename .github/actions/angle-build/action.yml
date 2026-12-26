@@ -95,7 +95,8 @@ runs:
         variant: 'ccache'
         save: true
         append-timestamp: true
-        install: 'yes'
+        # Homebrew has no bottles for macOS 15 Intel and builds ccache/cmake from source.
+        install: ${{ runner.os == 'macOS' && runner.arch == 'X64' && 'binary' || 'yes' }}
         job-summary: 'CCache Statistics'
 
     - name: Generate args.gn
