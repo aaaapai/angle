@@ -1720,7 +1720,7 @@ void Context::bindTexture(TextureType target, TextureID handle)
 {
     // Some apps enable KHR_create_context_no_error but pass in an invalid texture type.
     // Workaround this by silently returning in such situations.
-    if (target == TextureType::InvalidEnum)
+    if (ANGLE_UNLIKELY(target == TextureType::InvalidEnum))
     {
         return;
     }
@@ -1738,7 +1738,7 @@ void Context::bindTexture(TextureType target, TextureID handle)
 
     ASSERT(texture);
     // Early return if rebinding the same texture
-    if (texture == mState.getTargetTexture(target))
+    if (ANGLE_LIKELY(texture == mState.getTargetTexture(target)))
     {
         return;
     }
@@ -1805,7 +1805,7 @@ void Context::bindSampler(GLuint textureUnit, SamplerID samplerHandle)
         mState.mSamplerManager->checkSamplerAllocation(mImplementation.get(), samplerHandle);
 
     // Early return if rebinding the same sampler
-    if (sampler == mState.getSampler(textureUnit))
+    if (ANGLE_LIKELY(sampler == mState.getSampler(textureUnit)))
     {
         return;
     }
@@ -1842,7 +1842,7 @@ void Context::useProgram(ShaderProgramID program)
     // Compare against mState.mProgram directly rather than mState.getProgram(): the
     // latter asserts that the bound program isn't linking, which can be the case here
     // if it was relinked and a different program is now being made current.
-    if (mState.mProgram == programObject)
+    if (ANGLE_LIKELY(mState.mProgram == programObject))
     {
         return;
     }
@@ -3124,7 +3124,7 @@ void Context::texParameteri(TextureType targetPacked, GLenum pname, GLint param)
 {
     // Some apps enable KHR_create_context_no_error but pass in an invalid texture type.
     // Workaround this by silently returning in such situations.
-    if (targetPacked == TextureType::InvalidEnum)
+    if (ANGLE_UNLIKELY(targetPacked == TextureType::InvalidEnum))
     {
         return;
     }

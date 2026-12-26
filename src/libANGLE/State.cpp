@@ -568,11 +568,12 @@ void PrivateState::setColorMaskIndexed(bool red, bool green, bool blue, bool alp
 
 void PrivateState::setDepthMask(bool mask)
 {
-    if (mDepthStencil.depthMask != mask)
+    if (ANGLE_LIKELY(mDepthStencil.depthMask == mask))
     {
-        mDepthStencil.depthMask = mask;
-        mDirtyBits.set(state::DIRTY_BIT_DEPTH_MASK);
+        return;
     }
+    mDepthStencil.depthMask = mask;
+    mDirtyBits.set(state::DIRTY_BIT_DEPTH_MASK);
 }
 
 void PrivateState::setRasterizerDiscard(bool enabled)
@@ -734,18 +735,22 @@ ANGLE_INLINE bool PrivateState::hasConstantAlpha(GLenum sourceRGB, GLenum destRG
            destRGB == GL_CONSTANT_ALPHA || destRGB == GL_ONE_MINUS_CONSTANT_ALPHA;
 }
 
-void PrivateState::setBlendFactors(GLenum sourceRGB,
+bool PrivateState::setBlendFactors(GLenum sourceRGB,
                                    GLenum destRGB,
                                    GLenum sourceAlpha,
                                    GLenum destAlpha)
 {
-    if (!mSetBlendFactorsIndexedInvoked &&
-        mBlendStateExt.getSrcColorIndexed(0) == FromGLenum<BlendFactorType>(sourceRGB) &&
-        mBlendStateExt.getDstColorIndexed(0) == FromGLenum<BlendFactorType>(destRGB) &&
-        mBlendStateExt.getSrcAlphaIndexed(0) == FromGLenum<BlendFactorType>(sourceAlpha) &&
-        mBlendStateExt.getDstAlphaIndexed(0) == FromGLenum<BlendFactorType>(destAlpha))
+    if (ANGLE_LIKELY(!mSetBlendFactorsIndexedInvoked &&
+                     mBlendStateExt.getSrcColorIndexed(0) ==
+                         FromGLenum<BlendFactorType>(sourceRGB) &&
+                     mBlendStateExt.getDstColorIndexed(0) ==
+                         FromGLenum<BlendFactorType>(destRGB) &&
+                     mBlendStateExt.getSrcAlphaIndexed(0) ==
+                         FromGLenum<BlendFactorType>(sourceAlpha) &&
+                     mBlendStateExt.getDstAlphaIndexed(0) ==
+                         FromGLenum<BlendFactorType>(destAlpha)))
     {
-        return;
+        return false;
     }
 
     if (mNoSimultaneousConstantColorAndAlphaBlendFunc)
@@ -772,6 +777,7 @@ void PrivateState::setBlendFactors(GLenum sourceRGB,
     mSetBlendFactorsIndexedInvoked = false;
     mBlendStateExt.setFactors(sourceRGB, destRGB, sourceAlpha, destAlpha);
     mDirtyBits.set(state::DIRTY_BIT_BLEND_FUNCS);
+    return true;
 }
 
 void PrivateState::setBlendFactorsIndexed(GLenum sourceRGB,
@@ -1078,14 +1084,16 @@ void PrivateState::setScissorTest(bool enabled)
 void PrivateState::setScissorParams(GLint x, GLint y, GLsizei width, GLsizei height)
 {
     // Skip if same scissor info
-    if (mScissor.x != x || mScissor.y != y || mScissor.width != width || mScissor.height != height)
+    if (ANGLE_LIKELY(mScissor.x == x && mScissor.y == y && mScissor.width == width &&
+                     mScissor.height == height))
     {
-        mScissor.x      = x;
-        mScissor.y      = y;
-        mScissor.width  = width;
-        mScissor.height = height;
-        mDirtyBits.set(state::DIRTY_BIT_SCISSOR);
+        return;
     }
+    mScissor.x      = x;
+    mScissor.y      = y;
+    mScissor.width  = width;
+    mScissor.height = height;
+    mDirtyBits.set(state::DIRTY_BIT_SCISSOR);
 }
 
 void PrivateState::setDither(bool enabled)
@@ -1105,15 +1113,16 @@ void PrivateState::setViewportParams(GLint x, GLint y, GLsizei width, GLsizei he
     height = std::min(height, mCaps.maxViewportHeight);
 
     // Skip if same viewport info
-    if (mViewport.x != x || mViewport.y != y || mViewport.width != width ||
-        mViewport.height != height)
+    if (ANGLE_LIKELY(mViewport.x == x && mViewport.y == y && mViewport.width == width &&
+                     mViewport.height == height))
     {
-        mViewport.x      = x;
-        mViewport.y      = y;
-        mViewport.width  = width;
-        mViewport.height = height;
-        mDirtyBits.set(state::DIRTY_BIT_VIEWPORT);
+        return;
     }
+    mViewport.x      = x;
+    mViewport.y      = y;
+    mViewport.width  = width;
+    mViewport.height = height;
+    mDirtyBits.set(state::DIRTY_BIT_VIEWPORT);
 }
 
 void PrivateState::setShadingRateQCOM(ShadingRate rate)

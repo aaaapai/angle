@@ -260,7 +260,7 @@ ANGLE_INLINE void Context::bindBuffer(BufferBinding target, BufferID buffer)
     // If there is a shared context, buffer may have been modified by other context. bindBuffer
     // supposedly should pick up the changes other contexts have made and update current vertex
     // array.
-    if (bufferObject != nullptr && isSharedContext())
+    if (ANGLE_UNLIKELY(bufferObject != nullptr && isSharedContext()))
     {
         // If isSharedContext returns false, and immediately after that, another thread creates a
         // new shared context and modifies buffer, this block of code will be skipped. This
@@ -281,7 +281,7 @@ ANGLE_INLINE void Context::bindBuffer(BufferBinding target, BufferID buffer)
     }
 
     // Early return if rebinding the same buffer
-    if (bufferObject == mState.getTargetBuffer(target))
+    if (ANGLE_LIKELY(bufferObject == mState.getTargetBuffer(target)))
     {
         return;
     }
