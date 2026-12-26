@@ -2016,14 +2016,11 @@ def gen_cmake(argv):
     defines += [
         "__STDC_CONSTANT_MACROS",
         "__STDC_FORMAT_MACROS",
+        "_FORTIFY_SOURCE=2",
         "_GNU_SOURCE",
         "NVALGRIND",
         "DYNAMIC_ANNOTATIONS_ENABLED=0",
     ]
-    # Android NDK 工具链已自带 _FORTIFY_SOURCE=3，再传 =2 会触发大量
-    # -Wmacro-redefined 警告（且会降级 fortify），因此 Android 不重复定义。
-    if PLATFORM != "android":
-        defines.append("_FORTIFY_SOURCE=2")
     if FRAME_CAPTURE == 1:
         defines.append("ANGLE_HAS_RAPIDJSON=1")
     if pbool("dcheck_always_on", False):
@@ -2364,12 +2361,11 @@ def gen_cmake(argv):
     dep_defines = [
         "__STDC_CONSTANT_MACROS",
         "__STDC_FORMAT_MACROS",
+        "_FORTIFY_SOURCE=2",
         "_GNU_SOURCE",
         "NVALGRIND",
         "DYNAMIC_ANNOTATIONS_ENABLED=0",
     ]
-    if PLATFORM != "android":
-        dep_defines.append("_FORTIFY_SOURCE=2")
     if PLATFORM == "android":
         dep_defines += [
             "ANDROID",
@@ -2414,7 +2410,10 @@ def gen_cmake(argv):
         w("foreach(_spirv_lib SPIRV-Tools-static)")
         w("  if(TARGET ${_spirv_lib})")
         w("    target_compile_definitions(${_spirv_lib} PRIVATE")
+        # SPIRV-Tools 自己会传入 _FORTIFY_SOURCE=3，避免重复定义警告。
         for d in dep_defines:
+            if d.startswith("_FORTIFY_SOURCE"):
+                continue
             w("      %s" % d)
         w("    )")
         if COMPILE_OPTS:
