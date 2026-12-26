@@ -2863,15 +2863,24 @@ angle::Result WindowSurfaceVk::present(ContextVk *contextVk,
 
     // Clean up whatever present is already finished. Do this before allocating new semaphore/fence
     // to reduce number of allocations.
-    ANGLE_TRY(cleanUpPresentHistory(contextVk));
+    {
+        ANGLE_PERF_SCOPE("PresentDetail", "Present::cleanUpPresentHistory");
+        ANGLE_TRY(cleanUpPresentHistory(contextVk));
+    }
 
     // Get a new semaphore to use for present.
     vk::Semaphore presentSemaphore;
-    ANGLE_TRY(NewSemaphore(contextVk, &mPresentSemaphoreRecycler, &presentSemaphore));
+    {
+        ANGLE_PERF_SCOPE("PresentDetail", "Present::NewSemaphore");
+        ANGLE_TRY(NewSemaphore(contextVk, &mPresentSemaphoreRecycler, &presentSemaphore));
+    }
 
     // Make a submission before present to flush whatever's pending.  In the very least, a
     // submission is necessary to make sure the present semaphore is signaled.
-    ANGLE_TRY(prePresentSubmit(contextVk, presentSemaphore));
+    {
+        ANGLE_PERF_SCOPE("PresentDetail", "Present::prePresentSubmit");
+        ANGLE_TRY(prePresentSubmit(contextVk, presentSemaphore));
+    }
 
     QueueSerial swapSerial = contextVk->getLastSubmittedQueueSerial();
 
@@ -2974,8 +2983,11 @@ angle::Result WindowSurfaceVk::present(ContextVk *contextVk,
         vk::AddToPNextChain(&presentInfo, &presentTimesInfo);
     }
 
-    VkResult presentResult =
-        renderer->queuePresent(contextVk, contextVk->getPriority(), presentInfo);
+    VkResult presentResult;
+    {
+        ANGLE_PERF_SCOPE("PresentDetail", "Present::queuePresent");
+        presentResult = renderer->queuePresent(contextVk, contextVk->getPriority(), presentInfo);
+    }
 
     // EGL_EXT_buffer_age
     // 4) What is the buffer age of a single buffered surface?
@@ -3018,7 +3030,10 @@ angle::Result WindowSurfaceVk::present(ContextVk *contextVk,
     ANGLE_TRY(checkSwapchainOutOfDate(contextVk, presentResult));
 
     // Now apply CPU throttle if needed
-    ANGLE_TRY(throttleCPU(contextVk, swapSerial));
+    {
+        ANGLE_PERF_SCOPE("PresentDetail", "Present::throttleCPU");
+        ANGLE_TRY(throttleCPU(contextVk, swapSerial));
+    }
 
     contextVk->resetPerFramePerfCounters();
 

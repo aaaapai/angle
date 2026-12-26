@@ -7,6 +7,7 @@
 // TextureGL.cpp: Implements the class methods for TextureGL.
 
 #include "libANGLE/renderer/gl/TextureGL.h"
+#include "common/perf_tracker.h"
 #include "common/unsafe_buffers.h"
 
 #include "common/bitset_utils.h"
@@ -1639,6 +1640,7 @@ angle::Result TextureGL::setSubImage(const gl::Context *context,
                                      gl::Buffer *unpackBuffer,
                                      const uint8_t *pixels)
 {
+    ANGLE_PERF_SCOPE("BackendGLDetail", "TextureGL::setSubImage");
     ASSERT(TextureTargetToType(index.getTarget()) == getType());
 
     ContextGL *contextGL              = GetImplAs<ContextGL>(context);

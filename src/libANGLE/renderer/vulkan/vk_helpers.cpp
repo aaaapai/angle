@@ -2713,7 +2713,10 @@ angle::Result RenderPassCommandBufferHelper::flushToPrimary(Context *context,
     ASSERT(mRenderPassStarted);
 
     // Commands that are added to primary before beginRenderPass command
-    executeBarriers(renderer, commandsState, primaryCommands);
+    {
+        ANGLE_PERF_SCOPE("RenderPassFlush", "FlushToPrimary::executeBarriers");
+        executeBarriers(renderer, commandsState, primaryCommands);
+    }
 
     constexpr VkSubpassContents kSubpassContents =
         ExecutesInline() ? VK_SUBPASS_CONTENTS_INLINE
@@ -2721,12 +2724,14 @@ angle::Result RenderPassCommandBufferHelper::flushToPrimary(Context *context,
 
     if (!renderPass.valid())
     {
+        ANGLE_PERF_SCOPE("RenderPassFlush", "FlushToPrimary::beginRendering");
         mRenderPassDesc.beginRendering(context, primaryCommands, mRenderArea, kSubpassContents,
                                        mFramebuffer.getUnpackedImageViews(), mAttachmentOps,
                                        mClearValues, mFramebuffer.getLayers());
     }
     else
     {
+        ANGLE_PERF_SCOPE("RenderPassFlush", "FlushToPrimary::beginRenderPass");
         // With imageless framebuffers, the attachments should be also added to beginInfo.
         VkRenderPassAttachmentBeginInfo attachmentBeginInfo = {};
         if (mFramebuffer.isImageless())
@@ -2749,24 +2754,29 @@ angle::Result RenderPassCommandBufferHelper::flushToPrimary(Context *context,
 
     if (mPipelineLayout != nullptr)
     {
+        ANGLE_PERF_SCOPE("RenderPassFlush", "FlushToPrimary::pushConstants");
         // This will issue pushConstants only if it is dirty, which by default it is not.
         mGraphicsDriverUniforms->pushConstants(renderer, *mPipelineLayout, primaryCommands);
         mPipelineLayout = nullptr;
     }
 
     // Run commands inside the RenderPass.
-    for (uint32_t subpass = 0; subpass < getSubpassCommandBufferCount(); ++subpass)
     {
-        if (subpass > 0)
+        ANGLE_PERF_SCOPE("RenderPassFlush", "FlushToPrimary::executeCommands");
+        for (uint32_t subpass = 0; subpass < getSubpassCommandBufferCount(); ++subpass)
         {
-            ASSERT(!context->getFeatures().preferDynamicRendering.enabled);
-            primaryCommands->nextSubpass(kSubpassContents);
+            if (subpass > 0)
+            {
+                ASSERT(!context->getFeatures().preferDynamicRendering.enabled);
+                primaryCommands->nextSubpass(kSubpassContents);
+            }
+            mCommandBuffers[subpass].executeCommands(primaryCommands);
         }
-        mCommandBuffers[subpass].executeCommands(primaryCommands);
     }
 
     if (!renderPass.valid())
     {
+        ANGLE_PERF_SCOPE("RenderPassFlush", "FlushToPrimary::endRendering");
         primaryCommands->endRendering();
 
         if (mImageOptimizeForPresent != nullptr)
@@ -2787,6 +2797,7 @@ angle::Result RenderPassCommandBufferHelper::flushToPrimary(Context *context,
     }
     else
     {
+        ANGLE_PERF_SCOPE("RenderPassFlush", "FlushToPrimary::endRenderPass");
         primaryCommands->endRenderPass();
     }
 

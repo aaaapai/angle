@@ -355,6 +355,7 @@ ANGLE_INLINE angle::Result ContextGL::setDrawElementsState(const gl::Context *co
                                                            GLsizei instanceCount,
                                                            const void **outIndices)
 {
+    ANGLE_PERF_SCOPE("BackendGLDetail", "ContextGL::setDrawElementsState");
     const gl::State &glState                = context->getState();
     const gl::ProgramExecutable *executable = getState().getProgramExecutable();
     const gl::VertexArray *vao              = glState.getVertexArray();
@@ -1154,6 +1155,7 @@ void ContextGL::setMaxShaderCompilerThreads(GLuint count)
 
 void ContextGL::validateState(StateTypes statesToValidate)
 {
+    ANGLE_PERF_SCOPE("BackendGLDetail", "ContextGL::validateState");
     if (getFeaturesGL().validateState.enabled)
     {
         if (statesToValidate[StateType::GlobalState])
