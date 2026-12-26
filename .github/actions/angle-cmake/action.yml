@@ -42,7 +42,8 @@ runs:
       with:
         path: |
           third_party
-        key: angle-cmake-deps-${{ runner.os }}-${{ inputs.platform }}-${{ inputs.arch }}-v1
+          ~/.cache/angle-ndk
+        key: angle-cmake-deps-${{ runner.os }}-${{ inputs.platform }}-${{ inputs.arch }}-${{ hashFiles('DEPS') }}-v2
         restore-keys: |
           angle-cmake-deps-${{ runner.os }}-${{ inputs.platform }}-
 
@@ -87,7 +88,9 @@ runs:
               x86)    ABI=x86 ;;
               x86_64) ABI=x86_64 ;;
             esac
-            if [ -n "${ANDROID_NDK_ROOT:-}" ]; then
+            if [ -n "${ANGLE_NDK_ROOT:-}" ]; then
+              NDK_ROOT="$ANGLE_NDK_ROOT"
+            elif [ -n "${ANDROID_NDK_ROOT:-}" ]; then
               NDK_ROOT="$ANDROID_NDK_ROOT"
             elif [ -n "${ANDROID_NDK_LATEST_HOME:-}" ]; then
               NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
