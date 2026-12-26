@@ -784,11 +784,6 @@ class Renderer : angle::NonCopyable
 
     angle::Result onFrameBoundary(const gl::Context *contextGL);
 
-    uint32_t getMinRenderPassWriteCommandCountToEarlySubmit() const
-    {
-        return mMinRPWriteCommandCountToEarlySubmit;
-    }
-
     void logFeatures() const;
 
     bool useTessellationDomainOriginDynamicState() const
@@ -1226,9 +1221,6 @@ class Renderer : angle::NonCopyable
     // Record submitted queue serials not belongs to any context.
     vk::ResourceUse mSubmittedResourceUse;
 
-    // The number of minimum write commands in the command buffer to trigger one submission of
-    // pending commands at draw call time
-    uint32_t mMinRPWriteCommandCountToEarlySubmit;
 };
 
 ANGLE_INLINE Serial Renderer::generateQueueSerial(SerialIndex index)

@@ -2294,8 +2294,7 @@ Renderer::Renderer()
       mSupportedVulkanShaderStageMask(0),
       mMemoryAllocationTracker(MemoryAllocationTracker(this)),
       mMaxMemoryAllocationSize(0),
-      mMaxBufferMemorySizeLimit(0),
-      mMinRPWriteCommandCountToEarlySubmit(UINT32_MAX)
+      mMaxBufferMemorySizeLimit(0)
 {
     VkFormatProperties invalid = {0, 0, kInvalidFormatFeatureFlags};
     mFormatProperties.fill(invalid);
@@ -6594,22 +6593,6 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     // This is relevant only if preferSubmitAtFBOBoundary is enabled
     ANGLE_FEATURE_CONDITION(&mFeatures, forceSubmitExceptionsAtFBOBoundary,
                             mFeatures.preferSubmitAtFBOBoundary.enabled && !isQualcommProprietary);
-
-    // The number of minimum write commands in the command buffer to trigger one submission of
-    // pending commands at draw call time. Read the override once at initialization.
-    mMinRPWriteCommandCountToEarlySubmit = 32;
-    {
-        const std::string env = angle::GetEnvironmentVar("ANGLE_MIN_RP_WRITE_COMMAND_COUNT");
-        if (!env.empty())
-        {
-            char *end = nullptr;
-            const unsigned long value = std::strtoul(env.c_str(), &end, 0);
-            if (end != env.c_str() && *end == '\0' && value > 0)
-            {
-                mMinRPWriteCommandCountToEarlySubmit = static_cast<uint32_t>(value);
-            }
-        }
-    }
 
     // In order to support immutable samplers tied to external formats, we need to overallocate
     // descriptor counts for such immutable samplers
