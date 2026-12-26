@@ -4610,7 +4610,6 @@ angle::Result ContextVk::multiDrawArrays(const gl::Context *context,
         }
         ANGLE_TRY(drawArrays(context, mode, firsts[drawID], counts[drawID]));
         gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], 1);
-        gl::MarkShaderStorageUsage(context);
         anyDraw = true;
     }
     if (hasDrawID)
@@ -4728,7 +4727,6 @@ angle::Result ContextVk::multiDrawArraysInstanced(const gl::Context *context,
         ANGLE_TRY(drawArraysInstanced(context, mode, firsts[drawID], counts[drawID],
                                       instanceCounts[drawID]));
         gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], instanceCounts[drawID]);
-        gl::MarkShaderStorageUsage(context);
         anyDraw = true;
     }
     if (hasDrawID)
@@ -4891,7 +4889,6 @@ angle::Result ContextVk::multiDrawElements(const gl::Context *context,
         }
         ANGLE_TRY(drawElements(context, mode, counts[drawID], type, indices[drawID]));
         gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], 1);
-        gl::MarkShaderStorageUsage(context);
         anyDraw = true;
     }
     if (hasDrawID)
@@ -4931,7 +4928,6 @@ angle::Result ContextVk::multiDrawElementsInstanced(const gl::Context *context,
         ANGLE_TRY(drawElementsInstanced(context, mode, counts[drawID], type, indices[drawID],
                                         instanceCounts[drawID]));
         gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], instanceCounts[drawID]);
-        gl::MarkShaderStorageUsage(context);
         anyDraw = true;
     }
     if (hasDrawID)
@@ -5062,7 +5058,6 @@ angle::Result ContextVk::multiDrawElementsBaseVertex(const gl::Context *context,
         ANGLE_TRY(drawElementsBaseVertex(context, mode, counts[drawID], type, indices[drawID],
                                          baseVertices[drawID]));
         gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], 1);
-        gl::MarkShaderStorageUsage(context);
         anyDraw = true;
     }
     if (hasDrawID)
@@ -5324,7 +5319,6 @@ angle::Result ContextVk::multiDrawArraysInstancedBaseInstance(const gl::Context 
                                                   instanceCounts[drawID],
                                                   baseInstances[drawID]));
         gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], instanceCounts[drawID]);
-        gl::MarkShaderStorageUsage(context);
         anyDraw = true;
     }
     if (hasDrawID)
@@ -5380,7 +5374,6 @@ angle::Result ContextVk::multiDrawElementsInstancedBaseVertexBaseInstance(
             context, mode, counts[drawID], type, indices[drawID], instanceCounts[drawID],
             baseVertices[drawID], baseInstances[drawID]));
         gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], instanceCounts[drawID]);
-        gl::MarkShaderStorageUsage(context);
         anyDraw = true;
     }
     if (hasDrawID)

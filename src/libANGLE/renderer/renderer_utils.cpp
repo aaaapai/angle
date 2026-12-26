@@ -1735,7 +1735,6 @@ void GetSamplePosition(GLsizei sampleCount, size_t index, GLfloat *xy)
             ANGLE_SET_BASE_INSTANCE_UNIFORM(hasBaseInstance)(baseInstances[drawID]);           \
             ANGLE_TRY(DRAW_CALL(drawType, instanced, bvbi));                                   \
             ANGLE_MARK_TRANSFORM_FEEDBACK_USAGE(instanced);                                    \
-            gl::MarkShaderStorageUsage(context);                                               \
             anyDraw = true;                                                                    \
         }                                                                                      \
         /* reset the uniform to zero for non-multi-draw uses of the program */                 \
@@ -1891,7 +1890,6 @@ angle::Result MultiDrawElementsIndirectGeneral(ContextImpl *contextImpl,
                                                           indices[drawID],                      \
                                                           baseVertices[drawID]));                \
             ANGLE_MARK_TRANSFORM_FEEDBACK_USAGE_;                                                \
-            gl::MarkShaderStorageUsage(context);                                                 \
             anyDraw = true;                                                                      \
         }                                                                                        \
         /* reset the uniform to zero for non-multi-draw uses of the program */                   \
