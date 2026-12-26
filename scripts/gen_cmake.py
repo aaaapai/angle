@@ -2016,11 +2016,14 @@ def gen_cmake(argv):
     defines += [
         "__STDC_CONSTANT_MACROS",
         "__STDC_FORMAT_MACROS",
-        "_FORTIFY_SOURCE=2",
         "_GNU_SOURCE",
         "NVALGRIND",
         "DYNAMIC_ANNOTATIONS_ENABLED=0",
     ]
+    # Android NDK 工具链（r30=2 / CI 的 r31=3）会统一注入 _FORTIFY_SOURCE；
+    # 再传 =2 会与工具链值冲突产生大量 -Wmacro-redefined 警告。
+    if PLATFORM != "android":
+        defines.append("_FORTIFY_SOURCE=2")
     if FRAME_CAPTURE == 1:
         defines.append("ANGLE_HAS_RAPIDJSON=1")
     if pbool("dcheck_always_on", False):
@@ -2361,11 +2364,12 @@ def gen_cmake(argv):
     dep_defines = [
         "__STDC_CONSTANT_MACROS",
         "__STDC_FORMAT_MACROS",
-        "_FORTIFY_SOURCE=2",
         "_GNU_SOURCE",
         "NVALGRIND",
         "DYNAMIC_ANNOTATIONS_ENABLED=0",
     ]
+    if PLATFORM != "android":
+        dep_defines.append("_FORTIFY_SOURCE=2")
     if PLATFORM == "android":
         dep_defines += [
             "ANDROID",
