@@ -492,6 +492,7 @@ void Builder::generateBlendFunction()
     const TPrecision precision = EbpMedium;
 
     TType *intParamType  = new TType(EbtInt, precision, EvqParamIn, 1);
+    TType *intType       = new TType(EbtInt, precision, EvqTemporary, 1);
     TType *vec4ParamType = new TType(EbtFloat, precision, EvqParamIn, 4);
     TType *vec4Type      = new TType(EbtFloat, precision, EvqTemporary, 4);
     TType *vec3Type      = new TType(EbtFloat, precision, EvqTemporary, 3);
@@ -512,12 +513,12 @@ void Builder::generateBlendFunction()
         return new TIntermBinary(EOpBitwiseAnd, shifted, CreateIndexNode(mask));
     };
 
-    TIntermSymbol *srcRGBFactor = MakeVariable(mSymbolTable, "srcRGBFactor", intParamType);
-    TIntermSymbol *dstRGBFactor = MakeVariable(mSymbolTable, "dstRGBFactor", intParamType);
-    TIntermSymbol *srcAlphaFactor = MakeVariable(mSymbolTable, "srcAlphaFactor", intParamType);
-    TIntermSymbol *dstAlphaFactor = MakeVariable(mSymbolTable, "dstAlphaFactor", intParamType);
-    TIntermSymbol *rgbEquation = MakeVariable(mSymbolTable, "rgbEquation", intParamType);
-    TIntermSymbol *alphaEquation = MakeVariable(mSymbolTable, "alphaEquation", intParamType);
+    TIntermSymbol *srcRGBFactor = MakeVariable(mSymbolTable, "srcRGBFactor", intType);
+    TIntermSymbol *dstRGBFactor = MakeVariable(mSymbolTable, "dstRGBFactor", intType);
+    TIntermSymbol *srcAlphaFactor = MakeVariable(mSymbolTable, "srcAlphaFactor", intType);
+    TIntermSymbol *dstAlphaFactor = MakeVariable(mSymbolTable, "dstAlphaFactor", intType);
+    TIntermSymbol *rgbEquation = MakeVariable(mSymbolTable, "rgbEquation", intType);
+    TIntermSymbol *alphaEquation = MakeVariable(mSymbolTable, "alphaEquation", intType);
 
     TIntermBlock *body = new TIntermBlock;
 

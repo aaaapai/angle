@@ -548,8 +548,7 @@ angle::Result ProgramExecutableMtl::linkForProgramPipeline(
 
     const gl::ShaderMap<gl::SharedProgramExecutable> &stageExecutables =
         mExecutable->getPPOProgramExecutables();
-    size_t samplerBindingOffset = 0;
-    for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
+    for (gl::ShaderType shaderType : gl::AllShaderTypes())
     {
         const gl::SharedProgramExecutable &stageExecutable = stageExecutables[shaderType];
         if (!stageExecutable || !stageExecutable->hasLinkedShaderStage(shaderType))
@@ -591,42 +590,13 @@ angle::Result ProgramExecutableMtl::linkForProgramPipeline(
             }
             info->actualUBOBindings = remapped;
         };
-
-        // Sampler bindings in the merged executable are the concatenation of each stage's
-        // sampler bindings, in linked-stage order.
-        const size_t stageSamplerCount = stageExecutable->getSamplerBindings().size();
-        auto remapSamplerBindings      = [&](mtl::TranslatedShaderInfo *info) {
-            if (info == nullptr)
-            {
-                return;
-            }
-            std::array<mtl::SamplerBinding, mtl::kMaxGLSamplerBindings> remapped;
-            for (mtl::SamplerBinding &binding : remapped)
-            {
-                binding.textureBinding = mtl::kMaxShaderTextures;
-                binding.samplerBinding = 0;
-            }
-            const size_t available =
-                samplerBindingOffset < remapped.size() ? remapped.size() - samplerBindingOffset : 0;
-            const size_t count = std::min(stageSamplerCount, available);
-            for (size_t i = 0; i < count; ++i)
-            {
-                remapped[samplerBindingOffset + i] = info->actualSamplerBindings[i];
-            }
-            info->actualSamplerBindings = remapped;
-        };
-
         remapUBOBindings(&mMslShaderTranslateInfo[shaderType]);
-        remapSamplerBindings(&mMslShaderTranslateInfo[shaderType]);
 
         if (shaderType == gl::ShaderType::Vertex)
         {
             mMslXfbOnlyVertexShaderInfo = stageExecutableMtl->mMslXfbOnlyVertexShaderInfo;
             remapUBOBindings(&mMslXfbOnlyVertexShaderInfo);
-            remapSamplerBindings(&mMslXfbOnlyVertexShaderInfo);
         }
-
-        samplerBindingOffset += stageSamplerCount;
     }
 
     ANGLE_TRY(initDefaultUniformBlocks(context, attachedShaders));
@@ -1248,9 +1218,8 @@ angle::Result ProgramExecutableMtl::bindShaderStorageBuffers(
         const GLuint binding = mExecutable->getShaderStorageBlockBinding(i);
         if (binding >= mtl::kMaxShaderStorageBuffers)
         {
-            continue;
+            continue;  // Slot reserved for emulated atomic counters or out of range.
         }
-        const uint32_t slot = mtl::kSSBOBindingIndexStart + binding;
         const gl::OffsetBindingPointer<gl::Buffer> &buf =
             glState.getIndexedShaderStorageBuffer(binding);
         if (buf.get() == nullptr)
@@ -1272,129 +1241,6 @@ angle::Result ProgramExecutableMtl::bindShaderStorageBuffers(
     return angle::Result::Continue;
 }
 
-angle::Result ProgramExecutableMtl::bindShaderStorageBuffers(ContextMtl *context,
-                                                             mtl::RenderCommandEncoder *cmdEncoder)
-{
-    const std::vector<gl::InterfaceBlock> &blocks = mExecutable->getShaderStorageBlocks();
-    if (blocks.empty())
-    {
-        return angle::Result::Continue;
-    }
-
-    mtl::BufferSlice lengthSlice;
-    ANGLE_TRY(prepareShaderStorageLengths(context, &lengthSlice));
-
-    const gl::State &glState = context->getState();
-    for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
-    {
-        if (!mCurrentShaderVariants[shaderType] ||
-            !mCurrentShaderVariants[shaderType]->translatedSrcInfo)
-        {
-            continue;
-        }
-
-        bool stageHasShaderStorage = false;
-        for (const gl::InterfaceBlock &block : blocks)
-        {
-            stageHasShaderStorage = stageHasShaderStorage || block.activeShaders().test(shaderType);
-        }
-        if (!stageHasShaderStorage)
-        {
-            continue;
-        }
-
-        cmdEncoder->setBuffer(shaderType, lengthSlice.buffer(), lengthSlice.offset(),
-                              mtl::kSSBOLengthBindingIndex);
-        for (uint32_t i = 0; i < blocks.size(); ++i)
-        {
-            if (!blocks[i].activeShaders().test(shaderType))
-            {
-                continue;
-            }
-            const GLuint binding = mExecutable->getShaderStorageBlockBinding(i);
-            if (binding >= mtl::kMaxShaderStorageBuffers)
-            {
-                continue;
-            }
-            const uint32_t slot = mtl::kSSBOBindingIndexStart + binding;
-            const gl::OffsetBindingPointer<gl::Buffer> &buf =
-                glState.getIndexedShaderStorageBuffer(binding);
-            if (buf.get() == nullptr)
-            {
-                cmdEncoder->setBuffer(shaderType, mtl::BufferRef(), 0, slot);
-                continue;
-            }
-
-            const mtl::BufferRef &bufferRef = mtl::GetImpl(buf.get())->getCurrentBuffer();
-            if (!bufferRef)
-            {
-                cmdEncoder->setBuffer(shaderType, mtl::BufferRef(), 0, slot);
-                continue;
-            }
-
-            const size_t offset = std::min<size_t>(buf.getOffset(), bufferRef->size());
-            cmdEncoder->setBufferForWrite(shaderType, bufferRef, offset, slot);
-        }
-    }
-    return angle::Result::Continue;
-}
-
-angle::Result ProgramExecutableMtl::prepareShaderStorageLengths(ContextMtl *context,
-                                                                mtl::BufferSlice *sliceOut)
-{
-    const std::vector<gl::InterfaceBlock> &blocks          = mExecutable->getShaderStorageBlocks();
-    const gl::State &glState                               = context->getState();
-    const std::vector<gl::BufferVariable> &bufferVariables = mExecutable->getBufferVariables();
-
-    std::array<uint32_t, mtl::kMaxShaderStorageBuffers> lengths = {};
-    for (uint32_t blockIndex = 0; blockIndex < blocks.size(); ++blockIndex)
-    {
-        const GLuint binding = mExecutable->getShaderStorageBlockBinding(blockIndex);
-        if (binding >= mtl::kMaxShaderStorageBuffers)
-        {
-            continue;
-        }
-        const gl::OffsetBindingPointer<gl::Buffer> &bufferBinding =
-            glState.getIndexedShaderStorageBuffer(binding);
-        if (bufferBinding.get() == nullptr)
-        {
-            continue;
-        }
-        lengths[binding] =
-            GetShaderStorageArrayLength(blocks[blockIndex], bufferVariables, bufferBinding,
-                                        mtl::GetImpl(bufferBinding.get())->size());
-    }
-
-    if (mSSBOLengthCacheValid && lengths == mCachedSSBOLengths)
-    {
-        *sliceOut = mCachedSSBOLengthSlice;
-        return angle::Result::Continue;
-    }
-
-    if (!mSSBOLengthBufferInitialized)
-    {
-        mSSBOLengthBufferPool.initialize(context, mtl::kMaxShaderStorageBuffers * sizeof(uint32_t),
-                                         mtl::kUniformBufferSettingOffsetMinAlignment, 0);
-        mSSBOLengthBufferInitialized = true;
-    }
-
-    mSSBOLengthBufferPool.releaseInFlightBuffers(context);
-    mtl::BufferSlice lengthSlice;
-    angle::Span<uint8_t> mapped;
-    ANGLE_TRY(mSSBOLengthBufferPool.allocateAndMap(
-        context, static_cast<size_t>(lengths.size() * sizeof(uint32_t)), &mapped, &lengthSlice));
-    angle::SpanMemcpy(mapped,
-                      angle::Span<const uint8_t>(reinterpret_cast<const uint8_t *>(lengths.data()),
-                                                 lengths.size() * sizeof(uint32_t)));
-    ANGLE_TRY(mSSBOLengthBufferPool.commit(context));
-
-    mCachedSSBOLengths     = lengths;
-    mCachedSSBOLengthSlice = lengthSlice;
-    mSSBOLengthCacheValid  = true;
-    *sliceOut              = lengthSlice;
-    return angle::Result::Continue;
-}
-
 angle::Result ProgramExecutableMtl::bindAtomicCounterBuffer(
     ContextMtl *context,
     mtl::ComputeCommandEncoder *cmdEncoder)
@@ -1407,21 +1253,19 @@ angle::Result ProgramExecutableMtl::bindAtomicCounterBuffer(
     const gl::State &glState = context->getState();
     if (glState.getAtomicCounterBufferCount() == 0)
     {
-        cmdEncoder->setBuffer(mtl::BufferRef(), 0, mtl::kAtomicCounterBindingIndex);
         return angle::Result::Continue;
     }
 
     const gl::OffsetBindingPointer<gl::Buffer> &buf = glState.getIndexedAtomicCounterBuffer(0);
     if (buf.get() == nullptr)
     {
-        cmdEncoder->setBuffer(mtl::BufferRef(), 0, mtl::kAtomicCounterBindingIndex);
         return angle::Result::Continue;
     }
 
-    const mtl::BufferRef &bufferRef = mtl::GetImpl(buf.get())->getCurrentBuffer();
+    BufferMtl *bufMtl               = mtl::GetImpl(buf.get());
+    const mtl::BufferRef &bufferRef = bufMtl->getCurrentBuffer();
     if (!bufferRef)
     {
-        cmdEncoder->setBuffer(mtl::BufferRef(), 0, mtl::kAtomicCounterBindingIndex);
         return angle::Result::Continue;
     }
 

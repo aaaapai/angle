@@ -1337,62 +1337,81 @@ bool TCompiler::compile(angle::Span<const char *const> shaderStrings,
     TScopedPoolAllocator scopedAlloc;
     TIntermBlock *root = compileTreeImpl(shaderStrings, compileOptions);
 
-    if (root || getInfoSink().obj.size() != 0)
+    if (root == nullptr && getInfoSink().obj.size() == 0)
     {
-        if (compileOptions.intermediateTree && root)
+        // Compilation failed.  Never report success without an AST or object code: doing so would
+        // hand back an empty shader output (such as a zero-sized SPIR-V blob) for a "successful"
+        // compile, which the backends cannot consume (Vulkan would pass codeSize == 0 to
+        // vkCreateShaderModule).  Also make sure the failure is never silent; an empty info log
+        // surfaces to apps as a mysterious "shader is not compiled" with no diagnostic.
+        if (getInfoSink().info.size() == 0)
         {
-            OutputTree(root, mInfoSink.info);
+            mDiagnostics.globalError("shader compilation failed");
         }
-
-        if (compileOptions.objectCode && root)
-        {
-            PerformanceDiagnostics perfDiagnostics(&mDiagnostics);
-            if (!translate(root, compileOptions, &perfDiagnostics))
-            {
-                return false;
-            }
-        }
-
-        // For simplicity, this substitution of the name is done after all the transformations are
-        // done.  A number of transformations and generators rely on being able to find
-        // ShaderVariables by matching the |name| field with |TVariable::name|.
-        bool lookForDrawID = IsExtensionEnabled(mExtensionBehavior, TExtension::ANGLE_multi_draw) &&
-                             compileOptions.emulateGLDrawID;
-        bool lookForBaseVertexBaseInstance =
-            IsExtensionEnabled(mExtensionBehavior,
-                               TExtension::ANGLE_base_vertex_base_instance_shader_builtin) &&
-            compileOptions.emulateGLBaseVertexBaseInstance;
-
-        if (lookForDrawID || lookForBaseVertexBaseInstance)
-        {
-            ASSERT(mShaderType == GL_VERTEX_SHADER);
-            for (auto &uniform : mUniforms)
-            {
-                if (lookForDrawID && uniform.name == "AngleInternal_DrawID" &&
-                    uniform.mappedName == "AngleInternal_DrawID")
-                {
-                    uniform.name = "gl_DrawID";
-                }
-                else if (lookForBaseVertexBaseInstance &&
-                         uniform.name == "AngleInternal_BaseVertex" &&
-                         uniform.mappedName == "AngleInternal_BaseVertex")
-                {
-                    uniform.name = "gl_BaseVertex";
-                }
-                else if (lookForBaseVertexBaseInstance &&
-                         uniform.name == "AngleInternal_BaseInstance" &&
-                         uniform.mappedName == "AngleInternal_BaseInstance")
-                {
-                    uniform.name = "gl_BaseInstance";
-                }
-            }
-        }
-
-        // The IntermNode tree doesn't need to be deleted here, since the
-        // memory will be freed in a big chunk by the PoolAllocator.
-        return true;
+        return false;
     }
-    return false;
+
+    if (compileOptions.intermediateTree && root)
+    {
+        OutputTree(root, mInfoSink.info);
+    }
+
+    if (compileOptions.objectCode && root)
+    {
+        PerformanceDiagnostics perfDiagnostics(&mDiagnostics);
+        if (!translate(root, compileOptions, &perfDiagnostics))
+        {
+            return false;
+        }
+
+        // A "successful" translation that produced no object code (for example an empty SPIR-V
+        // blob) cannot be consumed by the backends.  Report it as a compile failure with a
+        // diagnostic instead of letting the backend create a zero-sized shader module.
+        if (getInfoSink().obj.size() == 0)
+        {
+            mDiagnostics.globalError("shader translation produced no output");
+            return false;
+        }
+    }
+
+    // For simplicity, this substitution of the name is done after all the transformations are
+    // done.  A number of transformations and generators rely on being able to find
+    // ShaderVariables by matching the |name| field with |TVariable::name|.
+    bool lookForDrawID = IsExtensionEnabled(mExtensionBehavior, TExtension::ANGLE_multi_draw) &&
+                         compileOptions.emulateGLDrawID;
+    bool lookForBaseVertexBaseInstance =
+        IsExtensionEnabled(mExtensionBehavior,
+                           TExtension::ANGLE_base_vertex_base_instance_shader_builtin) &&
+        compileOptions.emulateGLBaseVertexBaseInstance;
+
+    if (lookForDrawID || lookForBaseVertexBaseInstance)
+    {
+        ASSERT(mShaderType == GL_VERTEX_SHADER);
+        for (auto &uniform : mUniforms)
+        {
+            if (lookForDrawID && uniform.name == "AngleInternal_DrawID" &&
+                uniform.mappedName == "AngleInternal_DrawID")
+            {
+                uniform.name = "gl_DrawID";
+            }
+            else if (lookForBaseVertexBaseInstance &&
+                     uniform.name == "AngleInternal_BaseVertex" &&
+                     uniform.mappedName == "AngleInternal_BaseVertex")
+            {
+                uniform.name = "gl_BaseVertex";
+            }
+            else if (lookForBaseVertexBaseInstance &&
+                     uniform.name == "AngleInternal_BaseInstance" &&
+                     uniform.mappedName == "AngleInternal_BaseInstance")
+            {
+                uniform.name = "gl_BaseInstance";
+            }
+        }
+    }
+
+    // The IntermNode tree doesn't need to be deleted here, since the
+    // memory will be freed in a big chunk by the PoolAllocator.
+    return true;
 }
 
 bool TCompiler::initBuiltInSymbolTable(const ShBuiltInResources &resources)

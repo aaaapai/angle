@@ -207,17 +207,9 @@ LogMessage::~LogMessage()
         }
     }
 
-    if (mSeverity == LOG_FATAL)
-    {
-        if (angle::IsDebuggerAttached())
-        {
-            angle::BreakDebugger();
-        }
-        else
-        {
-            ANGLE_CRASH();
-        }
-    }
+    // Fatal/assert messages are logged, but never terminate the process.  Keeping the
+    // application alive is preferable to crashing on a single ANGLE error in both debug and
+    // release builds.
 }
 
 static void TraceImpl(LogSeverity severity, const char *message, bool force)

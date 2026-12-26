@@ -23,6 +23,7 @@
 #include "compiler/translator/msl/RewritePipelines.h"
 #include "compiler/translator/msl/TranslatorMSL.h"
 #include "compiler/translator/tree_util/IntermTraverse.h"
+#include "compiler/translator/tree_ops/RewriteAtomicCounters.h"
 #include "common/hash_containers.h"
 
 using namespace sh;

@@ -881,12 +881,252 @@ angle::Result InitExternalHostMemory(ErrorContext *context,
     return angle::Result::Continue;
 }
 
+namespace
+{
+const char *ShaderTypeName(gl::ShaderType shaderType)
+{
+    switch (shaderType)
+    {
+        case gl::ShaderType::Vertex:
+            return "vertex";
+        case gl::ShaderType::TessControl:
+            return "tessellation control";
+        case gl::ShaderType::TessEvaluation:
+            return "tessellation evaluation";
+        case gl::ShaderType::Geometry:
+            return "geometry";
+        case gl::ShaderType::Fragment:
+            return "fragment";
+        case gl::ShaderType::Compute:
+            return "compute";
+        default:
+            return "unknown";
+    }
+}
+
+// Builds a minimal valid SPIR-V 1.0 module for the given stage: an empty "main" entry point with
+// no inputs, outputs or side effects.  Used when a stage has no compiled shader binary so that
+// vkCreateShaderModule() is never called with codeSize == 0 (VUID-VkShaderModuleCreateInfo-
+// codeSize-01085), which also crashes some validation layer builds.
+angle::spirv::Blob BuildEmptyShaderSpirv(gl::ShaderType shaderType)
+{
+    // SPIR-V header.
+    constexpr uint32_t kMagic     = 0x07230203u;
+    constexpr uint32_t kVersion10 = 0x00010000u;
+    constexpr uint32_t kGenerator = 0x00000000u;
+
+    // SPIR-V opcodes.
+    constexpr uint32_t kOpCapability    = 17u;
+    constexpr uint32_t kOpMemoryModel   = 14u;
+    constexpr uint32_t kOpEntryPoint    = 15u;
+    constexpr uint32_t kOpExecutionMode = 16u;
+    constexpr uint32_t kOpTypeVoid      = 19u;
+    constexpr uint32_t kOpTypeFunction  = 33u;
+    constexpr uint32_t kOpFunction      = 54u;
+    constexpr uint32_t kOpFunctionEnd   = 56u;
+    constexpr uint32_t kOpLabel         = 248u;
+    constexpr uint32_t kOpReturn        = 253u;
+
+    // Execution models.
+    constexpr uint32_t kExecutionModelVertex             = 0u;
+    constexpr uint32_t kExecutionModelTessellationControl = 1u;
+    constexpr uint32_t kExecutionModelTessellationEval    = 2u;
+    constexpr uint32_t kExecutionModelGeometry            = 3u;
+    constexpr uint32_t kExecutionModelFragment            = 4u;
+    constexpr uint32_t kExecutionModelGLCompute           = 5u;
+
+    // Execution modes.
+    constexpr uint32_t kExecutionModeOriginUpperLeft = 7u;
+    constexpr uint32_t kExecutionModeLocalSize       = 17u;
+    constexpr uint32_t kExecutionModeTriangles       = 22u;
+    constexpr uint32_t kExecutionModeOutputVertices  = 26u;
+    constexpr uint32_t kExecutionModeOutputPoints    = 27u;
+
+    // Ids: 1 = void type, 2 = function type, 3 = main function, 4 = entry block label.
+    constexpr uint32_t kVoidType     = 1u;
+    constexpr uint32_t kFunctionType = 2u;
+    constexpr uint32_t kMainFunction = 3u;
+    constexpr uint32_t kEntryLabel   = 4u;
+    constexpr uint32_t kBound        = 5u;
+
+    uint32_t executionModel = kExecutionModelVertex;
+    switch (shaderType)
+    {
+        case gl::ShaderType::TessControl:
+            executionModel = kExecutionModelTessellationControl;
+            break;
+        case gl::ShaderType::TessEvaluation:
+            executionModel = kExecutionModelTessellationEval;
+            break;
+        case gl::ShaderType::Geometry:
+            executionModel = kExecutionModelGeometry;
+            break;
+        case gl::ShaderType::Fragment:
+            executionModel = kExecutionModelFragment;
+            break;
+        case gl::ShaderType::Compute:
+            executionModel = kExecutionModelGLCompute;
+            break;
+        default:
+            break;
+    }
+
+    angle::spirv::Blob blob;
+    blob.reserve(32);
+    blob.push_back(kMagic);
+    blob.push_back(kVersion10);
+    blob.push_back(kGenerator);
+    blob.push_back(kBound);
+    blob.push_back(0u);  // Schema.
+
+    auto pushOp = [&blob](uint32_t opcode, uint32_t wordCount) {
+        blob.push_back((wordCount << 16) | opcode);
+    };
+
+    // OpCapability Shader (+ Geometry / Tessellation as required by the execution model)
+    pushOp(kOpCapability, 2u);
+    blob.push_back(1u);  // Capability::Shader
+    if (shaderType == gl::ShaderType::Geometry)
+    {
+        pushOp(kOpCapability, 2u);
+        blob.push_back(2u);  // Capability::Geometry
+    }
+    else if (shaderType == gl::ShaderType::TessControl ||
+             shaderType == gl::ShaderType::TessEvaluation)
+    {
+        pushOp(kOpCapability, 2u);
+        blob.push_back(3u);  // Capability::Tessellation
+    }
+
+    // OpMemoryModel Logical GLSL450
+    pushOp(kOpMemoryModel, 3u);
+    blob.push_back(0u);  // AddressingModel::Logical
+    blob.push_back(1u);  // MemoryModel::GLSL450
+
+    // OpEntryPoint <model> %main "main"   ("main\0" is two words, no interface variables)
+    pushOp(kOpEntryPoint, 5u);
+    blob.push_back(executionModel);
+    blob.push_back(kMainFunction);
+    blob.push_back(0x6E69616Du);  // "main"
+    blob.push_back(0x00000000u);
+
+    switch (shaderType)
+    {
+        case gl::ShaderType::Fragment:
+            // OpExecutionMode %main OriginUpperLeft
+            pushOp(kOpExecutionMode, 3u);
+            blob.push_back(kMainFunction);
+            blob.push_back(kExecutionModeOriginUpperLeft);
+            break;
+        case gl::ShaderType::Compute:
+            // OpExecutionMode %main LocalSize 1 1 1
+            pushOp(kOpExecutionMode, 6u);
+            blob.push_back(kMainFunction);
+            blob.push_back(kExecutionModeLocalSize);
+            blob.push_back(1u);
+            blob.push_back(1u);
+            blob.push_back(1u);
+            break;
+        case gl::ShaderType::TessControl:
+            // OpExecutionMode %main OutputVertices 1
+            pushOp(kOpExecutionMode, 4u);
+            blob.push_back(kMainFunction);
+            blob.push_back(kExecutionModeOutputVertices);
+            blob.push_back(1u);
+            break;
+        case gl::ShaderType::TessEvaluation:
+            // OpExecutionMode %main Triangles
+            pushOp(kOpExecutionMode, 3u);
+            blob.push_back(kMainFunction);
+            blob.push_back(kExecutionModeTriangles);
+            break;
+        case gl::ShaderType::Geometry:
+            // OpExecutionMode %main Triangles ; OpExecutionMode %main OutputPoints
+            pushOp(kOpExecutionMode, 3u);
+            blob.push_back(kMainFunction);
+            blob.push_back(kExecutionModeTriangles);
+            pushOp(kOpExecutionMode, 3u);
+            blob.push_back(kMainFunction);
+            blob.push_back(kExecutionModeOutputPoints);
+            break;
+        default:
+            break;
+    }
+
+    // Types and function.
+    pushOp(kOpTypeVoid, 2u);
+    blob.push_back(kVoidType);
+    pushOp(kOpTypeFunction, 3u);
+    blob.push_back(kFunctionType);
+    blob.push_back(kVoidType);
+    pushOp(kOpFunction, 5u);
+    blob.push_back(kVoidType);
+    blob.push_back(kMainFunction);
+    blob.push_back(0u);  // FunctionControl::None
+    blob.push_back(kFunctionType);
+    pushOp(kOpLabel, 2u);
+    blob.push_back(kEntryLabel);
+    pushOp(kOpReturn, 1u);
+    pushOp(kOpFunctionEnd, 1u);
+
+    return blob;
+}
+}  // namespace
+
+const angle::spirv::Blob &GetEmptyShaderSpirv(gl::ShaderType shaderType)
+{
+    static const angle::spirv::Blob kVertex = BuildEmptyShaderSpirv(gl::ShaderType::Vertex);
+    static const angle::spirv::Blob kTessControl =
+        BuildEmptyShaderSpirv(gl::ShaderType::TessControl);
+    static const angle::spirv::Blob kTessEvaluation =
+        BuildEmptyShaderSpirv(gl::ShaderType::TessEvaluation);
+    static const angle::spirv::Blob kGeometry = BuildEmptyShaderSpirv(gl::ShaderType::Geometry);
+    static const angle::spirv::Blob kFragment = BuildEmptyShaderSpirv(gl::ShaderType::Fragment);
+    static const angle::spirv::Blob kCompute  = BuildEmptyShaderSpirv(gl::ShaderType::Compute);
+
+    switch (shaderType)
+    {
+        case gl::ShaderType::TessControl:
+            return kTessControl;
+        case gl::ShaderType::TessEvaluation:
+            return kTessEvaluation;
+        case gl::ShaderType::Geometry:
+            return kGeometry;
+        case gl::ShaderType::Fragment:
+            return kFragment;
+        case gl::ShaderType::Compute:
+            return kCompute;
+        default:
+            return kVertex;
+    }
+}
+
 angle::Result InitShaderModule(ErrorContext *context,
                                ShaderModulePtr *shaderModulePtr,
                                const uint32_t *shaderCode,
-                               size_t shaderCodeSize)
+                               size_t shaderCodeSize,
+                               gl::ShaderType fallbackShaderType)
 {
     ASSERT(!(*shaderModulePtr));
+
+    // A zero-sized shader module is invalid (VUID-VkShaderModuleCreateInfo-codeSize-01085) and
+    // crashes some builds of the validation layer inside vkCreateShaderModule().  If a stage has
+    // no compiled binary (e.g. its shader failed to compile and linking was allowed to continue),
+    // substitute a minimal valid empty shader for that stage instead.
+    if (shaderCode == nullptr || shaderCodeSize == 0)
+    {
+        if (fallbackShaderType == gl::ShaderType::InvalidEnum)
+        {
+            fallbackShaderType = gl::ShaderType::Vertex;
+        }
+        ALWAYS_WARN_ONCE("Vulkan: no compiled binary for "
+                         << ShaderTypeName(fallbackShaderType)
+                         << " shader; substituting an empty shader.");
+        const angle::spirv::Blob &emptyShader = GetEmptyShaderSpirv(fallbackShaderType);
+        shaderCode                            = emptyShader.data();
+        shaderCodeSize                        = emptyShader.size() * sizeof(uint32_t);
+    }
+
     VkShaderModuleCreateInfo createInfo = {};
     createInfo.sType                    = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
     createInfo.flags                    = 0;
