@@ -22,10 +22,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-echo "======================================"
-echo "     ANGLE 本地构建脚本"
-echo "======================================"
-echo ""
+# ---------- 可配置项 ----------
+NDK_ROOT="${NDK_ROOT:-/home/aaaapai/项目/OpenJDK-Builder/android-ndk}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)/build}"
+JOBS="${JOBS:-$(( $(nproc) * 2 ))}"
+SKIP_DEPS="${SKIP_DEPS:-0}"
 
 # ---------- 平台 ----------
 echo "选择平台:"

@@ -46,6 +46,7 @@ EN_USE_WAYLAND=0
 EN_USE_GBM=0
 EN_IR=0
 EN_LIBCXX_UNSTABLE=0
+NEED_VULKAN_DEPS=0
 
 declare -A GN_LISTS=()
 declare -a ANGLE_SOURCES=()
@@ -211,9 +212,7 @@ read_dir_structure() {
     src/libEGL src/libGLESv2 src/gpu_info_util src/image_util \
     src/common/base src/common/bit src/common/math src/common/system \
     src/common/third_party/xxhash/src src/third_party/ffx_spd src/third_party/libxnvctrl \
-    src/third_party/volk src/third_party/etc_decoder \
-    third_party/rapidjson/src/include third_party/re2/src \
-    third_party/vulkan_memory_allocator/include; do
+    src/third_party/volk src/third_party/etc_decoder; do
     if [ -d "$REPO_ROOT/$d" ]; then INCLUDE_DIRS+=("$d"); fi
   done
   return 0
@@ -257,9 +256,21 @@ init_backends() {
     echo "[gen_cmake] [warn] 不支持 D3D11 后端，已忽略" >&2
   fi
 
+  # SPIR-V / Vulkan 相关外部依赖仅在 Vulkan 或 OpenCL 启用时使用
+  NEED_VULKAN_DEPS=0
+  if [ "$EN_VULKAN" = 1 ] || [ "$EN_CL" = 1 ]; then
+    NEED_VULKAN_DEPS=1
+  fi
+  if [ "$NEED_VULKAN_DEPS" = 1 ]; then
+    INCLUDE_DIRS+=("third_party/vulkan_memory_allocator/include")
+  fi
+
   FRAME_CAPTURE=0
   if [ "$FRAME_CAPTURE_CLI" = 1 ] || pbool angle_has_frame_capture false; then
     FRAME_CAPTURE=1
+  fi
+  if [ "$FRAME_CAPTURE" = 1 ]; then
+    INCLUDE_DIRS+=("third_party/rapidjson/src/include")
   fi
 
   EN_EXPLICIT_CONTEXT=0
@@ -287,6 +298,14 @@ init_backends() {
       _unstable=true
     fi
     [ "$_unstable" = "true" ] && EN_LIBCXX_UNSTABLE=1
+  fi
+  is_bundled_libcxx_available() {
+    [ -f "$REPO_ROOT/third_party/libc++/src/include/new" ] && \
+    [ -f "$REPO_ROOT/third_party/libc++abi/src/include/__cxxabi_config.h" ]
+  }
+  if [ "$EN_LIBCXX_UNSTABLE" = 1 ] && ! is_bundled_libcxx_available; then
+    echo "[gen_cmake] [warn] 未找到 bundled libc++ 源码，回退到 NDK 自带 libc++" >&2
+    EN_LIBCXX_UNSTABLE=0
   fi
   return 0
 }
@@ -701,7 +720,6 @@ collect_sources() {
   add_source src/common/angle_version_info.cpp
   add_source src/common/gl_enum_utils.cpp
   add_source src/common/gl_enum_utils_autogen.cpp
-  add_source src/common/serializer/JsonSerializer.cpp
   if [ "$PLATFORM" = linux ] || [ "$PLATFORM" = android ]; then
     add_source src/common/linux/dma_buf_utils.cpp
   fi
@@ -733,6 +751,7 @@ collect_sources() {
     add_source src/common/frame_capture_utils_autogen.cpp
     add_source src/libANGLE/capture/validation_expression.cpp
     add_source src/libANGLE/capture/serialize.cpp
+    add_source src/common/serializer/JsonSerializer.cpp
   else
     add_source src/libANGLE/capture/FrameCapture_mock.cpp
     add_source src/libANGLE/capture/serialize_mock.cpp
@@ -869,9 +888,32 @@ fetch_deps() {
     third_party/wayland/src third_party/wayland-protocols/src \
     third_party/cherry third_party/Python-Markdown third_party/jinja2 \
     third_party/markupsafe third_party/jsoncpp third_party/catapult \
-    third_party/gles1_conform third_party/depot_tools third_party/vulkan-deps; do
+    third_party/gles1_conform third_party/depot_tools third_party/vulkan-deps \
+    third_party/glslang/src third_party/re2/src third_party/zstd/src \
+    third_party/protobuf third_party/expat/src third_party/EGL-Registry/src \
+    third_party/spirv-cross/src third_party/vulkan-loader/src \
+    third_party/vulkan-utility-libraries/src third_party/six build; do
     EXCLUDES["$ex"]=1
   done
+
+  # 按选项跳过用不到的依赖
+  if ! pbool angle_enable_abseil false; then
+    EXCLUDES["third_party/abseil-cpp"]=1
+  fi
+  if ! pbool angle_has_astc_encoder false; then
+    EXCLUDES["third_party/astc-encoder/src"]=1
+  fi
+  if [ "$FRAME_CAPTURE" != 1 ]; then
+    EXCLUDES["third_party/rapidjson/src"]=1
+  fi
+  if [ "$NEED_VULKAN_DEPS" != 1 ]; then
+    EXCLUDES["third_party/spirv-headers/src"]=1
+    EXCLUDES["third_party/spirv-tools/src"]=1
+    EXCLUDES["third_party/vulkan_memory_allocator"]=1
+  fi
+  if [ "$EN_LIBCXX_UNSTABLE" != 1 ]; then
+    EXCLUDES["buildtools"]=1
+  fi
 
   local -A EXTRA_INCLUDE=()
   if [ -n "${DEPS_INCLUDE:-}" ]; then
@@ -1362,6 +1404,26 @@ add_flags() {
   mapfile -t CXXFLAGS < <(plist angle_extra_cflags_cc)
   mapfile -t LDFLAGS < <(plist angle_extra_ldflags)
   COMPILE_OPTS=("${CFLAGS[@]}" "${CXXFLAGS[@]}")
+
+  # CMake 会对 target_compile_options 做去重（只按完整 token 比较）。
+  # 像 "-mllvm -inline-threshold=350 -mllvm -inlinehint-threshold=600"
+  # 这类连续参数中重复出现的 "-mllvm" 会被合并成一次，导致后面的
+  # LLVM 参数失去 "-mllvm" 前缀而被 clang 当成驱动参数报错。
+  # 合并成单个 token "-mllvm=<arg>" 可避免被拆散。
+  local -a merged_opts=()
+  local _i=0 _n=${#COMPILE_OPTS[@]} _o
+  while [ "$_i" -lt "$_n" ]; do
+    _o="${COMPILE_OPTS[$_i]}"
+    if [ "$_o" = "-mllvm" ] && [ $((_i + 1)) -lt "$_n" ]; then
+      merged_opts+=("-mllvm=${COMPILE_OPTS[$((_i + 1))]}")
+      _i=$((_i + 2))
+    else
+      merged_opts+=("$_o")
+      _i=$((_i + 1))
+    fi
+  done
+  COMPILE_OPTS=("${merged_opts[@]}")
+
   local -a filtered=()
   local o
   for o in "${LDFLAGS[@]}"; do
@@ -1421,7 +1483,6 @@ gen_cmake() {
     "ANGLE_ENABLE_PERF_COUNTER_OUTPUT=$(pbool angle_enable_perf_counter_output false && echo 1 || echo 0)"
     "ANGLE_HAS_FRAME_CAPTURE=$(boolv $FRAME_CAPTURE)"
     "ANGLE_CAPTURE_ENABLED=$(boolv $FRAME_CAPTURE)"
-    "ANGLE_HAS_RAPIDJSON=1"
     "TYPEDEF_OGL_EGLIMAGE_H_" "ANGLE_SOUND=0" "ANGLE_EVENT_TRACKING=0"
     "ANGLE_FEATURE_WEBGL=0" "ANGLE_FEATURE_WEBGL2=0" "ANGLE_FEATURE_WEBGL_COMPATIBILITY=0"
     "ANGLE_FEATURE_WEBGPU=0" "ANGLE_FEATURE_CL=$(boolv $EN_CL)" "ANGLE_FEATURE_OPENCL=$(boolv $EN_CL)"
@@ -1429,6 +1490,7 @@ gen_cmake() {
     "GL_ANGLE_no_alias_multitexture=1"
   )
   [ "$EN_EXPLICIT_CONTEXT" = 1 ] && DEFINES+=("ANGLE_ENABLE_EXPLICIT_CONTEXT=1")
+  [ "$FRAME_CAPTURE" = 1 ] && DEFINES+=("ANGLE_HAS_RAPIDJSON=1")
   pbool dcheck_always_on false && DEFINES+=("DCHECK_ALWAYS_ON=1")
   pbool angle_enable_vulkan_validation_layers false && DEFINES+=("ANGLE_ENABLE_VULKAN_VALIDATION_LAYERS=1")
   pbool angle_enable_vulkan_api_dump_layer false && DEFINES+=("ANGLE_ENABLE_VULKAN_API_DUMP_LAYER=1")
@@ -1578,9 +1640,7 @@ add_library(angle_compression STATIC
   ${ANGLE_ROOT}/third_party/zlib/google/compression_utils_portable.cc)
 target_include_directories(angle_compression PRIVATE
   ${ANGLE_ROOT}/third_party/zlib/google
-  ${ANGLE_ROOT}/third_party/zlib
-  ${ANGLE_ROOT}/third_party/rapidjson/src/include
-  ${ANGLE_ROOT}/third_party/re2/src)
+  ${ANGLE_ROOT}/third_party/zlib)
 target_compile_definitions(angle_compression PRIVATE
   _LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE)
 target_compile_options(angle_compression PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics -Wno-everything)
@@ -1604,6 +1664,9 @@ add_library(angle_zlib STATIC
   ${ANGLE_ROOT}/third_party/zlib/zutil.c)
 target_include_directories(angle_zlib PRIVATE ${ANGLE_ROOT}/third_party/zlib)
 target_compile_definitions(angle_zlib PRIVATE ZLIB_IMPLEMENTATION CPU_NO_SIMD)
+EOF
+    if [ "$NEED_VULKAN_DEPS" = 1 ]; then
+      cat <<'EOF'
 
 add_library(angle_volk STATIC
   ${ANGLE_ROOT}/src/third_party/volk/src/volk.c)
@@ -1611,10 +1674,10 @@ target_include_directories(angle_volk PRIVATE
   ${ANGLE_ROOT}/src/third_party/volk/src
   ${ANGLE_ROOT}/third_party/vulkan-headers/src/include)
 EOF
-    if [ "$PLATFORM" = ios ]; then
-      echo "target_compile_definitions(angle_volk PRIVATE VK_USE_PLATFORM_METAL_EXT=1)"
-    fi
-    cat <<'EOF'
+      if [ "$PLATFORM" = ios ]; then
+        echo "target_compile_definitions(angle_volk PRIVATE VK_USE_PLATFORM_METAL_EXT=1)"
+      fi
+      cat <<'EOF'
 
 add_library(angle_vma STATIC
   ${ANGLE_ROOT}/third_party/vulkan_memory_allocator/src/VmaUsage.cpp)
@@ -1641,15 +1704,9 @@ if(NOT EXISTS ${ANGLE_ROOT}/third_party/spirv-tools/src/external/spirv-headers/i
 endif()
 add_subdirectory(${ANGLE_ROOT}/third_party/spirv-tools/src
   ${CMAKE_BINARY_DIR}/spirv-tools EXCLUDE_FROM_ALL)
-
-set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
-set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
-set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
-set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
-set(BUILD_EXTERNAL OFF CACHE BOOL "" FORCE)
-set(ALLOW_EXTERNAL_SPIRV_TOOLS OFF CACHE BOOL "" FORCE)
-add_subdirectory(${ANGLE_ROOT}/third_party/glslang/src
-  ${CMAKE_BINARY_DIR}/glslang EXCLUDE_FROM_ALL)
+EOF
+    fi
+    cat <<'EOF'
 
 add_library(angle STATIC
 EOF
@@ -1687,20 +1744,28 @@ add_dependencies(angle angle_generated_headers)
 target_include_directories(angle PRIVATE "${ANGLE_GEN_DIR}")
 
 target_include_directories(angle PRIVATE
-  ${ANGLE_ROOT}/third_party/spirv-headers/src/include
-  ${ANGLE_ROOT}/third_party/spirv-tools/src/include
-  ${ANGLE_ROOT}/third_party/spirv-tools/src/source
-  ${ANGLE_ROOT}/third_party/glslang/src
   ${ANGLE_ROOT}/third_party/vulkan-headers/src/include
   ${ANGLE_ROOT}/third_party/zlib/google
-  ${ANGLE_ROOT}/third_party/zlib
-  ${ANGLE_ROOT}/third_party/rapidjson/src/include
-  ${ANGLE_ROOT}/third_party/re2/src)
+  ${ANGLE_ROOT}/third_party/zlib)
+EOF
+    if [ "$NEED_VULKAN_DEPS" = 1 ]; then
+      cat <<'EOF'
+target_include_directories(angle PRIVATE
+  ${ANGLE_ROOT}/third_party/spirv-headers/src/include
+  ${ANGLE_ROOT}/third_party/spirv-tools/src/include
+  ${ANGLE_ROOT}/third_party/spirv-tools/src/source)
+EOF
+    fi
+    cat <<'EOF'
 target_compile_definitions(angle PRIVATE
   ANGLE_VK_MOCK_ICD_JSON="/var/mobile/Media/VFL/gpu/VkICD_mock_icd.json"
   ANGLE_VK_LAYERS_DIR="/var/mobile/Media/VFL/gpu")
-target_link_libraries(angle PUBLIC SPIRV-Tools SPIRV-Tools-static glslang)
 target_link_libraries(angle PRIVATE angle_compression)
+EOF
+    if [ "$NEED_VULKAN_DEPS" = 1 ]; then
+      echo "target_link_libraries(angle PUBLIC SPIRV-Tools SPIRV-Tools-static)"
+    fi
+    cat <<'EOF'
 
 add_library(angle_egl_shared SHARED
   ${ANGLE_ROOT}/src/libEGL/libEGL_autogen.cpp)
@@ -1753,9 +1818,13 @@ EOF
         echo "target_link_libraries(angle_glesv2_shared PRIVATE $l)"
       fi
     done
-    cat <<'EOF'
+    local _vulkan_libs=""
+    if [ "$NEED_VULKAN_DEPS" = 1 ]; then
+      _vulkan_libs=" angle_volk angle_vma"
+    fi
+    cat <<EOF
 foreach(lib angle_egl_shared angle_glesv2_shared)
-  target_link_libraries(${lib} PRIVATE angle_zlib angle_volk angle_vma)
+  target_link_libraries(\${lib} PRIVATE angle_zlib${_vulkan_libs})
 endforeach()
 set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME EGL)
 set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME GLESv2)
