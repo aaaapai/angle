@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -26,6 +27,10 @@
 #    include <sys/resource.h>
 #elif defined(__unix__) || defined(__APPLE__)
 #    include <sys/resource.h>
+#endif
+
+#if defined(ANGLE_PLATFORM_ANDROID)
+#    include <android/log.h>
 #endif
 
 namespace angle
@@ -224,11 +229,14 @@ void EnsureInit()
     });
 }
 
-struct InitOnLoad
+#if defined(__GNUC__) || defined(__clang__)
+// Run at library load time; constructor attribute is used instead of a static object so that
+// --gc-sections cannot drop the initializer.
+__attribute__((constructor)) void PerfTrackerInitOnLoad()
 {
-    InitOnLoad() { EnsureInit(); }
-};
-InitOnLoad gInitOnLoad;
+    EnsureInit();
+}
+#endif
 
 double Ms(uint64_t ns)
 {
@@ -240,6 +248,33 @@ void FormatBytes(uint64_t bytes, char *buffer, size_t bufferSize)
     const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
     snprintf(buffer, bufferSize, "%.2f MB (%llu bytes)", mb,
              static_cast<unsigned long long>(bytes));
+}
+
+struct ReportOut
+{
+    FILE *file = nullptr;
+};
+
+// On Android, stderr is usually /dev/null for applications, so route the report through the
+// platform logging API (__android_log_print, see common/log_stub.cpp) unless an explicit output
+// file is requested with ANGLE_PERF_REPORT.
+void ReportPrint(ReportOut &out, const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+#if defined(ANGLE_PLATFORM_ANDROID)
+    if (out.file == nullptr)
+    {
+        char buffer[1024];
+        vsnprintf(buffer, sizeof(buffer), fmt, args);
+        __android_log_print(ANDROID_LOG_INFO, "ANGLE_PERF", "%s", buffer);
+        va_end(args);
+        return;
+    }
+#endif
+    FILE *target = out.file != nullptr ? out.file : stderr;
+    vfprintf(target, fmt, args);
+    va_end(args);
 }
 
 struct Aggregate
@@ -392,14 +427,11 @@ void Report()
         }
     }
 
-    FILE *out       = stderr;
+    ReportOut out;
     const char *path = getenv("ANGLE_PERF_REPORT");
     if (path != nullptr && path[0] != '\0' && strcmp(path, "1") != 0 && strcmp(path, "stderr") != 0)
     {
-        if (FILE *file = fopen(path, "w"))
-        {
-            out = file;
-        }
+        out.file = fopen(path, "w");
     }
 
     const double wallMs = Ms(wallNs);
@@ -407,17 +439,17 @@ void Report()
         return total == 0 ? 0.0 : 100.0 * static_cast<double>(part) / static_cast<double>(total);
     };
 
-    fprintf(out, "\n========== ANGLE ReleaseBenchmark summary ==========\n");
-    fprintf(out, "Wall time : %.3f ms (%.3f s)\n", wallMs, wallMs / 1000.0);
-    fprintf(out, "CPU time  : user %.3f ms, sys %.3f ms, total %.3f ms (%.1f%% of wall)\n",
+    ReportPrint(out, "\n========== ANGLE ReleaseBenchmark summary ==========\n");
+    ReportPrint(out, "Wall time : %.3f ms (%.3f s)\n", wallMs, wallMs / 1000.0);
+    ReportPrint(out, "CPU time  : user %.3f ms, sys %.3f ms, total %.3f ms (%.1f%% of wall)\n",
             Ms(userNs), Ms(sysNs), Ms(cpuNs), pct(cpuNs, wallNs));
     char rssBuf[64], peakBuf[64], vmBuf[64];
     FormatBytes(endMem.rssBytes, rssBuf, sizeof(rssBuf));
     FormatBytes(endMem.peakRssBytes, peakBuf, sizeof(peakBuf));
     FormatBytes(endMem.vmSizeBytes, vmBuf, sizeof(vmBuf));
-    fprintf(out, "Memory    : RSS %s, peak(VmHWM) %s, VmSize %s, threads %llu\n", rssBuf, peakBuf,
+    ReportPrint(out, "Memory    : RSS %s, peak(VmHWM) %s, VmSize %s, threads %llu\n", rssBuf, peakBuf,
             vmBuf, static_cast<unsigned long long>(endMem.threads));
-    fprintf(out, "GPU       : busy %.3f ms (%.1f%% of wall, drm fdinfo)\n", Ms(gpuBusyNs),
+    ReportPrint(out, "GPU       : busy %.3f ms (%.1f%% of wall, drm fdinfo)\n", Ms(gpuBusyNs),
             pct(gpuBusyNs, wallNs));
 
     // GPU 同步等待耗时（Vulkan fence/staging buffer 等阻塞，来自 VulkanSync 类别）。
@@ -429,9 +461,9 @@ void Report()
             syncWaitNs += agg.inclusiveNs;
         }
     }
-    fprintf(out, "GPU sync  : wait %.3f ms (%.1f%% of wall)\n", Ms(syncWaitNs), pct(syncWaitNs, wallNs));
+    ReportPrint(out, "GPU sync  : wait %.3f ms (%.1f%% of wall)\n", Ms(syncWaitNs), pct(syncWaitNs, wallNs));
 
-    fprintf(out, "\n--- Counters ---\n");
+    ReportPrint(out, "\n--- Counters ---\n");
     std::vector<std::pair<std::string, uint64_t>> counters;
     for (Counter *counter = gCounters.load(std::memory_order_acquire); counter != nullptr;
          counter = counter->next)
@@ -442,18 +474,18 @@ void Report()
               [](const auto &a, const auto &b) { return a.first < b.first; });
     if (counters.empty())
     {
-        fprintf(out, "  (none)\n");
+        ReportPrint(out, "  (none)\n");
     }
     else
     {
         for (const auto &it : counters)
         {
-            fprintf(out, "  %-36s %llu\n", it.first.c_str(),
+            ReportPrint(out, "  %-36s %llu\n", it.first.c_str(),
                     static_cast<unsigned long long>(it.second));
         }
     }
 
-    fprintf(out, "\n--- Category breakdown (self/exclusive time) ---\n");
+    ReportPrint(out, "\n--- Category breakdown (self/exclusive time) ---\n");
     std::vector<std::pair<std::string, uint64_t>> categoryList;
     for (const auto &it : categorySelfNs)
     {
@@ -463,21 +495,21 @@ void Report()
               [](const auto &a, const auto &b) { return a.second > b.second; });
     for (const auto &it : categoryList)
     {
-        fprintf(out, "  %-14s self %10.3f ms (%5.1f%% of wall)\n", it.first.c_str(),
+        ReportPrint(out, "  %-14s self %10.3f ms (%5.1f%% of wall)\n", it.first.c_str(),
                 Ms(it.second), pct(it.second, wallNs));
     }
 
     std::sort(aggregates.begin(), aggregates.end(), [](const Aggregate &a, const Aggregate &b) {
         return a.inclusiveNs > b.inclusiveNs;
     });
-    fprintf(out, "\n--- Top scopes by inclusive time (top %d) ---\n", topCount);
-    fprintf(out, "  %-11s %-44s %10s %12s %12s %8s\n", "Category", "Scope", "Calls", "Incl(ms)",
+    ReportPrint(out, "\n--- Top scopes by inclusive time (top %d) ---\n", topCount);
+    ReportPrint(out, "  %-11s %-44s %10s %12s %12s %8s\n", "Category", "Scope", "Calls", "Incl(ms)",
             "Self(ms)", "Incl%");
     const size_t limit = std::min<size_t>(aggregates.size(), static_cast<size_t>(topCount));
     for (size_t i = 0; i < limit; ++i)
     {
         const Aggregate &agg = aggregates[i];
-        fprintf(out, "  %-11s %-44s %10llu %12.3f %12.3f %7.1f%%\n", agg.category.c_str(),
+        ReportPrint(out, "  %-11s %-44s %10llu %12.3f %12.3f %7.1f%%\n", agg.category.c_str(),
                 agg.name.c_str(), static_cast<unsigned long long>(agg.calls), Ms(agg.inclusiveNs),
                 Ms(agg.selfNs), pct(agg.inclusiveNs, wallNs));
     }
@@ -485,23 +517,27 @@ void Report()
     std::sort(aggregates.begin(), aggregates.end(), [](const Aggregate &a, const Aggregate &b) {
         return a.selfNs > b.selfNs;
     });
-    fprintf(out, "\n--- Top scopes by self time (top %d) ---\n", topCount);
-    fprintf(out, "  %-11s %-44s %10s %12s %12s\n", "Category", "Scope", "Calls", "Self(ms)",
+    ReportPrint(out, "\n--- Top scopes by self time (top %d) ---\n", topCount);
+    ReportPrint(out, "  %-11s %-44s %10s %12s %12s\n", "Category", "Scope", "Calls", "Self(ms)",
             "Per call(us)");
     for (size_t i = 0; i < limit; ++i)
     {
         const Aggregate &agg = aggregates[i];
         const double perCallUs =
             agg.calls == 0 ? 0.0 : Ms(agg.selfNs) * 1000.0 / static_cast<double>(agg.calls);
-        fprintf(out, "  %-11s %-44s %10llu %12.3f %12.2f\n", agg.category.c_str(),
+        ReportPrint(out, "  %-11s %-44s %10llu %12.3f %12.2f\n", agg.category.c_str(),
                 agg.name.c_str(), static_cast<unsigned long long>(agg.calls), Ms(agg.selfNs),
                 perCallUs);
     }
-    fprintf(out, "====================================================\n");
-    fflush(out);
-    if (out != stderr)
+    ReportPrint(out, "====================================================\n");
+    if (out.file != nullptr)
     {
-        fclose(out);
+        fflush(out.file);
+        fclose(out.file);
+    }
+    else
+    {
+        fflush(stderr);
     }
 }
 
