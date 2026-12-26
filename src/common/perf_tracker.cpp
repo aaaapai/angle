@@ -347,10 +347,14 @@ uint64_t ReadGpuBusyNs()
     return busyNs;
 }
 
-bool EnvEnabled()
+bool EnvDisabled()
 {
     const char *env = getenv("ANGLE_PERF_ENABLE");
-    return env != nullptr && IsTruthyString(env);
+    if (env == nullptr || env[0] == '\0')
+    {
+        return false;
+    }
+    return strcmp(env, "0") == 0 || strcmp(env, "off") == 0 || strcmp(env, "false") == 0;
 }
 
 void ReportAtExit()
@@ -397,12 +401,7 @@ void PeriodicReportLoop(uint64_t intervalMs)
 void EnsureInit()
 {
     std::call_once(gInitFlag, []() {
-        const bool enabled = EnvEnabled();
-        gEnabled.store(enabled, std::memory_order_relaxed);
-        if (!enabled)
-        {
-            return;
-        }
+        gEnabled.store(!EnvDisabled(), std::memory_order_relaxed);
         gStart.wallStartNs = NowNs();
         gStart.cpu         = ReadCpuTimes();
         gStart.mem         = ReadMemoryStats();

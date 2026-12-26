@@ -15,9 +15,8 @@ namespace angle
 {
 bool IsCaptureEnabledFromEnv()
 {
-    // Capture is opt-in so normal runs don't pay for capture bookkeeping.
-    return IsTruthyString(
-        GetEnvironmentVarOrUnCachedAndroidProperty(kEnabledVarName, kAndroidEnabled));
+    // Capture is enabled unless explicitly turned off
+    return GetEnvironmentVarOrUnCachedAndroidProperty(kEnabledVarName, kAndroidEnabled) != "0";
 }
 
 bool IsCaptureConfiguredFromEnv()
