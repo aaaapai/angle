@@ -27,7 +27,7 @@ metal_backend_sources = [
   "ProgramMtl.h",
   "ProgramMtl.mm",
   "ProgramPipelineMtl.h",
-  "ProgramPipelineMtl.mm",
+  "ProgramPipelineMtl.cpp",
   "ProvokingVertexHelper.h",
   "ProvokingVertexHelper.mm",
   "QueryMtl.h",
