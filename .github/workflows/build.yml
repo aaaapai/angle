@@ -34,7 +34,7 @@ on:
           - 'x86_64-fastdebug'
           - 'all'
       ios_runner:
-        description: 'macOS runner for iOS builds (macos-15-intel disables caching)'
+        description: 'macOS runner for iOS builds'
         required: true
         default: 'macos-15'
         type: choice
@@ -112,4 +112,3 @@ jobs:
           arch: ${{ matrix.arch }}
           out-dir: ios-${{ matrix.arch }}
           upload-path: '*.framework'
-          use-cache: ${{ inputs.ios_runner != 'macos-15-intel' }}

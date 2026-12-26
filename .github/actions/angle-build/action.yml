@@ -15,10 +15,6 @@ inputs:
     description: 'Glob of files/directories to upload, relative to the out-dir'
     required: false
     default: '*.so'
-  use-cache:
-    description: 'Whether to restore and save CI caches'
-    required: false
-    default: 'true'
 
 runs:
   using: 'composite'
@@ -44,7 +40,6 @@ runs:
 
     - name: Cache depot_tools
       id: cache-depot-tools
-      if: inputs.use-cache == 'true'
       uses: actions/cache@main
       with:
         path: |
@@ -96,9 +91,9 @@ runs:
         key: angle-ccache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.platform }}-${{ inputs.arch }}
         max-size: '3G'
         update-package-index: false
-        restore: ${{ inputs.use-cache == 'true' }}
+        restore: true
         variant: 'ccache'
-        save: ${{ inputs.use-cache == 'true' }}
+        save: true
         append-timestamp: true
         install: 'yes'
         job-summary: 'CCache Statistics'
