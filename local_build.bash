@@ -183,8 +183,13 @@ elif [ "$PLATFORM" = "ios" ]; then
     -DANGLE_SRC_DIR="$SCRIPT_DIR" \
     -G Ninja ..
 else
+  COMPILER_ARGS=()
+  if command -v clang >/dev/null && command -v clang++ >/dev/null; then
+    COMPILER_ARGS=(-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++)
+  fi
   cmake \
     -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
+    "${COMPILER_ARGS[@]}" \
     -DANGLE_SRC_DIR="$SCRIPT_DIR" \
     -G Ninja ..
 fi

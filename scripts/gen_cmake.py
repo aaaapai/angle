@@ -18,6 +18,8 @@ ANGLE 的构建定义写在 GN 里（BUILD.gn / *.gni）。本脚本不重新实
 import argparse
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -47,6 +49,108 @@ _TOKEN_RE = re.compile(
 """,
     re.VERBOSE | re.DOTALL,
 )
+
+
+class ArgsGn:
+    """out/args.gn.in 经 scripts/gen_args.sh 合并后的属性。"""
+
+    def __init__(self, values):
+        self.values = values
+
+    def get(self, key, default=None):
+        return self.values.get(key, default)
+
+    def bool(self, key, default=False):
+        v = self.values.get(key, default)
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            return v.lower() in ("true", "1", "yes", "on")
+        return bool(v)
+
+    def list_of(self, key):
+        v = self.values.get(key, [])
+        if isinstance(v, list):
+            return [str(x) for x in v]
+        if isinstance(v, str) and v:
+            return [v]
+        return []
+
+
+def _strip_gn_comment(line):
+    out = []
+    in_str = False
+    esc = False
+    for ch in line:
+        if in_str:
+            out.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+        elif ch == '#':
+            break
+        else:
+            out.append(ch)
+    return "".join(out).rstrip()
+
+
+def parse_args_gn(text):
+    values = {}
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = _strip_gn_comment(lines[i]).strip()
+        i += 1
+        if not line or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+        if val.startswith("["):
+            buf = val
+            while "]" not in buf and i < len(lines):
+                buf += "\n" + _strip_gn_comment(lines[i]).strip()
+                i += 1
+            end = buf.rfind("]")
+            block = buf[:end + 1] if end >= 0 else buf
+            items = []
+            for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', block):
+                items.append(m.group(1).replace('\\"', '"').replace("\\\\", "\\"))
+            values[key] = items
+        elif val in ("true", "false"):
+            values[key] = (val == "true")
+        elif val.startswith('"') and val.endswith('"'):
+            values[key] = val[1:-1]
+        else:
+            values[key] = val
+    return values
+
+
+def load_properties(platform, arch, mode):
+    """调用 scripts/gen_args.sh 生成并读取 out/args.gn.in 合并后的属性。"""
+    script = os.path.join(REPO_ROOT, "scripts", "gen_args.sh")
+    out_name = f"_cmake_props_{platform}_{arch}_{mode}_{os.getpid()}"
+    try:
+        subprocess.run(["bash", script, platform, arch, mode, out_name],
+                       cwd=REPO_ROOT, check=True, stdout=subprocess.DEVNULL)
+        path = os.path.join(REPO_ROOT, "out", out_name, "args.gn")
+        with open(path, encoding="utf-8") as fh:
+            props = ArgsGn(parse_args_gn(fh.read()))
+        return props
+    finally:
+        d = os.path.join(REPO_ROOT, "out", out_name)
+        try:
+            os.remove(os.path.join(d, "args.gn"))
+            os.rmdir(d)
+        except OSError:
+            pass
 
 
 def tokenize(text):
@@ -304,7 +408,7 @@ class GnContext:
 
 
 def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
-                          enable_cl=False):
+                          enable_cl=False, props=None):
     """按当前平台/后端收集 ANGLE 需要的源文件。
 
     返回 dict: target -> list[str]（相对 REPO_ROOT 的路径）
@@ -330,39 +434,56 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
     image_util = ctx.list_of("libangle_image_util_sources")
     version_info = ctx.list_of("libangle_version_info_sources")
 
-    # 2) 后端：Vulkan（Android/Linux 主力）、Metal（iOS）、GL
+    def pbool(key, default):
+        return props.bool(key, default) if props is not None else default
+
+    enable_vulkan = pbool("angle_enable_vulkan", platform in ("android", "linux"))
+    enable_metal = pbool("angle_enable_metal", platform == "ios")
+    enable_msl = pbool("angle_enable_msl", platform == "ios")
+    enable_gl = pbool("angle_enable_gl", platform != "ios")
+    enable_glsl = pbool("angle_enable_glsl", True)
+    enable_essl = pbool("angle_enable_essl", True)
+    if enable_cl is False and props is not None:
+        enable_cl = props.bool("angle_enable_cl", False)
+
+    # 2) 后端：按 args.gn 属性选择（D3D11 不支持）
     vulkan_sources = []
     vulkan_headers = []
     metal_sources = []
     metal_headers = []
-    if platform in ("android", "linux"):
+    gl_sources = []
+    gl_headers = []
+    if enable_vulkan:
         ctx.load(os.path.join(REPO_ROOT, "src/libANGLE/renderer/vulkan/BUILD.gn"))
         vulkan_sources = ctx.list_of("vulkan_backend_sources")
         vulkan_headers = ctx.list_of("vulkan_backend_headers")
-    elif platform == "ios":
+    if enable_metal or enable_msl:
         ctx.load(os.path.join(REPO_ROOT, "src/libANGLE/renderer/metal/BUILD.gn"))
         metal_sources = ctx.list_of("metal_backend_sources")
         metal_headers = ctx.list_of("metal_backend_headers")
-
-    # GL 后端（ANGLE 的 GL->GL 透传后端，Android/Linux 都需要）
-    ctx.load(os.path.join(REPO_ROOT, "src/libANGLE/renderer/gl/BUILD.gn"))
-    gl_sources = ctx.list_of("gl_backend_sources")
-    gl_headers = ctx.list_of("gl_backend_headers")
+    if enable_gl:
+        ctx.load(os.path.join(REPO_ROOT, "src/libANGLE/renderer/gl/BUILD.gn"))
+        gl_sources = ctx.list_of("gl_backend_sources")
+        gl_headers = ctx.list_of("gl_backend_headers")
 
     # 3) translator / compiler（ESSL -> SPIR-V）
     ctx.load(os.path.join(REPO_ROOT, "src/compiler.gni"))
     translator_sources = list(ctx.list_of("angle_translator_sources"))
     # GN 的 translator 目标由多个列表拼成（BUILD.gn 的 translator target）。
     # 按启用的后端补齐：essl / glsl / (apple) / spirv(vulkan) / msl(metal)。
-    translator_sources += ctx.list_of("angle_translator_essl_symbol_table_sources")
-    translator_sources += ctx.list_of("angle_translator_essl_sources")
-    translator_sources += ctx.list_of("angle_translator_glsl_sources")
-    if platform in ("ios", "mac"):
+    if enable_essl:
+        translator_sources += ctx.list_of("angle_translator_essl_symbol_table_sources")
+        translator_sources += ctx.list_of("angle_translator_essl_sources")
+    if enable_glsl:
+        translator_sources += ctx.list_of("angle_translator_glsl_sources")
+    if platform in ("ios", "mac") and (enable_glsl or enable_msl):
         translator_sources += ctx.list_of("angle_translator_glsl_apple_sources")
-    translator_sources += ctx.list_of("angle_translator_lib_spirv_sources")
-    translator_sources += ctx.list_of("angle_translator_lib_msl_sources")
+    if enable_vulkan:
+        translator_sources += ctx.list_of("angle_translator_lib_spirv_sources")
+        translator_sources += ctx.list_of("angle_translator_glsl_and_vulkan_base_sources")
+    if enable_metal or enable_msl:
+        translator_sources += ctx.list_of("angle_translator_lib_msl_sources")
     translator_sources += ctx.list_of("angle_translator_glsl_base_sources")
-    translator_sources += ctx.list_of("angle_translator_glsl_and_vulkan_base_sources")
     # 预处理器（angle::pp::*）单独一个 GN target，这里并入 translator。
     translator_sources += ctx.list_of("angle_preprocessor_sources")
     compiler_sources = ctx.list_of("angle_compiler_sources")
@@ -441,7 +562,7 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
     # Vulkan 后端下的通用源码（renderer/vulkan 顶层，不含子目录）
     vulkan_dir = os.path.join(REPO_ROOT, "src/libANGLE/renderer/vulkan")
     vulkan_extra = []
-    if os.path.isdir(vulkan_dir):
+    if enable_vulkan and os.path.isdir(vulkan_dir):
         vulkan_extra = collect_sources_in(
             vulkan_dir, (), extra_exts=(".mm",) if platform == "ios" else ())
         # 顶层 = src/libANGLE/renderer/vulkan/<file>（4 个斜杠）；
@@ -463,7 +584,7 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
 
     # Metal 后端（仅 iOS）
     metal_extra = []
-    if platform == "ios":
+    if enable_metal or enable_msl:
         metal_dir = os.path.join(REPO_ROOT, "src/libANGLE/renderer/metal")
         if os.path.isdir(metal_dir):
             metal_extra = collect_sources_in(metal_dir, (), extra_exts=(".mm",))
@@ -499,6 +620,12 @@ def collect_angle_sources(ctx, platform, arch, mode, enable_frame_capture=False,
         + image_util
         + version_info
     )
+    if not enable_vulkan:
+        libangle = [f for f in libangle if "/renderer/vulkan/" not in "/" + f]
+    if not enable_gl:
+        libangle = [f for f in libangle if "/renderer/gl/" not in "/" + f]
+    if not (enable_metal or enable_msl):
+        libangle = [f for f in libangle if "/renderer/metal/" not in "/" + f]
     # frame capture 需要 chromium 的 zlib/compression_utils，与 ANGLE_HAS_FRAME_CAPTURE
     # 开关联动。默认关闭（与 out/args.gn.in 的 base 段一致）。
     if not enable_frame_capture:
@@ -682,10 +809,29 @@ def collect_include_dirs():
     return [d for d in dirs if os.path.isdir(os.path.join(REPO_ROOT, d))]
 
 
-def collect_defines(platform, arch, mode):
-    """按平台/架构/模式生成编译宏，与 out/args.gn.in 的语义保持一致。"""
+def collect_defines(platform, arch, mode, props=None, frame_capture=False):
+    """按平台/架构/模式/args.gn 属性生成编译宏。"""
+    def pbool(key, default=False):
+        return props.bool(key, default) if props is not None else default
+
+    enable_vulkan = pbool("angle_enable_vulkan", platform in ("android", "linux"))
+    enable_metal = pbool("angle_enable_metal", platform == "ios")
+    enable_msl = pbool("angle_enable_msl", platform == "ios")
+    enable_gl = pbool("angle_enable_gl", platform != "ios")
+    enable_glsl = pbool("angle_enable_glsl", True)
+    enable_essl = pbool("angle_enable_essl", True)
+    enable_cl = pbool("angle_enable_cl", False)
+    enable_wgpu = pbool("angle_enable_wgpu", False)
+    enable_trace = pbool("angle_enable_trace", mode != "release")
+    enable_perf = pbool("angle_enable_perf_counter_output", mode != "release")
+    assert_always = pbool("angle_assert_always_on", mode != "release")
+    dcheck = pbool("dcheck_always_on", mode != "release")
+
+    def flag(v):
+        return "1" if v else "0"
+
     defines = [
-        "ANGLE_ENABLE_ASSERTS=0",
+        f"ANGLE_ENABLE_ASSERTS={flag(assert_always)}",
         "ANGLE_STATIC=0",
         "ANGLE_EXPORT=",
         "ANGLE_UTIL_EXPORT=",
@@ -697,29 +843,42 @@ def collect_defines(platform, arch, mode):
         "ANGLE_VULKAN_SECONDARIES_EGL_LIBRARY_NAME=\"libEGL_vulkan_secondaries\"",
         "ANGLE_VULKAN_SECONDARIES_GLESV2_LIBRARY_NAME=\"libGLESv2_vulkan_secondaries\"",
         "USE_ANGLE=1",
-        "ANGLE_VULKAN_ENABLED=1",
-        "ANGLE_ENABLE_VULKAN=1",
-        "ANGLE_ENABLE_GLSL=1",
-        "ANGLE_ENABLE_ESSL=1",
-        "ANGLE_ENABLE_TRACE=0",
-        "ANGLE_ENABLE_PERF_COUNTER_OUTPUT=0",
-        "ANGLE_HAS_FRAME_CAPTURE=0",
-        "ANGLE_CAPTURE_ENABLED=0",
+        f"ANGLE_VULKAN_ENABLED={flag(enable_vulkan)}",
+        f"ANGLE_ENABLE_VULKAN={flag(enable_vulkan)}",
+        f"ANGLE_ENABLE_GL={flag(enable_gl)}",
+        f"ANGLE_ENABLE_GLSL={flag(enable_glsl)}",
+        f"ANGLE_ENABLE_ESSL={flag(enable_essl)}",
+        f"ANGLE_ENABLE_METAL={flag(enable_metal)}",
+        f"ANGLE_ENABLE_MSL={flag(enable_msl)}",
+        f"ANGLE_ENABLE_TRACE={flag(enable_trace)}",
+        f"ANGLE_ENABLE_PERF_COUNTER_OUTPUT={flag(enable_perf)}",
+        f"ANGLE_HAS_FRAME_CAPTURE={flag(frame_capture)}",
+        f"ANGLE_CAPTURE_ENABLED={flag(frame_capture)}",
         "TYPEDEF_OGL_EGLIMAGE_H_",
         "ANGLE_SOUND=0",
         "ANGLE_EVENT_TRACKING=0",
         "ANGLE_FEATURE_WEBGL=0",
         "ANGLE_FEATURE_WEBGL2=0",
         "ANGLE_FEATURE_WEBGL_COMPATIBILITY=0",
-        "ANGLE_FEATURE_WEBGPU=0",
-        "ANGLE_FEATURE_CL=0",
-        "ANGLE_FEATURE_OPENCL=0",
+        f"ANGLE_FEATURE_WEBGPU={flag(enable_wgpu)}",
+        f"ANGLE_FEATURE_CL={flag(enable_cl)}",
+        f"ANGLE_FEATURE_OPENCL={flag(enable_cl)}",
         "ANGLE_FEATURE_PROGRAM_CACHE=0",
         "ANGLE_FEATURE_GL_ANGLE_robustness=0",
         "GL_ANGLE_no_alias_multitexture=1",
         # 注意：不要在这里定义 GL_ANGLE_translated_shader_source，
         # 它是 gl2ext.h 里的条件编译开关，预定义会让整个扩展宏块被跳过。
     ]
+    if dcheck:
+        defines.append("DCHECK_ALWAYS_ON=1")
+    if pbool("angle_enable_vulkan_validation_layers", False):
+        defines.append("ANGLE_ENABLE_VULKAN_VALIDATION_LAYERS=1")
+    if pbool("angle_enable_vulkan_api_dump_layer", False):
+        defines.append("ANGLE_ENABLE_VULKAN_API_DUMP_LAYER=1")
+    if pbool("angle_always_log_info", False):
+        defines.append("ANGLE_ALWAYS_LOG_INFO=1")
+    if pbool("angle_use_android_tls_slot", False):
+        defines.append("ANGLE_USE_ANDROID_TLS_SLOT=1")
     if platform == "android":
         defines += [
             "PLATFORM_ANDROID=1",
@@ -749,44 +908,52 @@ def collect_defines(platform, arch, mode):
             "TARGET_OS_IPHONE=1",
             "IOS=1",
             "ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1",
-            # iOS 同时开 Metal 与 Vulkan(MoltenVK)
-            "ANGLE_ENABLE_METAL=1",
-            "ANGLE_ENABLE_MSL=1",
-            "ANGLE_ENABLE_VULKAN=1",
-            "ANGLE_ENABLE_GLSL=1",
-            "ANGLE_ENABLE_ESSL=1",
             # Vulkan 头文件默认不暴露 Metal surface 扩展（VK_EXT_metal_surface）。
             "VK_USE_PLATFORM_METAL_EXT=1",
         ]
 
-    if mode == "release":
-        defines += ["NDEBUG=1"]
-    elif mode == "debug":
-        defines += ["NDEBUG=0", "ANGLE_ENABLE_ASSERTS=1"]
-    else:  # fastdebug
-        defines += ["NDEBUG=0"]
-
+    is_debug = pbool("is_debug", mode != "release")
+    if is_debug:
+        defines.append("NDEBUG=0")
+    else:
+        defines.append("NDEBUG=1")
+    if assert_always and "ANGLE_ENABLE_ASSERTS=1" not in defines:
+        defines.append("ANGLE_ENABLE_ASSERTS=1")
     return defines
 
 
-def collect_link_libraries(platform, arch):
-    """需要链接的第三方库。"""
+def collect_link_libraries(platform, arch, props=None):
+    """需要链接的第三方库（按属性裁剪）。"""
+    def pbool(key, default=False):
+        return props.bool(key, default) if props is not None else default
     libs = []
     if platform == "android":
         libs += ["log", "android", "z", "EGL", "GLESv2"]
     elif platform == "ios":
         # Metal 后端需要 Metal/MetalKit/QuartzCore，Vulkan(MoltenVK) 走动态加载
-        libs += ["Metal", "MetalKit", "QuartzCore", "CoreGraphics",
-                 "IOSurface", "Foundation", "CoreFoundation"]
+        if pbool("angle_enable_metal", True) or pbool("angle_enable_msl", True):
+            libs += ["Metal", "MetalKit", "QuartzCore"]
+        libs += ["CoreGraphics", "IOSurface", "Foundation", "CoreFoundation"]
     else:
         libs += ["z", "pthread", "dl"]
     return libs
 
 
+def _cmake_quote(opt):
+    return '"' + opt.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
 def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
-                program_version_inputs=None):
+                program_version_inputs=None, compile_options=None,
+                link_options=None, use_cxx23=False):
     out = []
     A = out.append
+    compile_options = list(compile_options or [])
+    link_options = list(link_options or [])
+
+    def emit_compile_options(indent="  "):
+        if compile_options:
+            A(indent + " ".join(_cmake_quote(o) for o in compile_options))
 
     A("# 自动生成，请勿手工修改。")
     A("# 生成器: scripts/gen_cmake.py")
@@ -803,7 +970,7 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
     A("find_package(Python3 COMPONENTS Interpreter REQUIRED)")
     A("set(PYTHON_EXE ${Python3_EXECUTABLE})")
     A("set(CMAKE_C_STANDARD 17)")
-    A("set(CMAKE_CXX_STANDARD 20)")
+    A(f"set(CMAKE_CXX_STANDARD {'23' if use_cxx23 else '20'})")
     A("set(CMAKE_CXX_STANDARD_REQUIRED ON)")
     A("set(CMAKE_POSITION_INDEPENDENT_CODE ON)")
     A("if(NOT CMAKE_BUILD_TYPE)")
@@ -991,7 +1158,9 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
             A(f"  {d}")
         A(")")
         A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics")
-        A("  -ffunction-sections -fdata-sections -Wno-everything -Wno-unused-function)")
+        A("  -ffunction-sections -fdata-sections -Wno-everything -Wno-unused-function")
+        emit_compile_options()
+        A(")")
         A("")
     A("add_dependencies(angle angle_generated_headers)")
     A("target_include_directories(angle PRIVATE \"${ANGLE_GEN_DIR}\")")
@@ -1046,12 +1215,15 @@ def write_cmake(path, targets, includes, defines, libs, platform, arch, mode,
         for d in defines:
             A(f"  {d}")
         A(")")
-        A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics -Wno-everything)")
+        A(f"target_compile_options({lib} PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics -Wno-everything")
+        emit_compile_options()
+        A(")")
         # Apple ld64 不支持 GNU 的 --gc-sections / --exclude-libs
         if platform in ("ios", "mac"):
-            A(f"target_link_options({lib} PRIVATE -Wl,-dead_strip)")
+            opts = ["-Wl,-dead_strip"] + link_options
         else:
-            A(f"target_link_options({lib} PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)")
+            opts = ["-Wl,--gc-sections", "-Wl,--exclude-libs,ALL"] + link_options
+        A(f"target_link_options({lib} PRIVATE " + " ".join(_cmake_quote(o) for o in opts) + ")")
         A("")
     for l in libs:
         # Apple 的 Metal/Foundation 等是 framework，必须 -framework 形式；
@@ -1087,24 +1259,44 @@ def main():
     ap.add_argument("--dump", action="store_true", help="打印各 target 的源文件统计")
     args = ap.parse_args()
 
+    props = load_properties(args.platform, args.arch, args.mode)
     ctx = GnContext()
     targets, extra = collect_angle_sources(ctx, args.platform, args.arch, args.mode,
                                            enable_frame_capture=args.frame_capture,
-                                           enable_cl=args.enable_cl)
+                                           enable_cl=args.enable_cl or props.bool("angle_enable_cl", False),
+                                           props=props)
     includes = collect_include_dirs()
-    defines = collect_defines(args.platform, args.arch, args.mode)
-    libs = collect_link_libraries(args.platform, args.arch)
+    defines = collect_defines(args.platform, args.arch, args.mode, props=props,
+                              frame_capture=args.frame_capture)
+    libs = collect_link_libraries(args.platform, args.arch, props=props)
+
+    compile_options = props.list_of("angle_extra_cflags") + props.list_of("angle_extra_cflags_cc")
+    link_options = props.list_of("angle_extra_ldflags")
+    if args.platform in ("ios", "mac"):
+        # ld64 不认 GNU ld / lld 专用参数
+        link_options = [o for o in link_options
+                        if not o.startswith("-fuse-ld=")
+                        and not o.startswith("-Wl,--")]
+    elif args.platform == "linux" and not shutil.which("ld.lld"):
+        link_options = [o for o in link_options
+                        if o != "-fuse-ld=lld" and o != "-flto=thin"
+                        and not o.startswith("-Wl,--lto")]
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     lines = write_cmake(args.out, targets, includes, defines, libs,
                         args.platform, args.arch, args.mode,
-                        program_version_inputs=extra.get("program_version_inputs"))
+                        program_version_inputs=extra.get("program_version_inputs"),
+                        compile_options=compile_options,
+                        link_options=link_options,
+                        use_cxx23=props.bool("use_cxx23", False))
 
     print(f"[gen_cmake] 已生成 {args.out} ({lines} 行)")
     for name, files in targets.items():
         print(f"  {name:16s} {len(files):5d} 个源文件")
     print(f"  include 目录     {len(includes)}")
     print(f"  编译宏           {len(defines)}")
+    print(f"  编译选项         {len(compile_options)}")
+    print(f"  链接选项         {len(link_options)}")
     return 0
 
 
