@@ -1877,14 +1877,10 @@ def add_flags():
         "-fno-strict-aliasing",
         "-fstack-protector",
         "-fmerge-all-constants",
-        "-mllvm=-instcombine-lower-dbg-declare=0",
-        "-mllvm=-split-threshold-for-reg-with-hint=0",
         "-ffp-contract=off",
         "-fcomplete-member-pointers",
         "-fno-short-enums",
         "-ffile-compilation-dir=.",
-        "-ftrivial-auto-var-init=pattern",
-        "-fno-omit-frame-pointer",
         "-fno-unique-section-names",
         "-Wno-invalid-offsetof",
         "-Wenum-compare-conditional",
@@ -1892,11 +1888,21 @@ def add_flags():
         "-Wno-trigraphs",
         "-fexperimental-relative-c++-abi-vtables",
         "-gsimple-template-names",
-        "-fsanitize=return",
-        "-fsanitize-trap=return",
-        "-fsanitize=unreachable",
-        "-fsanitize-trap=unreachable",
     ]
+    # 调试/诊断向参数只在 debug/fastdebug 保留，release 不启用：
+    # 栈变量 pattern 初始化、保留帧指针、未定义行为 trap 以及调试变量保留都会
+    # 带来额外的运行时/代码生成开销，不应进入发布构建。
+    if MODE != "release":
+        gn_default_cflags += [
+            "-mllvm=-instcombine-lower-dbg-declare=0",
+            "-mllvm=-split-threshold-for-reg-with-hint=0",
+            "-ftrivial-auto-var-init=pattern",
+            "-fno-omit-frame-pointer",
+            "-fsanitize=return",
+            "-fsanitize-trap=return",
+            "-fsanitize=unreachable",
+            "-fsanitize-trap=unreachable",
+        ]
     if PLATFORM == "android" and ARCH in ("arm64", "arm64e"):
         gn_default_cflags.append("-mbranch-protection=standard")
     if ARCH in ("arm64", "arm64e"):
