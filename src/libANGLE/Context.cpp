@@ -1761,6 +1761,11 @@ void Context::bindReadFramebuffer(FramebufferID framebufferHandle)
     ANGLE_PERF_SCOPE("Frontend", "Context::bindReadFramebuffer");
     Framebuffer *framebuffer = mState.mFramebufferManager->checkFramebufferAllocation(
         mImplementation.get(), this, framebufferHandle);
+    // Early return if rebinding the same framebuffer.
+    if (ANGLE_LIKELY(framebuffer == mState.getReadFramebuffer()))
+    {
+        return;
+    }
     mState.setReadFramebufferBinding(framebuffer);
     mReadFramebufferObserverBinding.bind(framebuffer);
 }
@@ -1775,6 +1780,11 @@ void Context::bindDrawFramebuffer(FramebufferID framebufferHandle)
     }
     Framebuffer *framebuffer = mState.mFramebufferManager->checkFramebufferAllocation(
         mImplementation.get(), this, framebufferHandle);
+    // Early return if rebinding the same framebuffer.
+    if (ANGLE_LIKELY(framebuffer == mState.getDrawFramebuffer()))
+    {
+        return;
+    }
     mState.setDrawFramebufferBinding(framebuffer);
     mDrawFramebufferObserverBinding.bind(framebuffer);
     mStateCache.onDrawFramebufferChange(this);

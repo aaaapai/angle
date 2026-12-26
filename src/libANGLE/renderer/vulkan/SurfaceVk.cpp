@@ -3029,43 +3029,10 @@ angle::Result WindowSurfaceVk::present(ContextVk *contextVk,
     // Check for out of date swapchain.  Note, possible swapchain invalidate will also defer ANI.
     ANGLE_TRY(checkSwapchainOutOfDate(contextVk, presentResult));
 
-    // Now apply CPU throttle if needed
-    {
-        ANGLE_PERF_SCOPE("PresentDetail", "Present::throttleCPU");
-        ANGLE_TRY(throttleCPU(contextVk, swapSerial));
-    }
+    // CPU throttling on the swap history is intentionally omitted (see SurfaceVk.h): we do not
+    // queue an extra finishQueueSerial tail call here.
 
     contextVk->resetPerFramePerfCounters();
-
-    return angle::Result::Continue;
-}
-
-angle::Result WindowSurfaceVk::throttleCPU(vk::ErrorContext *context,
-                                           const QueueSerial &currentSubmitSerial)
-{
-    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::throttleCPU");
-    // Wait on the oldest serial and replace it with the newest as the circular buffer moves
-    // forward.
-    QueueSerial swapSerial = mSwapHistory.front();
-    mSwapHistory.front()   = currentSubmitSerial;
-    mSwapHistory.next();
-
-    if (swapSerial.valid() && !context->getRenderer()->hasQueueSerialFinished(swapSerial))
-    {
-        // Make this call after unlocking the EGL lock.  Renderer::finishQueueSerial is necessarily
-        // thread-safe because it can get called from any number of GL commands, which don't
-        // necessarily hold the EGL lock.
-        //
-        // As this is an unlocked tail call, it must not access anything else in Renderer.  The
-        // display passed to |finishQueueSerial| is a |vk::ErrorContext|, and the only possible
-        // modification to it is through |handleError()|.
-        egl::Display::GetCurrentThreadUnlockedTailCall()->add(
-            [context, swapSerial](void *resultOut) {
-                ANGLE_TRACE_EVENT0("gpu.angle", "WindowSurfaceVk::throttleCPU");
-                ANGLE_UNUSED_VARIABLE(resultOut);
-                (void)context->getRenderer()->finishQueueSerial(context, swapSerial);
-            });
-    }
 
     return angle::Result::Continue;
 }

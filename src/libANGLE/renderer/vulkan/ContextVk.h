@@ -1828,6 +1828,12 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     // The number of render passes since the last submission of all commands.
     VkDeviceSize mRenderPassCountSinceSubmit;
 
+    // Adaptive render-pass submission budget for the current frame. Resets to 1 at each frame
+    // boundary (submit the first render pass early so the GPU starts executing while the CPU
+    // records the rest of the frame) and doubles on every budget-triggered submission up to
+    // kMaxRenderPassBatchBudget so long frames coalesce into fewer, larger submissions.
+    uint32_t mRenderPassBatchBudget;
+
     uint32_t mCommandsPendingSubmissionCount;
 
     // A mix of per-frame and per-run counters.

@@ -489,12 +489,6 @@ class WindowSurfaceVk : public SurfaceVk
 
     bool shouldRetainColor() const;
 
-    // Throttle the CPU such that application's logic and command buffer recording doesn't get more
-    // than two frame ahead of the frame being rendered (and three frames ahead of the one being
-    // presented).  This is a failsafe, as the application should ensure command buffer recording is
-    // not ahead of the frame being rendered by *one* frame.
-    angle::Result throttleCPU(vk::ErrorContext *context, const QueueSerial &currentSubmitSerial);
-
     void mergeImageResourceUses();
     // Finish all GPU operations on the surface
     angle::Result finish(vk::ErrorContext *context);
@@ -547,12 +541,8 @@ class WindowSurfaceVk : public SurfaceVk
 
     CompatiblePresentModes mCompatiblePresentModes;
 
-    // A circular buffer that stores the serial of the submission fence of the context on every
-    // swap. The CPU is throttled by waiting for the 2nd previous serial to finish.  This should
-    // normally be a no-op, as the application should pace itself to avoid input lag, and is
-    // implemented in ANGLE as a fail safe.  Removing this throttling requires untangling it from
-    // acquire semaphore recycling (see mAcquireImageSemaphores above)
-    angle::CircularBuffer<QueueSerial, impl::kSwapHistorySize> mSwapHistory;
+    // CPU swap-history throttling (throttleCPU) has been removed by design. Note that
+    // acquireImageSemaphores recycling therefore relies on normal application pacing.
 
     // The previous swapchain which needs to be scheduled for destruction when appropriate.  This
     // will be done when the first image of the current swapchain is presented or when fences are
