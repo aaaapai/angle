@@ -78,6 +78,25 @@ angle::Result VulkanSecondaryCommandBuffer::initialize(ErrorContext *context,
     return angle::Result::Continue;
 }
 
+angle::Result VulkanSecondaryCommandBuffer::reinitialize(ErrorContext *context,
+                                                         VkCommandBuffer commandBuffer)
+{
+    ASSERT(!valid());
+    ASSERT(commandBuffer != VK_NULL_HANDLE);
+
+    setHandle(commandBuffer);
+    VkResult result = reset();
+    if (ANGLE_UNLIKELY(result != VK_SUCCESS))
+    {
+        // Leave the handle invalid so the caller can reclaim it on failure.
+        releaseHandle();
+        context->handleError(result, __FILE__, ANGLE_FUNCTION, __LINE__);
+        return angle::Result::Stop;
+    }
+
+    return angle::Result::Continue;
+}
+
 void VulkanSecondaryCommandBuffer::destroy()
 {
     if (valid())

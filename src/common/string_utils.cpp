@@ -445,6 +445,11 @@ bool NamesMatchWithWildcard(const std::string_view &glob, const std::string_view
     return true;
 }
 
+bool IsTruthyString(const std::string_view &value)
+{
+    return value == "1" || value == "true" || value == "on";
+}
+
 std::vector<uint8_t> HexStringToUintVector(const std::string_view &hexStr)
 {
     std::vector<uint8_t> bin;

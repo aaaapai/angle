@@ -9,12 +9,15 @@
 
 #include "common/frame_capture_shared.h"
 
+#include "common/string_utils.h"
+
 namespace angle
 {
 bool IsCaptureEnabledFromEnv()
 {
-    // Capture is enabled unless explicitly turned off
-    return GetEnvironmentVarOrUnCachedAndroidProperty(kEnabledVarName, kAndroidEnabled) != "0";
+    // Capture is opt-in so normal runs don't pay for capture bookkeeping.
+    return IsTruthyString(
+        GetEnvironmentVarOrUnCachedAndroidProperty(kEnabledVarName, kAndroidEnabled));
 }
 
 bool IsCaptureConfiguredFromEnv()

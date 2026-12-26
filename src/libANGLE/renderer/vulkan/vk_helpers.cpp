@@ -1400,6 +1400,7 @@ OutsideRenderPassCommandBufferHelper::~OutsideRenderPassCommandBufferHelper() {}
 angle::Result OutsideRenderPassCommandBufferHelper::initialize(ErrorContext *context)
 {
     initializeImpl();
+    mCommandAllocator.initialize(context->getRenderer()->getSharedCommandBufferAllocator());
     return initializeCommandBuffer(context);
 }
 angle::Result OutsideRenderPassCommandBufferHelper::initializeCommandBuffer(ErrorContext *context)
@@ -1705,6 +1706,7 @@ angle::Result RenderPassCommandBufferHelper::initialize(ErrorContext *context)
 {
     mGraphicsDriverUniforms = std::make_unique<GraphicsDriverUniforms>(context->getRenderer());
     initializeImpl();
+    mCommandAllocator.initialize(context->getRenderer()->getSharedCommandBufferAllocator());
     return initializeCommandBuffer(context);
 }
 angle::Result RenderPassCommandBufferHelper::initializeCommandBuffer(ErrorContext *context)

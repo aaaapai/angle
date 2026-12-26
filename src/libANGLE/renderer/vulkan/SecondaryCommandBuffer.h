@@ -29,10 +29,6 @@ class ErrorContext;
 class RenderPassDesc;
 class SecondaryCommandPool;
 
-using SecondaryCommandMemoryAllocator = DedicatedCommandMemoryAllocator;
-using SecondaryCommandBlockPool       = DedicatedCommandBlockPool;
-using SecondaryCommandBlockAllocator  = DedicatedCommandBlockAllocator;
-
 namespace priv
 {
 

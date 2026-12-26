@@ -11,16 +11,9 @@
 #define LIBANGLE_RENDERER_VULKAN_VULKANSECONDARYCOMMANDBUFFERVK_H_
 
 #include "common/vulkan/vk_headers.h"
+#include "libANGLE/renderer/vulkan/AllocatorHelperPool.h"
 #include "libANGLE/renderer/vulkan/vk_command_buffer_utils.h"
 #include "libANGLE/renderer/vulkan/vk_wrapper.h"
-
-namespace angle
-{
-class PoolAllocator;
-class SharedRingBufferAllocator;
-}  // namespace angle
-
-using SecondaryCommandMemoryAllocator = angle::PoolAllocator;
 
 namespace rx
 {
@@ -53,6 +46,9 @@ class VulkanSecondaryCommandBuffer : public priv::CommandBuffer
                              SecondaryCommandPool *pool,
                              bool isRenderPassCommandBuffer,
                              SecondaryCommandMemoryAllocator *allocator);
+
+    // Take ownership of a previously collected command buffer and reset it for reuse.
+    angle::Result reinitialize(ErrorContext *context, VkCommandBuffer commandBuffer);
 
     void destroy();
 

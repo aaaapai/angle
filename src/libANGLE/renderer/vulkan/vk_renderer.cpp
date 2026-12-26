@@ -2366,6 +2366,7 @@ void Renderer::onDestroy(vk::ErrorContext *context)
 
     mOutsideRenderPassCommandBufferRecycler.onDestroy();
     mRenderPassCommandBufferRecycler.onDestroy();
+    mSharedCommandBufferAllocator.release();
 
     mImageMemorySuballocator.destroy(this);
     mAllocator.destroy();
@@ -2644,6 +2645,17 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
     {
         vk::ScopedVulkanApiPerfTimer::TryEnable();
     }
+
+#if ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC
+    const std::string enableSharedRingBufferProp = angle::GetEnvironmentVarOrAndroidProperty(
+        "ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC",
+        "debug.angle.enable_vulkan_shared_ring_buffer_cmd_alloc");
+    mSharedCommandBufferAllocatorEnabled = enableSharedRingBufferProp == "1" ||
+                                           enableSharedRingBufferProp == "true" ||
+                                           enableSharedRingBufferProp == "on";
+#else
+    mSharedCommandBufferAllocatorEnabled = false;
+#endif  // ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC
 
     mBlobCacheSizeLimit = GetBlobCacheSizeLimit();
 
@@ -7462,10 +7474,10 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
         &mFeatures, forceWaitForSubmissionToCompleteForQueryResult,
         isARMProprietary || (isNvidia && driverVersion < angle::VersionTriple(470, 0, 0)));
 
-    // Some ARM proprietary drivers may not free memory in "vkFreeCommandBuffers()" without
-    // VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT flag.
-    ANGLE_FEATURE_CONDITION(&mFeatures, useResetCommandBufferBitForSecondaryPools,
-                            isARMProprietary);
+    // SecondaryCommandPool resets and reuses secondary command buffers, which requires
+    // VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT. Some ARM proprietary drivers also need
+    // this bit for vkFreeCommandBuffers() to release memory.
+    ANGLE_FEATURE_CONDITION(&mFeatures, useResetCommandBufferBitForSecondaryPools, true);
 
     // Intel, Mali and AMD mesa drivers need depthBiasConstantFactor to be doubled to align with GL.
     ANGLE_FEATURE_CONDITION(&mFeatures, doubleDepthBiasConstantFactor,

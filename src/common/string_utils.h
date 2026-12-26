@@ -130,6 +130,10 @@ std::vector<std::string> GetCachedStringsFromEnvironmentVarOrAndroidProperty(
     const char *propertyName,
     const char *separator);
 
+// Returns true for the explicit truthy values accepted by ANGLE environment variables and
+// Android properties: "1", "true", and "on".
+bool IsTruthyString(const std::string_view &value);
+
 // Returns true if `potential_glob` contains characters that require matching using
 // `NamesMatchWithWildcard`
 bool IsGlobPattern(const std::string_view &potential_glob);

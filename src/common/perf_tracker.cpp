@@ -8,6 +8,8 @@
 
 #include "common/perf_tracker.h"
 
+#include "common/string_utils.h"
+
 #if defined(ANGLE_ENABLE_PERF_BENCHMARK)
 
 #include <algorithm>
@@ -345,14 +347,10 @@ uint64_t ReadGpuBusyNs()
     return busyNs;
 }
 
-bool EnvDisabled()
+bool EnvEnabled()
 {
     const char *env = getenv("ANGLE_PERF_ENABLE");
-    if (env == nullptr || env[0] == '\0')
-    {
-        return false;
-    }
-    return strcmp(env, "0") == 0 || strcmp(env, "off") == 0 || strcmp(env, "false") == 0;
+    return env != nullptr && IsTruthyString(env);
 }
 
 void ReportAtExit()
@@ -399,7 +397,12 @@ void PeriodicReportLoop(uint64_t intervalMs)
 void EnsureInit()
 {
     std::call_once(gInitFlag, []() {
-        gEnabled.store(!EnvDisabled(), std::memory_order_relaxed);
+        const bool enabled = EnvEnabled();
+        gEnabled.store(enabled, std::memory_order_relaxed);
+        if (!enabled)
+        {
+            return;
+        }
         gStart.wallStartNs = NowNs();
         gStart.cpu         = ReadCpuTimes();
         gStart.mem         = ReadMemoryStats();

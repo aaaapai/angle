@@ -7,6 +7,8 @@
 //   Tests of the PoolAlloc class
 //
 
+#include <cstring>
+
 #include <gtest/gtest.h>
 #include "common/unsafe_buffers.h"
 
@@ -48,6 +50,31 @@ TEST(PoolAllocatorTest, Interface)
         //  overwrite any other allocation we get error.
         ANGLE_UNSAFE_TODO(memset(allocation, 0xb8, numBytes));
     }
+}
+
+TEST(PoolAllocatorTest, FastAllocateLarge)
+{
+    constexpr size_t kPageSize  = 16 * 1024;
+    constexpr size_t kLargeSize = 3 * kPageSize;
+    PoolAllocator poolAllocator(kPageSize, 1);
+
+    uint8_t *small = poolAllocator.fastAllocate(1024);
+    ASSERT_NE(small, nullptr);
+    ANGLE_UNSAFE_TODO(memset(small, 0x11, 1024));
+
+    uint8_t *large = poolAllocator.fastAllocate(kLargeSize);
+    ASSERT_NE(large, nullptr);
+    ANGLE_UNSAFE_TODO(memset(large, 0x22, kLargeSize));
+
+    uint8_t *nearPage = poolAllocator.fastAllocate(kPageSize - 128);
+    ASSERT_NE(nearPage, nullptr);
+    ANGLE_UNSAFE_TODO(memset(nearPage, 0x44, kPageSize - 128));
+
+    uint8_t *smallAfter = poolAllocator.fastAllocate(1024);
+    ASSERT_NE(smallAfter, nullptr);
+    ANGLE_UNSAFE_TODO(memset(smallAfter, 0x33, 1024));
+
+    poolAllocator.reset();
 }
 
 #if !defined(ANGLE_POOL_ALLOC_GUARD_BLOCKS)

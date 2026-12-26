@@ -39,6 +39,7 @@ class SecondaryCommandPool final : angle::NonCopyable
     bool valid() const { return mCommandPool.valid(); }
 
     // Call only from the Context thread that owns the SecondaryCommandPool instance.
+    // Reuses a collected command buffer when possible, otherwise allocates a new one.
     angle::Result allocate(ErrorContext *context, VulkanSecondaryCommandBuffer *buffer);
 
     // Single threaded - use external synchronization.
@@ -46,13 +47,26 @@ class SecondaryCommandPool final : angle::NonCopyable
 
   private:
     static constexpr size_t kFixedQueueLimit = 100u;
+    // Bound the number of idle command buffers retained for reuse. Peak usage beyond this limit
+    // is returned to the Vulkan command pool.
+    static constexpr size_t kMaxRecycledBuffers = 128u;
 
     // Context thread access members.
 
-    void freeCollectedBuffers(VkDevice device);
+    void recycleCollectedBuffers(VkDevice device);
 
     // Use single pool for now.
     CommandPool mCommandPool;
+
+    // Idle command buffers ready for reuse. Only accessed on the Context thread.
+    std::vector<VkCommandBuffer> mRecycledBuffers;
+
+    // Scratch storage for collected command buffers that cannot be recycled. Reused to avoid
+    // allocating on every SecondaryCommandPool::allocate() call.
+    std::vector<VkCommandBuffer> mBuffersToFree;
+
+    // Whether the pool was created with RESET_COMMAND_BUFFER_BIT and can recycle buffers.
+    bool mCanRecycle = false;
 
     // Other thread access members.
 
@@ -62,7 +76,7 @@ class SecondaryCommandPool final : angle::NonCopyable
     // Overflow vector to use in cases when FixedQueue is filled.
     std::vector<VkCommandBuffer> mCollectedBuffersOverflow;
     angle::SimpleMutex mOverflowMutex;
-    std::atomic<bool> mHasOverflow;
+    std::atomic<bool> mHasOverflow{false};
 };
 
 }  // namespace vk

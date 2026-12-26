@@ -16,6 +16,7 @@ angle_unittests_sources = [
   "../common/MemoryBuffer_unittest.cpp",
   "../common/Optional_unittest.cpp",
   "../common/PoolAlloc_unittest.cpp",
+  "../common/SharedRingBufferAllocator_unittest.cpp",
   "../common/SimpleMutex_unittest.cpp",
   "../common/WorkerThread_unittest.cpp",
   "../common/aligned_memory_unittest.cpp",
@@ -136,8 +137,10 @@ angle_unittests_gl_sources = [
   "../libANGLE/renderer/gl/renderergl_utils_unittest.cpp",
 ]
 
-angle_unittests_vulkan_sources =
-    [ "../libANGLE/renderer/vulkan/vk_pipeline_binary_cache_unittest.cpp" ]
+angle_unittests_vulkan_sources = [
+  "../libANGLE/renderer/vulkan/AllocatorHelperPool_unittest.cpp",
+  "../libANGLE/renderer/vulkan/vk_pipeline_binary_cache_unittest.cpp",
+]
 
 angle_unittests_msl_sources = [
   "../common/apple/ObjCPtr_test.mm",
