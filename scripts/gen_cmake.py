@@ -1376,10 +1376,14 @@ def clone_submodule(p, u, sha, force):
 
 def clone_llvm_sparse(p, u, sha, subdir):
     full = os.path.join(REPO_ROOT, p)
-    marker = os.path.join(full, subdir)
+    nested = os.path.join(full, subdir)
 
     def populated():
-        return os.path.isdir(marker) and any(os.scandir(marker))
+        # 稀疏拉取后，subdir 的内容会被搬到 full 根目录（与 gitlink 目录布局一致），
+        # 因此只要 full 下存在除 .git 外的条目，且不存在嵌套的 subdir，即视为已就绪。
+        if not os.path.isdir(full) or os.path.isdir(nested):
+            return False
+        return any(e.name != ".git" for e in os.scandir(full))
 
     if os.path.exists(os.path.join(full, ".git")) and os.listdir(full):
         cur = (run(["git", "-C", full, "rev-parse", "HEAD"], capture=True).stdout or "").strip()
@@ -1413,6 +1417,19 @@ def clone_llvm_sparse(p, u, sha, subdir):
         run(["git", "-C", full, "sparse-checkout", "reapply"])
         run(["git", "-C", full, "read-tree", "-mu", "HEAD"])
         run(["git", "-C", full, "checkout", "-q", "-f", sha])
+    # sparse-checkout 会把 subdir 检出到 full/<subdir>；而 submodule 的目录布局
+    # 是该 subdir 的内容直接位于 full 根下，因此把内容上移一层并删除多余目录。
+    if os.path.isdir(nested):
+        for name in os.listdir(nested):
+            src_path = os.path.join(nested, name)
+            dst_path = os.path.join(full, name)
+            if os.path.exists(dst_path):
+                if os.path.isdir(dst_path) and not os.path.islink(dst_path):
+                    shutil.rmtree(dst_path)
+                else:
+                    os.unlink(dst_path)
+            shutil.move(src_path, dst_path)
+        os.rmdir(nested)
     if not populated():
         log("[fail] %s: sparse checkout 后目录 %s 为空" % (p, subdir), err=True)
         return False
