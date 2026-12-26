@@ -6151,14 +6151,15 @@ angle::Result GetTextureSamplerHelper(ContextVk *contextVk,
     const bool isDepthStencil =
         (aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
 
-    // GLES requires point sampling when sampling depth/stencil without comparison.  Some apps
-    // (Minecraft's Improved Transparency) map GL_NEAREST to GL_NEAREST_MIPMAP_LINEAR; when the
-    // depth texture has a single level, TextureState::computeSamplerCompleteness accepts that
-    // state, so use a nearest-filtered Vulkan sampler here (depth formats generally do not
-    // support linear/mipmap filtering).
+    // GLES requires point sampling when sampling depth/stencil without comparison, but
+    // applications (Minecraft's Improved Transparency) use non-point samplers (e.g. GL_NEAREST
+    // mapped to GL_NEAREST_MIPMAP_LINEAR, or linear filters) on depth textures.  Vulkan depth
+    // formats generally do not support linear/mipmap filtering, and relaxing completeness in
+    // TextureState::computeSamplerCompleteness must not make Vulkan request unsupported filtering,
+    // so substitute a nearest-filtered sampler for any non-point depth/stencil sampler.
     if (isDepthStencil && samplerState.getCompareMode() == GL_NONE &&
-        samplerState.getMagFilter() == GL_NEAREST &&
-        samplerState.getMinFilter() == GL_NEAREST_MIPMAP_LINEAR)
+        (samplerState.getMagFilter() != GL_NEAREST ||
+         samplerState.getMinFilter() != GL_NEAREST))
     {
         gl::SamplerState nearestState = samplerState;
         nearestState.setMinFilter(GL_NEAREST);

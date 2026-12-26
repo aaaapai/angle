@@ -453,40 +453,24 @@ bool TextureState::computeSamplerCompleteness(const SamplerState &samplerState,
         // extension, due to some underspecification problems, we must allow linear filtering
         // for legacy compatibility with WebGL 1.0.
         // See http://crbug.com/649200
-        if (state.getClientVersion() >= ES_3_0 && info->sized)
+        // Relax the strict GLES completeness rule for sized depth textures: applications
+        // (notably Minecraft's Improved Transparency path) commonly use samplers that are not
+        // point-sampled (e.g. GL_NEAREST mapped to GL_NEAREST_MIPMAP_LINEAR or linear filters).
+        // Rejecting those filters marks the depth texture incomplete, sampling returns 0.0
+        // (infinitely far in reversed-Z) and breaks depth-based compositing.  The Vulkan backend
+        // substitutes a nearest-filtered sampler for non-compare depth/stencil textures, so
+        // treat all filter states as complete here.
+        if (info->sized)
         {
-            // Some applications (notably Minecraft's Improved Transparency path) bind a sampler
-            // whose GL_NEAREST filter is mapped to GL_NEAREST_MIPMAP_LINEAR.  When the depth
-            // texture has a single effective mip level, sampling is effectively NEAREST, but the
-            // strict GLES completeness rule would still render it incomplete (sampling 0.0,
-            // i.e. infinitely far in reversed-Z) and break depth-based compositing.
-            if (samplerState.getMagFilter() == GL_NEAREST &&
-                samplerState.getMinFilter() == GL_NEAREST_MIPMAP_LINEAR &&
-                getEffectiveBaseLevel() == getEffectiveMaxLevel())
-            {
-                return true;
-            }
-            return false;
+            return true;
         }
     }
 
     if (info->stencilBits > 0)
     {
-        if (info->depthBits > 0)
-        {
-            // The internal format of the texture is DEPTH_STENCIL,
-            // and the value of DEPTH_STENCIL_TEXTURE_MODE for the
-            // texture is STENCIL_INDEX.
-            if (mDepthStencilTextureMode == GL_STENCIL_INDEX)
-            {
-                return false;
-            }
-        }
-        else
-        {
-            // The internal format is STENCIL_INDEX.
-            return false;
-        }
+        // Relax the strict GLES rule that stencil textures must be point-sampled (same
+        // rationale as above: the Vulkan backend clamps depth/stencil samplers to nearest).
+        return true;
     }
 
     return true;
