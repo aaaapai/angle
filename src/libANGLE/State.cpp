@@ -491,6 +491,12 @@ void PrivateState::reset()
 
 void PrivateState::setColorClearValue(float red, float green, float blue, float alpha)
 {
+    // Skip if same clear color; avoids flagging the backend dirty every frame.
+    if (mColorClearValue.red == red && mColorClearValue.green == green &&
+        mColorClearValue.blue == blue && mColorClearValue.alpha == alpha)
+    {
+        return;
+    }
     mColorClearValue.red   = red;
     mColorClearValue.green = green;
     mColorClearValue.blue  = blue;
@@ -500,6 +506,11 @@ void PrivateState::setColorClearValue(float red, float green, float blue, float 
 
 void PrivateState::setDepthClearValue(float depth)
 {
+    // Skip if same clear depth.
+    if (mDepthClearValue == depth)
+    {
+        return;
+    }
     mDepthClearValue = depth;
     mDirtyBits.set(state::DIRTY_BIT_CLEAR_DEPTH);
 }
@@ -535,6 +546,13 @@ void PrivateState::setColorMask(bool red, bool green, bool blue, bool alpha)
 
 void PrivateState::setColorMaskIndexed(bool red, bool green, bool blue, bool alpha, GLuint index)
 {
+    if (!isActivelyOverriddenPLSDrawBuffer(index) &&
+        mBlendStateExt.getColorMaskIndexed(index) ==
+            BlendStateExt::PackColorMask(red, green, blue, alpha))
+    {
+        return;
+    }
+
     if (isActivelyOverriddenPLSDrawBuffer(index))
     {
         // The indexed draw buffer is currently overridden by pixel local storage. Defer this update
@@ -1343,6 +1361,10 @@ void PrivateState::setFragmentShaderDerivativeHint(GLenum hint)
 
 void PrivateState::setActiveSampler(unsigned int active)
 {
+    if (mActiveSampler == active)
+    {
+        return;
+    }
     mActiveSampler = active;
 }
 

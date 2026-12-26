@@ -9,6 +9,9 @@
 #ifndef LIBANGLE_PROGRAMEXECUTABLE_H_
 #define LIBANGLE_PROGRAMEXECUTABLE_H_
 
+#include <string>
+#include <unordered_map>
+
 #include "common/BinaryStream.h"
 #include "libANGLE/Caps.h"
 #include "libANGLE/InfoLog.h"
@@ -641,6 +644,7 @@ class ProgramExecutable final : public angle::Subject
     const LinkedUniform &getUniformByLocation(UniformLocation location) const;
     const VariableLocation &getUniformLocation(UniformLocation location) const;
     UniformLocation getUniformLocation(const std::string &name) const;
+    void buildUniformLocationMap();
     GLuint getUniformIndex(const std::string &name) const;
 
     void getActiveUniformBlockName(const Context *context,
@@ -1018,6 +1022,10 @@ class ProgramExecutable final : public angle::Subject
     // [0] in the end. This makes implementation of queries simpler.
     std::vector<LinkedUniform> mUniforms;
     std::vector<std::string> mUniformNames;
+    // Name (including canonical "[0]" form, base name for arrays and every active array
+    // element) to uniform location map. Built once at link/load time so glGetUniformLocation is
+    // O(1) instead of scanning all locations.
+    std::unordered_map<std::string, GLint> mUniformLocationMap;
     // Only used by GL and D3D backend
     std::vector<std::string> mUniformMappedNames;
     std::vector<InterfaceBlock> mUniformBlocks;

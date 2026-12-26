@@ -1153,6 +1153,24 @@ void Framebuffer::setDrawBuffers(size_t count, const GLenum *buffers)
     auto &drawStates = mState.mDrawBufferStates;
 
     ASSERT(count <= drawStates.size());
+
+    // Skip if the draw buffer configuration is unchanged; this is common when an
+    // application re-binds the same render target state every frame.
+    bool unchanged = true;
+    for (size_t index = 0; index < drawStates.size(); ++index)
+    {
+        const GLenum newState = index < count ? ANGLE_UNSAFE_TODO(buffers[index]) : GL_NONE;
+        if (drawStates[index] != newState)
+        {
+            unchanged = false;
+            break;
+        }
+    }
+    if (unchanged)
+    {
+        return;
+    }
+
     std::copy(buffers, ANGLE_UNSAFE_TODO(buffers + count), drawStates.begin());
     std::fill(drawStates.begin() + count, drawStates.end(), GL_NONE);
     mDirtyBits.set(DIRTY_BIT_DRAW_BUFFERS);
