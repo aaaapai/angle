@@ -7461,10 +7461,10 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
         &mFeatures, forceWaitForSubmissionToCompleteForQueryResult,
         isARMProprietary || (isNvidia && driverVersion < angle::VersionTriple(470, 0, 0)));
 
-    // Some ARM proprietary drivers may not free memory in "vkFreeCommandBuffers()" without
-    // VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT flag.
-    ANGLE_FEATURE_CONDITION(&mFeatures, useResetCommandBufferBitForSecondaryPools,
-                            isARMProprietary);
+    // SecondaryCommandPool resets and reuses secondary command buffers, which requires
+    // VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT. Some ARM proprietary drivers also need
+    // this bit for vkFreeCommandBuffers() to release memory.
+    ANGLE_FEATURE_CONDITION(&mFeatures, useResetCommandBufferBitForSecondaryPools, true);
 
     // Intel, Mali and AMD mesa drivers need depthBiasConstantFactor to be doubled to align with GL.
     ANGLE_FEATURE_CONDITION(&mFeatures, doubleDepthBiasConstantFactor,

@@ -54,6 +54,9 @@ class VulkanSecondaryCommandBuffer : public priv::CommandBuffer
                              bool isRenderPassCommandBuffer,
                              SecondaryCommandMemoryAllocator *allocator);
 
+    // Take ownership of a previously collected command buffer and reset it for reuse.
+    angle::Result reinitialize(ErrorContext *context, VkCommandBuffer commandBuffer);
+
     void destroy();
 
     angle::Result begin(ErrorContext *context,
