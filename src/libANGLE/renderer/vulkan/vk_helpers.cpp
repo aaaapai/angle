@@ -3493,9 +3493,8 @@ void BufferPool::pruneEmptyBuffers(Renderer *renderer)
     // we will trim excessive empty buffers at next prune call. Or if we underestimate, we will end
     // up have to call into vulkan driver allocate new buffers, but next cycle we should correct
     // ourselves to keep enough number of empty buffers around.
-    // Keep only as many empty blocks as the recent peak demand needed (no fixed byte cap): the
-    // pool size follows the application's measured working set.
-    size_t buffersToKeep = mNumberOfNewBuffersNeededSinceLastPrune;
+    size_t buffersToKeep = std::min(mNumberOfNewBuffersNeededSinceLastPrune,
+                                    static_cast<size_t>(kMaxTotalEmptyBufferBytes / mSize));
     while (mEmptyBufferBlocks.size() > buffersToKeep)
     {
         std::unique_ptr<BufferBlock> &block = mEmptyBufferBlocks.back();

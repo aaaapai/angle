@@ -734,17 +734,12 @@ class Renderer : angle::NonCopyable
 
     MemoryAllocationTracker *getMemoryAllocationTracker() { return &mMemoryAllocationTracker; }
 
-    // Runtime device memory budget: derived from VK_EXT_memory_budget heap budgets when the
-    // extension is enabled, otherwise from the physical device heap sizes.  All memory-pressure
-    // driven decisions (garbage cleanup, outside-copy flush, buffer pool pruning) compare live
-    // tracked allocations against this budget instead of fixed MB thresholds.
-    VkDeviceSize getMemoryBudgetLimit() const { return mMemoryBudgetLimit; }
-    VkDeviceSize getMemoryHeadroom() const
+    VkDeviceSize getPendingGarbageSizeLimit() const { return mPendingGarbageSizeLimit; }
+
+    uint32_t getMinRenderPassWriteCommandCountToEarlySubmit() const
     {
-        const VkDeviceSize active = mMemoryAllocationTracker.getTotalActiveMemoryAllocationsSize();
-        return active >= mMemoryBudgetLimit ? 0 : mMemoryBudgetLimit - active;
+        return mMinRPWriteCommandCountToEarlySubmit;
     }
-    bool isMemoryUnderPressure() const { return getMemoryHeadroom() == 0; }
 
     void requestAsyncCommandsAndGarbageCleanup(vk::ErrorContext *context);
 
@@ -1073,7 +1068,7 @@ class Renderer : angle::NonCopyable
     SamplerCache mSamplerCache;
     SamplerYcbcrConversionCache mYuvConversionCache;
 
-    VkDeviceSize mMemoryBudgetLimit = 0;
+    VkDeviceSize mPendingGarbageSizeLimit;
 
     vk::FormatTable mFormatTable;
     // A cache of VkFormatProperties as queried from the device over time.
@@ -1227,6 +1222,7 @@ class Renderer : angle::NonCopyable
 
     // Cached value for the buffer memory size limit.
     VkDeviceSize mMaxBufferMemorySizeLimit;
+    uint32_t mMinRPWriteCommandCountToEarlySubmit;
 
     // Record submitted queue serials not belongs to any context.
     vk::ResourceUse mSubmittedResourceUse;

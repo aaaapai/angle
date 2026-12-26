@@ -2294,7 +2294,8 @@ Renderer::Renderer()
       mSupportedVulkanShaderStageMask(0),
       mMemoryAllocationTracker(MemoryAllocationTracker(this)),
       mMaxMemoryAllocationSize(0),
-      mMaxBufferMemorySizeLimit(0)
+      mMaxBufferMemorySizeLimit(0),
+      mMinRPWriteCommandCountToEarlySubmit(UINT32_MAX)
 {
     VkFormatProperties invalid = {0, 0, kInvalidFormatFeatureFlags};
     mFormatProperties.fill(invalid);
@@ -2976,11 +2977,10 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
     // mMemoryProperties has been set up.
     mMemoryAllocationTracker.initMemoryTrackers();
 
-    ANGLE_TRY(setupDevice(context, featureOverrides, useVulkanSwapchain, nativeWindowSystem));
-
-    // Initialize the runtime memory budget feedback after feature/extension initialization so
-    // VK_EXT_memory_budget can be queried when available.
+    // Determine the threshold for pending garbage sizes.
     calculatePendingGarbageSizeLimit();
+
+    ANGLE_TRY(setupDevice(context, featureOverrides, useVulkanSwapchain, nativeWindowSystem));
 
     // If only one queue family, that's the only choice and the device is initialize with that.
     // If there is more than one queue, we still create the device with the first queue family
@@ -5317,37 +5317,25 @@ angle::Result Renderer::createDeviceAndQueue(vk::ErrorContext *context,
 
 void Renderer::calculatePendingGarbageSizeLimit()
 {
-    // Determine the runtime memory budget used for memory-pressure feedback.  When the driver
-    // exposes VK_EXT_memory_budget, its per-heap budget already accounts for OS reservations and
-    // other applications, so it is used directly.  Otherwise the physical device heap sizes are
-    // the capacity bound.  No fixed MB limit or percentage is applied.
-    VkPhysicalDeviceMemoryProperties2KHR memoryProperties2 = {};
-    memoryProperties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2_KHR;
-
-    VkPhysicalDeviceMemoryBudgetPropertiesEXT budgetProperties = {};
-    budgetProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
-
-    const bool hasMemoryBudget = mFeatures.supportsMemoryBudget.enabled;
-    if (hasMemoryBudget)
-    {
-        vk::AddToPNextChain(&memoryProperties2, &budgetProperties);
-    }
-
-    VK_CALL(vkGetPhysicalDeviceMemoryProperties2, mPhysicalDevice, &memoryProperties2);
-    const VkPhysicalDeviceMemoryProperties &memoryProperties = memoryProperties2.memoryProperties;
+    // To find the threshold, we want the memory heap that has the largest size among other heaps.
+    VkPhysicalDeviceMemoryProperties memoryProperties;
+    VK_CALL(vkGetPhysicalDeviceMemoryProperties, mPhysicalDevice, &memoryProperties);
     ASSERT(memoryProperties.memoryHeapCount > 0);
 
-    VkDeviceSize budgetLimit = 0;
-    for (uint32_t i = 0; i < memoryProperties.memoryHeapCount; ++i)
+    VkDeviceSize maxHeapSize = memoryProperties.memoryHeaps[0].size;
+    for (size_t i = 0; i < memoryProperties.memoryHeapCount; i++)
     {
-        VkDeviceSize heapBudget = memoryProperties.memoryHeaps[i].size;
-        if (hasMemoryBudget && budgetProperties.heapBudget[i] > 0)
+        VkDeviceSize heapSize = memoryProperties.memoryHeaps[i].size;
+        if (maxHeapSize < heapSize)
         {
-            heapBudget = std::min(heapBudget, budgetProperties.heapBudget[i]);
+            maxHeapSize = heapSize;
         }
-        budgetLimit += heapBudget;
     }
-    mMemoryBudgetLimit = budgetLimit;
+
+    // We set the limit to a portion of the heap size we found.
+    constexpr float kGarbageSizeLimitCoefficient = 0.2f;
+    mPendingGarbageSizeLimit =
+        static_cast<VkDeviceSize>(maxHeapSize * kGarbageSizeLimitCoefficient);
 }
 
 void Renderer::initializeValidationMessageSuppressions()
@@ -6593,6 +6581,13 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     // This is relevant only if preferSubmitAtFBOBoundary is enabled
     ANGLE_FEATURE_CONDITION(&mFeatures, forceSubmitExceptionsAtFBOBoundary,
                             mFeatures.preferSubmitAtFBOBoundary.enabled && !isQualcommProprietary);
+
+    // The number of minimum write commands in the command buffer to trigger one submission of
+    // pending commands at draw call time
+    if (isARMProprietary)
+    {
+        mMinRPWriteCommandCountToEarlySubmit = 128;
+    }
 
     // In order to support immutable samplers tied to external formats, we need to overallocate
     // descriptor counts for such immutable samplers
