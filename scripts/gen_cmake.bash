@@ -47,6 +47,7 @@ EN_USE_GBM=0
 EN_IR=0
 EN_LIBCXX_UNSTABLE=0
 NEED_VULKAN_DEPS=0
+ANGLE_LIBS_SUFFIX=""
 
 declare -A GN_LISTS=()
 declare -a ANGLE_SOURCES=()
@@ -263,6 +264,17 @@ init_backends() {
   fi
   if [ "$NEED_VULKAN_DEPS" = 1 ]; then
     INCLUDE_DIRS+=("third_party/vulkan_memory_allocator/include")
+  fi
+
+  # 对齐 gni/angle.gni 的 angle_libs_suffix 默认值：
+  # Android 默认带 "_angle" 后缀，其它平台为空；args.gn 可显式覆盖。
+  ANGLE_LIBS_SUFFIX="$(prop angle_libs_suffix "__unset__")"
+  if [ "$ANGLE_LIBS_SUFFIX" = "__unset__" ]; then
+    if [ "$PLATFORM" = android ]; then
+      ANGLE_LIBS_SUFFIX="_angle"
+    else
+      ANGLE_LIBS_SUFFIX=""
+    fi
   fi
 
   FRAME_CAPTURE=0
@@ -1467,10 +1479,10 @@ gen_cmake() {
   DEFINES=(
     "ANGLE_ENABLE_ASSERTS=$(pbool angle_assert_always_on false && echo 1 || { [ "$MODE" = release ] && echo 0 || echo 1; })"
     "ANGLE_STATIC=0" "ANGLE_EXPORT=" "ANGLE_UTIL_EXPORT=" "EGLAPI=" "GL_APICALL=" "GL_API="
-    'ANGLE_EGL_LIBRARY_NAME="libEGL"'
-    'ANGLE_GLESV2_LIBRARY_NAME="libGLESv2"'
-    'ANGLE_VULKAN_SECONDARIES_EGL_LIBRARY_NAME="libEGL_vulkan_secondaries"'
-    'ANGLE_VULKAN_SECONDARIES_GLESV2_LIBRARY_NAME="libGLESv2_vulkan_secondaries"'
+    "ANGLE_EGL_LIBRARY_NAME=\"libEGL${ANGLE_LIBS_SUFFIX}\""
+    "ANGLE_GLESV2_LIBRARY_NAME=\"libGLESv2${ANGLE_LIBS_SUFFIX}\""
+    "ANGLE_VULKAN_SECONDARIES_EGL_LIBRARY_NAME=\"libEGL_vulkan_secondaries${ANGLE_LIBS_SUFFIX}\""
+    "ANGLE_VULKAN_SECONDARIES_GLESV2_LIBRARY_NAME=\"libGLESv2_vulkan_secondaries${ANGLE_LIBS_SUFFIX}\""
     "USE_ANGLE=1"
     "ANGLE_VULKAN_ENABLED=$(boolv $EN_VULKAN)"
     "ANGLE_ENABLE_VULKAN=$(boolv $EN_VULKAN)"
@@ -1826,8 +1838,8 @@ EOF
 foreach(lib angle_egl_shared angle_glesv2_shared)
   target_link_libraries(\${lib} PRIVATE angle_zlib${_vulkan_libs})
 endforeach()
-set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME EGL)
-set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME GLESv2)
+set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME "EGL${ANGLE_LIBS_SUFFIX}")
+set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME "GLESv2${ANGLE_LIBS_SUFFIX}")
 EOF
   } > "$OUT"
 
