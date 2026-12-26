@@ -2256,17 +2256,7 @@ def gen_cmake(argv):
         w("  ${ANGLE_ROOT}/%s" % s)
     w(")")
     w("")
-    w("add_library(angle_egl STATIC")
-    for s in EGL_SOURCES:
-        w("  ${ANGLE_ROOT}/%s" % s)
-    w(")")
-    w("")
-    w("add_library(angle_glesv2 STATIC")
-    for s in GLESV2_SOURCES:
-        w("  ${ANGLE_ROOT}/%s" % s)
-    w(")")
-    w("")
-    w("foreach(lib angle angle_egl angle_glesv2)")
+    w("foreach(lib angle)")
     w("  target_include_directories(${lib} PRIVATE")
     for d in INCLUDE_DIRS:
         w("    ${ANGLE_ROOT}/%s" % d)
@@ -2301,27 +2291,22 @@ def gen_cmake(argv):
         w("target_link_libraries(angle PUBLIC SPIRV-Tools SPIRV-Tools-static)")
     w("")
     w("add_library(angle_egl_shared SHARED")
-    w("  ${ANGLE_ROOT}/src/libEGL/libEGL_autogen.cpp)")
-    w("add_library(angle_glesv2_shared SHARED")
-    gles_shared_srcs = (
-        "src/libGLESv2/libGLESv2_autogen.cpp",
-        "src/libGLESv2/entry_points_egl_autogen.cpp",
-        "src/libGLESv2/entry_points_egl_ext_autogen.cpp",
-        "src/libGLESv2/entry_points_gles_1_0_autogen.cpp",
-        "src/libGLESv2/entry_points_gles_2_0_autogen.cpp",
-        "src/libGLESv2/entry_points_gles_3_0_autogen.cpp",
-        "src/libGLESv2/entry_points_gles_3_1_autogen.cpp",
-        "src/libGLESv2/entry_points_gles_3_2_autogen.cpp",
-        "src/libGLESv2/entry_points_gles_ext_autogen.cpp",
-        "src/libGLESv2/global_state.cpp",
-        "src/libGLESv2/egl_stubs.cpp",
-        "src/libGLESv2/egl_ext_stubs.cpp",
-    )
-    for idx, s in enumerate(gles_shared_srcs):
-        suffix = ")" if idx == len(gles_shared_srcs) - 1 else ""
+    if PLATFORM == "ios":
+        # iOS 当前产物是 .dylib 而非 framework，直接链接实现，避免 loader 按 framework 路径查找。
+        egl_shared_srcs = ["src/libEGL/libEGL_autogen.cpp"] + GLESV2_SOURCES
+    else:
+        egl_shared_srcs = ["src/libEGL/libEGL_autogen.cpp",
+                           "src/libEGL/egl_loader_autogen.cpp"]
+    for idx, s in enumerate(egl_shared_srcs):
+        suffix = ")" if idx == len(egl_shared_srcs) - 1 else ""
         w("  ${ANGLE_ROOT}/%s%s" % (s, suffix))
-    w("target_link_libraries(angle_egl_shared PRIVATE angle angle_egl angle_glesv2)")
-    w("target_link_libraries(angle_glesv2_shared PRIVATE angle angle_glesv2)")
+    w("add_library(angle_glesv2_shared SHARED")
+    for idx, s in enumerate(GLESV2_SOURCES):
+        suffix = ")" if idx == len(GLESV2_SOURCES) - 1 else ""
+        w("  ${ANGLE_ROOT}/%s%s" % (s, suffix))
+    # libEGL 只是 dispatcher，运行时 dlopen libGLESv2；不要链接 libANGLE/libGLESv2 实现。
+    w("target_link_libraries(angle_egl_shared PRIVATE angle)")
+    w("target_link_libraries(angle_glesv2_shared PRIVATE angle)")
     w("foreach(lib angle_egl_shared angle_glesv2_shared)")
     w("  target_include_directories(${lib} PRIVATE")
     for d in INCLUDE_DIRS:
@@ -2343,6 +2328,14 @@ def gen_cmake(argv):
         line += " " + cmake_quote(o)
     w(line + ")")
     w("endforeach()")
+    if PLATFORM == "ios":
+        w('target_compile_definitions(angle_egl_shared PRIVATE LIBEGL_IMPLEMENTATION)')
+    else:
+        w('target_compile_definitions(angle_egl_shared PRIVATE')
+        w('  LIBEGL_IMPLEMENTATION')
+        w('  ANGLE_USE_EGL_LOADER')
+        w('  ANGLE_DISPATCH_LIBRARY="libGLESv2%s")' % ANGLE_LIBS_SUFFIX)
+    w('target_compile_definitions(angle_glesv2_shared PRIVATE LIBGLESV2_IMPLEMENTATION)')
     for l in LIBS:
         if PLATFORM == "ios":
             w('target_link_libraries(angle_egl_shared PRIVATE "-framework %s")' % l)
