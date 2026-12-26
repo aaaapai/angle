@@ -247,13 +247,6 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     bool canUseMultiDrawArraysExt(const gl::Context *context,
                                   gl::PrimitiveMode mode,
                                   GLsizei drawcount) const;
-    // |perDrawBaseVertex| must be true when the emulated gl_BaseVertex uniform carries a different
-    // value for every draw, i.e. for multiDrawElementsBaseVertex.
-    bool supportsMultiDrawExt() const
-    {
-        return mRenderer->getFeatures().supportsMultiDraw.enabled &&
-               mRenderer->getMaxMultiDrawCount() > 1;
-    }
     // True when the sub-draws can all be emitted from one index buffer binding and one render
     // pass state setup, i.e. every draw only needs a per-draw (index offset, count, base vertex)
     // tuple.  Does not require VK_EXT_multi_draw.
@@ -269,18 +262,10 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
                                      const GLint *firsts,
                                      const GLsizei *counts,
                                      GLsizei drawcount);
-    // |baseVertices| may be null, in which case every draw uses a vertex offset of zero.
-    angle::Result multiDrawElementsExt(const gl::Context *context,
-                                       gl::PrimitiveMode mode,
-                                       const GLsizei *counts,
-                                       gl::DrawElementsType type,
-                                       const GLvoid *const *indices,
-                                       GLsizei drawcount,
-                                       const GLint *baseVertices);
-    // Same contract as multiDrawElementsExt(), but emits one indexed draw per sub-draw instead of
-    // requiring VK_EXT_multi_draw.  The index buffer is bound once at offset zero and per-draw
-    // byte offsets become firstIndex values, so the per-draw cost is one draw command without any
-    // state rebinding.
+    // Emits one indexed draw per sub-draw (or per merged contiguous run) without requiring any
+    // multi-draw extension.  |baseVertices| may be null, in which case every draw uses a vertex
+    // offset of zero.  The index buffer is bound once at offset zero and per-draw byte offsets
+    // become firstIndex values, so the per-draw cost is one draw command without state rebinding.
     angle::Result multiDrawElementsBatched(const gl::Context *context,
                                            gl::PrimitiveMode mode,
                                            const GLsizei *counts,
@@ -1871,7 +1856,6 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     // Scratch arrays for vkCmdDrawMultiEXT / vkCmdDrawMultiIndexedEXT, reused across calls to avoid
     // a heap allocation per multi-draw.
     std::vector<VkMultiDrawInfoEXT> mMultiDrawInfo;
-    std::vector<VkMultiDrawIndexedInfoEXT> mMultiDrawIndexInfo;
 
     std::vector<std::string> mCommandBufferDiagnostics;
 

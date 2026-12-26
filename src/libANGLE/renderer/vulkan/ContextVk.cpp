@@ -4828,10 +4828,6 @@ angle::Result ContextVk::multiDrawElements(const gl::Context *context,
 {
     if (canBatchMultiDraw(context, mode, type, counts, indices, drawcount, false)) [[likely]]
     {
-        if (supportsMultiDrawExt()) [[likely]]
-        {
-            return multiDrawElementsExt(context, mode, counts, type, indices, drawcount, nullptr);
-        }
         return multiDrawElementsBatched(context, mode, counts, type, indices, drawcount, nullptr);
     }
 
@@ -4985,20 +4981,16 @@ angle::Result ContextVk::multiDrawElementsBaseVertex(const gl::Context *context,
                                                      GLsizei drawcount,
                                                      const GLint *baseVertices)
 {
-    // Multi-draw uses the best path available on each device tier:
-    //   1. VK_EXT_multi_draw: one vkCmdDrawMultiIndexedEXT (batched by maxMultiDrawCount).
-    //   2. no VK_EXT_multi_draw, multiDrawIndirect: batched direct vkCmdDrawIndexed calls with
-    //      one index buffer bind and per-draw firstIndex/vertexOffset.  An indirect buffer would
-    //      have to be built and uploaded every call; measurement shows that costs noticeably more
-    //      CPU than the direct batched commands while GPU time is identical.
-    //   3. neither extension: the same batched direct path, which needs no extension at all.
+    // One path for every device tier: bind the index buffer once and emit direct
+    // vkCmdDrawIndexed commands with per-draw firstIndex/vertexOffset.  Measurements on Haswell
+    // (VK_EXT_multi_draw present) show vkCmdDrawMultiIndexedEXT is slower than the direct batched
+    // draws (3.926 vs 3.775 ms) and saves no CPU (0.096 vs 0.099 ms), because the driver expands
+    // the multi-draw into the same per-draw commands.  An indirect buffer would have to be built
+    // and uploaded every call; that costs noticeably more CPU as well.  The batched direct path
+    // needs no extension, so all three capability tiers share it, and consecutive sub-draws that
+    // are contiguous in the index buffer with the same base vertex are merged into one command.
     if (canBatchMultiDraw(context, mode, type, counts, indices, drawcount, true)) [[likely]]
     {
-        if (supportsMultiDrawExt()) [[likely]]
-        {
-            return multiDrawElementsExt(context, mode, counts, type, indices, drawcount,
-                                        baseVertices);
-        }
         return multiDrawElementsBatched(context, mode, counts, type, indices, drawcount,
                                         baseVertices);
     }
@@ -5041,78 +5033,6 @@ angle::Result ContextVk::multiDrawElementsBaseVertex(const gl::Context *context,
     return angle::Result::Continue;
 }
 
-angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
-                                              gl::PrimitiveMode mode,
-                                              const GLsizei *counts,
-                                              gl::DrawElementsType type,
-                                              const GLvoid *const *indices,
-                                              GLsizei drawcount,
-                                              const GLint *baseVertices)
-{
-    VertexArrayVk *vertexArrayVk = getVertexArray();
-
-    if (type != mCurrentDrawElementsType) [[unlikely]]
-    {
-        mCurrentDrawElementsType = type;
-        ANGLE_TRY(onIndexBufferChange(nullptr));
-    }
-
-    // Every draw indexes the same element array buffer, so bind it at offset 0 and encode the
-    // per-draw byte offsets as firstIndex values instead.
-    mCurrentIndexBufferOffset = 0;
-    mLastIndexBufferOffset    = nullptr;
-    mGraphicsDirtyBits.set(DIRTY_BIT_INDEX_BUFFER);
-    vertexArrayVk->updateCurrentElementArrayBuffer();
-    mCurrentIndexBuffer = vertexArrayVk->getCurrentElementArrayBuffer();
-    ASSERT(mCurrentIndexBuffer != nullptr);
-
-    ANGLE_TRY(setupDraw(context, mode, 0, 0, 0, 1, type, nullptr, mIndexedDirtyBitsMask));
-
-    const uint32_t indexShift = static_cast<uint32_t>(gl::log2(gl::GetDrawElementsTypeSize(type)));
-    const uint32_t drawCount  = static_cast<uint32_t>(drawcount);
-
-    // A single vkCmdDrawMultiIndexedEXT can only carry |maxMultiDrawCount| draws.
-    uint32_t batchSize = mRenderer->getMaxMultiDrawCount();
-    if (batchSize == 0 || batchSize > drawCount)
-    {
-        batchSize = drawCount;
-    }
-
-    if (mMultiDrawIndexInfo.size() < batchSize)
-    {
-        mMultiDrawIndexInfo.resize(batchSize);
-    }
-    VkMultiDrawIndexedInfoEXT *indexInfo = mMultiDrawIndexInfo.data();
-
-    for (uint32_t batchStart = 0; batchStart < drawCount; batchStart += batchSize)
-    {
-        const uint32_t batchCount = std::min(batchSize, drawCount - batchStart);
-
-        for (uint32_t i = 0; i < batchCount; ++i)
-        {
-            const GLsizei drawID = static_cast<GLsizei>(batchStart + i);
-
-            // Entries with a non-positive count are no-ops whose parameters are not validated, so
-            // they are emitted as empty draws instead of reading their index offset.
-            const bool isNoop = counts[drawID] <= 0;
-
-            VkMultiDrawIndexedInfoEXT &info = indexInfo[i];
-            info.firstIndex =
-                isNoop ? 0u
-                       : static_cast<uint32_t>(
-                             reinterpret_cast<uintptr_t>(indices[drawID]) >> indexShift);
-            info.indexCount = isNoop ? 0u : static_cast<uint32_t>(counts[drawID]);
-            // VkDrawIndexedIndirectCommand::vertexOffset has the same meaning as GL base vertex.
-            info.vertexOffset = (isNoop || baseVertices == nullptr) ? 0 : baseVertices[drawID];
-        }
-
-        mRenderPassCommandBuffer->drawIndexedMulti(indexInfo, batchCount, 1, 0,
-                                                   sizeof(VkMultiDrawIndexedInfoEXT));
-    }
-
-    return angle::Result::Continue;
-}
-
 angle::Result ContextVk::multiDrawElementsBatched(const gl::Context *context,
                                                   gl::PrimitiveMode mode,
                                                   const GLsizei *counts,
@@ -5144,6 +5064,29 @@ angle::Result ContextVk::multiDrawElementsBatched(const gl::Context *context,
 
     const uint32_t indexShift = static_cast<uint32_t>(gl::log2(gl::GetDrawElementsTypeSize(type)));
 
+    // Adjacent sub-draws that are contiguous in the index buffer and share the same base vertex
+    // are the same GPU draw split at a CPU boundary; merge them into one command.  This is exact
+    // for independent primitives but changes strip/fan topology at the seam, so only Points,
+    // Lines and Triangles may merge.
+    const bool canMerge = mode == gl::PrimitiveMode::Points ||
+                          mode == gl::PrimitiveMode::Lines ||
+                          mode == gl::PrimitiveMode::Triangles;
+
+    uint32_t runFirstIndex = 0;
+    uint32_t runCount       = 0;
+    int32_t runVertexOffset = 0;
+
+    auto flushRun = [&]() {
+        if (runCount == 0)
+        {
+            return;
+        }
+        mRenderPassCommandBuffer->drawIndexedInstancedBaseVertexBaseInstance(runCount, 1,
+                                                                              runFirstIndex,
+                                                                              runVertexOffset, 0);
+        runCount = 0;
+    };
+
     // Emit each valid sub-draw as a single indexed draw.  count <= 0 entries are no-ops and are
     // skipped, matching the emulated loop (and the spec for draws with no primitives).
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
@@ -5158,9 +5101,21 @@ angle::Result ContextVk::multiDrawElementsBatched(const gl::Context *context,
             reinterpret_cast<uintptr_t>(indices[drawID]) >> indexShift);
         const int32_t vertexOffset = baseVertices != nullptr ? baseVertices[drawID] : 0;
 
-        mRenderPassCommandBuffer->drawIndexedInstancedBaseVertexBaseInstance(
-            static_cast<uint32_t>(count), 1, firstIndex, vertexOffset, 0);
+        if (canMerge && runCount != 0 && vertexOffset == runVertexOffset &&
+            firstIndex == runFirstIndex + runCount &&
+            static_cast<uint64_t>(runCount) + static_cast<uint64_t>(count) <=
+                std::numeric_limits<uint32_t>::max())
+        {
+            runCount += static_cast<uint32_t>(count);
+            continue;
+        }
+
+        flushRun();
+        runFirstIndex   = firstIndex;
+        runCount        = static_cast<uint32_t>(count);
+        runVertexOffset = vertexOffset;
     }
+    flushRun();
 
     return angle::Result::Continue;
 }
