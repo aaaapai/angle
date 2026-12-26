@@ -710,7 +710,7 @@ bool FrameCaptureShared::isRuntimeEnabled()
         mEndCapture = atoi(endCaptureFromEnv.c_str());
     }
 
-    mRuntimeEnabled = enabledFromEnv != "0" &&
+    mRuntimeEnabled = enabledFromEnv == "1" &&
                       (mCaptureTrigger || mEndCapture ||
                        (mCaptureEndFrame != 0 && mCaptureEndFrame >= mCaptureStartFrame));
 
