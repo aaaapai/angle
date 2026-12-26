@@ -1633,10 +1633,6 @@ angle::Result WindowSurfaceVk::recreateSwapchain(vk::ErrorContext *context)
     ASSERT(mAcquireOperation.state == ImageAcquireState::Unacquired);
     ASSERT(mSwapchain == VK_NULL_HANDLE);
 
-    vk::Renderer *renderer = context->getRenderer();
-    ANGLE_TRY(finish(context));
-    renderer->cleanupGarbage(nullptr);
-
     // Do not remove this finish+cleanupGarbage pair: swapchain recreation is rare and it is
     // required before destroying/recreating swapchain resources. All GPU work referencing the old
     // swapchain images must be completed and their garbage released first. Keep it even though it
