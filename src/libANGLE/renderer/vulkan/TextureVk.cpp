@@ -639,7 +639,7 @@ angle::Result TextureVk::setCompressedImage(const gl::Context *context,
                                                          gl::LevelIndex(index.getLevelIndex())))
     {
         // TODO (anglebug.com/42265933): Can't populate from a buffer using emulated format
-        UNIMPLEMENTED();
+        WARN() << "Emulated compressed format upload from a pixel unpack buffer is not supported";
         return angle::Result::Stop;
     }
 
@@ -667,7 +667,8 @@ angle::Result TextureVk::setCompressedSubImage(const gl::Context *context,
                                                          gl::LevelIndex(index.getLevelIndex())))
     {
         // TODO (anglebug.com/42265933): Can't populate from a buffer using emulated format
-        UNIMPLEMENTED();
+        WARN()
+            << "Emulated compressed format sub-upload from a pixel unpack buffer is not supported";
         return angle::Result::Stop;
     }
 
@@ -4877,7 +4878,7 @@ angle::Result TextureVk::getTexImage(const gl::Context *context,
     if (packBuffer && this->isCompressedFormatEmulated(context, target, ownLevel))
     {
         // TODO (anglebug.com/42265933): Can't populate from a buffer using emulated format
-        UNIMPLEMENTED();
+        WARN() << "Emulated compressed format readback into a pixel pack buffer is not supported";
         return angle::Result::Stop;
     }
 
@@ -4889,7 +4890,6 @@ angle::Result TextureVk::getTexImage(const gl::Context *context,
     {
         // TODO(http://anglebug.com/42264855): Handle inconsistent textures.
         WARN() << "GetTexImage for inconsistent texture levels is not implemented.";
-        UNIMPLEMENTED();
         return angle::Result::Continue;
     }
 
@@ -4939,7 +4939,6 @@ angle::Result TextureVk::getCompressedTexImage(const gl::Context *context,
     {
         // TODO(http://anglebug.com/42264855): Handle inconsistent textures.
         WARN() << "GetCompressedTexImage for inconsistent texture levels is not implemented.";
-        UNIMPLEMENTED();
         return angle::Result::Continue;
     }
 

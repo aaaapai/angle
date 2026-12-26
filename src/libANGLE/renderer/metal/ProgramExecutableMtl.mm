@@ -1745,7 +1745,13 @@ angle::Result ProgramExecutableMtl::bindShaderImages(
         const gl::ImageUnit &imageUnit = glState.getImageUnit(glslImageBinding);
         if (imageUnit.texture.get() == nullptr)
         {
-            clearImageBinding(slot);
+            continue;  // Unbound image unit.
+        }
+        TextureMtl *textureMtl = mtl::GetImpl(imageUnit.texture.get());
+        if (imageUnit.layered)
+        {
+            // Only single-layer image bindings are supported on Metal.
+            WARN() << "bindShaderImages: layered image bindings are not supported on Metal";
             continue;
         }
         GLint layer = imageUnit.layer;

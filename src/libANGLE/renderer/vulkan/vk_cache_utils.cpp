@@ -4210,12 +4210,10 @@ void GraphicsPipelineDesc::setVertexInput(ContextVk *contextVk,
 
     SetBitField(packedAttrib.divisor, divisor);
 
-    if (format == angle::FormatID::NONE)
+    if (format != angle::FormatID::NONE)
     {
-        UNIMPLEMENTED();
+        SetBitField(packedAttrib.format, format);
     }
-
-    SetBitField(packedAttrib.format, format);
     SetBitField(packedAttrib.offset, relativeOffset);
 
     if (!contextVk->getFeatures().useVertexInputBindingStrideDynamicState.enabled)

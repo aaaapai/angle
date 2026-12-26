@@ -117,6 +117,7 @@ angle::Result QueryMtl::queryCounter(const gl::Context *context)
 {
     if (getType() != gl::QueryType::Timestamp)
     {
+        // Only time elapsed queries support counter queries on Metal.
         WARN() << "QueryMtl::queryCounter: unsupported query type "
                << static_cast<int>(getType());
         return angle::Result::Continue;

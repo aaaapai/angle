@@ -1823,7 +1823,9 @@ SamplerImpl *ContextMtl::createSampler(const gl::SamplerState &state)
 // Program Pipeline object creation
 ProgramPipelineImpl *ContextMtl::createProgramPipeline(const gl::ProgramPipelineState &data)
 {
-    return new ProgramPipelineMtl(data);
+    // NOTE(hqle): Metal builds monolithic pipelines; program pipeline objects are not supported.
+    WARN() << "Program pipelines are not supported on the Metal backend.";
+    return nullptr;
 }
 
 // Memory object creation.
