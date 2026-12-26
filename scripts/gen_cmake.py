@@ -494,6 +494,7 @@ GN_GNI_FILES = [
     "src/libANGLE/renderer/gl/gl_backend.gni",
     "src/libANGLE/renderer/vulkan/vulkan_backend.gni",
     "src/libANGLE/renderer/metal/metal_backend.gni",
+    "src/libANGLE/renderer/null/null_backend.gni",
 ]
 
 GN_WANT = (
@@ -507,7 +508,7 @@ GN_WANT = (
     "libangle_capture_sources "
     "libglesv2_entry_point_sources libglesv2_sources libglesv2_cl_sources "
     "libegl_sources "
-    "gl_backend_sources vulkan_backend_sources metal_backend_sources "
+    "gl_backend_sources vulkan_backend_sources metal_backend_sources null_backend_sources "
     "angle_translator_sources angle_translator_essl_symbol_table_sources "
     "angle_translator_essl_sources angle_translator_glsl_sources "
     "angle_translator_glsl_apple_sources angle_translator_glsl_base_sources "
@@ -936,7 +937,7 @@ def read_gni_lists():
     gn_vars["angle_enable_msl"] = bool_file(EN_MSL)
     gn_vars["angle_enable_hlsl"] = "false"
     gn_vars["angle_enable_wgpu"] = "false"
-    gn_vars["angle_enable_null"] = "false"
+    gn_vars["angle_enable_null"] = bool_file(pbool("angle_enable_null", False))
     gn_vars["angle_enable_d3d11"] = "false"
     gn_vars["angle_ir"] = bool_file(EN_IR)
     gn_vars["angle_has_frame_capture"] = bool_file(FRAME_CAPTURE)
@@ -1086,6 +1087,8 @@ def collect_sources():
         add_gn_list("gl_backend_sources", "src/libANGLE/renderer/gl/")
     if EN_METAL == 1 or EN_MSL == 1:
         add_gn_list("metal_backend_sources", "src/libANGLE/renderer/metal/")
+    if pbool("angle_enable_null", False):
+        add_gn_list("null_backend_sources", "src/libANGLE/renderer/null/")
 
     # Vulkan loader / ICD / SPIR-V 工具
     add_source("src/common/vulkan/libvulkan_loader.cpp")
@@ -1977,15 +1980,29 @@ def gen_cmake(argv):
     if NEED_VULKAN_DEPS == 1:
         defines.append("ANGLE_SHARED_LIBVULKAN=1")
     if EN_GL == 1:
-        defines.append("ANGLE_ENABLE_GL=1")
+        # GN 的 GL 后端宏是 ANGLE_ENABLE_OPENGL（不是 ANGLE_ENABLE_GL）。
+        defines.append("ANGLE_ENABLE_OPENGL")
+        if pbool("angle_enable_gl_desktop_backend", PLATFORM not in ("android", "ios")):
+            defines.append("ANGLE_ENABLE_GL_DESKTOP_BACKEND")
+        if pbool("angle_use_gbm", False):
+            defines.append("ANGLE_USE_GBM")
     if EN_GLSL == 1:
         defines.append("ANGLE_ENABLE_GLSL=1")
     if EN_ESSL == 1:
         defines.append("ANGLE_ENABLE_ESSL=1")
+    if pbool("angle_enable_null", False):
+        defines.append("ANGLE_ENABLE_NULL")
     if EN_METAL == 1:
         defines.append("ANGLE_ENABLE_METAL=1")
     if EN_MSL == 1:
         defines.append("ANGLE_ENABLE_MSL=1")
+    if EN_VULKAN == 1:
+        if pbool("angle_enable_swiftshader", False):
+            defines.append("ANGLE_ENABLE_SWIFTSHADER")
+        if pbool("angle_enable_lavapipe", False):
+            defines.append("ANGLE_ENABLE_LAVAPIPE")
+        defines.append("ANGLE_VULKAN_API_PERF_COUNTERS_MODE=%s" %
+                       prop("angle_vulkan_api_perf_counters_mode", "0"))
     # GN internal_config: 上下文锁 / 全局锁 / 平台宏。
     share_context_lock = pbool("angle_enable_share_context_lock", True) and not pbool("build_with_chromium", False)
     force_context_check = pbool("angle_force_context_check_every_call", False)
@@ -2034,11 +2051,53 @@ def gen_cmake(argv):
         defines.append("DCHECK_ALWAYS_ON=1")
     if pbool("angle_enable_vulkan_validation_layers", False):
         defines.append("ANGLE_ENABLE_VULKAN_VALIDATION_LAYERS=1")
+        defines.append("ANGLE_ENABLE_VULKAN_VALIDATION_LAYERS_BY_DEFAULT")
     if pbool("angle_enable_vulkan_api_dump_layer", False):
         defines.append("ANGLE_ENABLE_VULKAN_API_DUMP_LAYER=1")
     if pbool("angle_always_log_info", False):
         defines.append("ANGLE_ALWAYS_LOG_INFO=1")
-    if pbool("angle_use_android_tls_slot", False):
+    if pbool("angle_always_log_gles_errors", False):
+        defines.append("ANGLE_ALWAYS_LOG_GLES_ERRORS")
+    if pbool("angle_dump_pipeline_cache_graph", False):
+        defines.append("ANGLE_DUMP_PIPELINE_CACHE_GRAPH=1")
+    if pbool("angle_log_pipeline_creation_duration", False):
+        defines.append("ANGLE_LOG_PIPELINE_CREATION_DURATION_STATS=1")
+    if pbool("angle_log_perf_counters", False):
+        defines.append("ANGLE_LOG_PERF_COUNTERS=1")
+    if pbool("angle_enable_memory_alloc_logging", False):
+        defines.append("ANGLE_ENABLE_MEMORY_ALLOC_LOGGING=1")
+    if pbool("angle_enable_crc_for_pipeline_cache", False):
+        defines.append("ANGLE_ENABLE_CRC_FOR_PIPELINE_CACHE")
+    if pbool("angle_enable_vulkan_system_info", False):
+        defines.append("ANGLE_USE_VULKAN_SYSTEM_INFO")
+    if pbool("angle_enable_annotator_run_time_checks", False):
+        defines.append("ANGLE_ENABLE_ANNOTATOR_RUN_TIME_CHECKS")
+    if pbool("angle_assert_always_on", False):
+        defines.append("ANGLE_ASSERT_ALWAYS_ON")
+    if pbool("is_debug", False):
+        defines.append("ANGLE_ENABLE_DEBUG_ANNOTATIONS")
+    if pbool("angle_debug_layers_enabled",
+             pbool("is_debug", False) or pbool("angle_assert_always_on", False)):
+        defines.append("ANGLE_DEBUG_LAYERS_ENABLED")
+    standalone = pbool("angle_standalone", not pbool("build_with_chromium", False))
+    if standalone or pbool("build_with_chromium", False):
+        defines.append("ANGLE_OUTSIDE_WEBKIT")
+    if PLATFORM == "android" and standalone:
+        defines.append("ANGLE_TRACE_EVENTS_IGNORE_TIMESTAMP")
+    if pbool("angle_use_crypto_hasher", pbool("build_with_chromium", False)):
+        defines.append("ANGLE_USE_CRYPTO_HASHER=1")
+    if pbool("angle_enable_abseil", False):
+        defines.append("ANGLE_USE_ABSEIL")
+    if pbool("angle_use_partition_alloc", False):
+        defines.append("ANGLE_USE_PARTITION_ALLOC")
+    if pbool("angle_delegate_workers", pbool("build_with_chromium", False)):
+        defines.append("ANGLE_DELEGATE_WORKERS=1")
+    if pbool("use_fuzzing_engine", False):
+        defines.append("ANGLE_DISABLE_POOL_ALLOC")
+    if EN_CL == 1 and pbool("angle_enable_cl_passthrough", True):
+        defines.append("ANGLE_ENABLE_CL_PASSTHROUGH")
+    if PLATFORM == "android" and pbool("angle_use_android_tls_slot",
+                                       not pbool("build_with_chromium", False)):
         defines.append("ANGLE_USE_ANDROID_TLS_SLOT=1")
 
     if PLATFORM == "android":
@@ -2521,6 +2580,11 @@ def gen_cmake(argv):
     w('    "EGLAPI=__attribute__((visibility(\\"default\\")))"')
     w('    "GL_APICALL=__attribute__((visibility(\\"default\\")))"')
     w('    "GL_API=__attribute__((visibility(\\"default\\")))"')
+    # GN gl_prototypes：libEGL/libGLESv2 编译时启用 GL/EGL 原型声明。
+    w('    "GL_GLES_PROTOTYPES=1"')
+    w('    "EGL_EGL_PROTOTYPES=1"')
+    w('    "GL_GLEXT_PROTOTYPES"')
+    w('    "EGL_EGLEXT_PROTOTYPES"')
     w("  )")
     w("endforeach()")
     for l in LIBS:
