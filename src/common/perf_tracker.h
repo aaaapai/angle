@@ -37,6 +37,7 @@ struct Site
 {
     const char *category;
     const char *name;
+    uint8_t group = 0;
     std::atomic<uint64_t> calls{0};
     std::atomic<uint64_t> inclusiveNs{0};
     std::atomic<uint64_t> selfNs{0};
@@ -74,6 +75,23 @@ class ScopedTimer final
   private:
     Site *mSite;
     int mToken;
+};
+
+// 帧边界计时器：放在后端 swap 入口（如 WindowSurfaceVk::swap / SurfaceEGL::swap）首行。
+// 在调用 swap 的线程上统计帧间隔（FPS、P50/P90/P99、帧时分布），以及每个帧间隔内
+// 该线程落在各逻辑分组（前端/校验/VK后端/GL后端/同步等待/present等）的 self 时间与未插桩残余。
+class FrameBoundaryTimer final
+{
+  public:
+    explicit FrameBoundaryTimer(const char *backendTag);
+    ~FrameBoundaryTimer();
+
+    FrameBoundaryTimer(const FrameBoundaryTimer &)            = delete;
+    FrameBoundaryTimer &operator=(const FrameBoundaryTimer &) = delete;
+
+  private:
+    uint64_t mStartNs;
+    bool mActive;
 };
 
 #endif  // defined(ANGLE_ENABLE_PERF_BENCHMARK)
@@ -121,11 +139,16 @@ class ScopedTimer final
         }                                                                                 \
     } while (0)
 
+#define ANGLE_PERF_FRAME_BOUNDARY(backendTag)                                             \
+    ::angle::perf::FrameBoundaryTimer ANGLE_PERF_CONCAT(_anglePerfFrame, __LINE__)(       \
+        backendTag)
+
 #else  // !defined(ANGLE_ENABLE_PERF_BENCHMARK)
 
 #define ANGLE_PERF_SCOPE(category, name) ((void)0)
 #define ANGLE_PERF_COUNTER(name) ((void)0)
 #define ANGLE_PERF_ADD_COUNTER(name, delta) ((void)0)
+#define ANGLE_PERF_FRAME_BOUNDARY(backendTag) ((void)0)
 
 #endif  // defined(ANGLE_ENABLE_PERF_BENCHMARK)
 

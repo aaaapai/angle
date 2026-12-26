@@ -578,8 +578,11 @@ void AcquireNextImageUnlocked(VkDevice device,
     result->acquireSemaphore = data->acquireImageSemaphores.front().getHandle();
 
     // Try to acquire an image.
-    result->result = VK_CALL(vkAcquireNextImageKHR, device, swapchain, UINT64_MAX,
-                             result->acquireSemaphore, VK_NULL_HANDLE, &result->imageIndex);
+    {
+        ANGLE_PERF_SCOPE("VulkanSync", "vkAcquireNextImageKHR");
+        result->result = VK_CALL(vkAcquireNextImageKHR, device, swapchain, UINT64_MAX,
+                                 result->acquireSemaphore, VK_NULL_HANDLE, &result->imageIndex);
+    }
 
     if (!IsImageAcquireFailed(result->result))
     {
@@ -2475,6 +2478,7 @@ egl::Error WindowSurfaceVk::swapWithDamage(const gl::Context *context,
                                            EGLint n_rects,
                                            SurfaceSwapFeedback *feedback)
 {
+    ANGLE_PERF_FRAME_BOUNDARY("Vulkan");
     ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::swapWithDamage");
     ContextVk *contextVk = vk::GetImpl(context);
     angle::Result result = swapImpl(contextVk, rects, n_rects, nullptr, feedback);
@@ -2488,6 +2492,7 @@ egl::Error WindowSurfaceVk::swapWithDamage(const gl::Context *context,
 
 egl::Error WindowSurfaceVk::swap(const gl::Context *context, SurfaceSwapFeedback *feedback)
 {
+    ANGLE_PERF_FRAME_BOUNDARY("Vulkan");
     ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::swap");
     ContextVk *contextVk = vk::GetImpl(context);
 

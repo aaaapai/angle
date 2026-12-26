@@ -17,7 +17,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <mutex>
+#include <map>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -52,6 +54,131 @@ struct Frame
 
 thread_local Frame tFrames[kMaxScopeDepth];
 thread_local int tDepth = 0;
+
+// Logical self-time groups used for per-frame budget breakdown. Self times of nested scopes are
+// disjoint, so summing group self deltas over a frame interval partitions the time the thread
+// spent inside instrumented scopes; the rest of the interval is uninstrumented code / app code.
+enum PerfGroup
+{
+    kGroupFrontend = 0,
+    kGroupValidation,
+    kGroupGLEntry,
+    kGroupEGLWrapper,
+    kGroupVkDrawState,
+    kGroupVkDirtyBit,
+    kGroupVkProgram,
+    kGroupVkRenderPass,
+    kGroupVkSubmit,
+    kGroupVkSurfacePresent,
+    kGroupGpuSyncWait,
+    kGroupVkTexture,
+    kGroupGLBackend,
+    kGroupGLNativeSwap,
+    kGroupTailCall,
+    kGroupOther,
+    kGroupCount
+};
+
+const char *GroupName(uint32_t g)
+{
+    switch (g)
+    {
+        case kGroupFrontend:        return "Frontend(self)";
+        case kGroupValidation:      return "Validation(self)";
+        case kGroupGLEntry:         return "GLEntry residual(self)";
+        case kGroupEGLWrapper:      return "EGL wrapper residual(self)";
+        case kGroupVkDrawState:     return "VK draw/state/setup(self)";
+        case kGroupVkDirtyBit:      return "VK dirty bits(self)";
+        case kGroupVkProgram:       return "VK program/desc/uniform(self)";
+        case kGroupVkRenderPass:    return "VK renderPass/beginEnd(self)";
+        case kGroupVkSubmit:        return "VK queueSubmit(self)";
+        case kGroupVkSurfacePresent:return "VK surface/present residual(self)";
+        case kGroupGpuSyncWait:     return "GPU sync/acquire/fence(self)";
+        case kGroupVkTexture:       return "VK texture upload(self)";
+        case kGroupGLBackend:       return "GL backend draw/buffer/tex(self)";
+        case kGroupGLNativeSwap:    return "GL native eglSwapBuffers";
+        case kGroupTailCall:        return "TailCall residual(self)";
+        default:                    return "Other unmapped(self)";
+    }
+}
+
+uint8_t CategoryToGroup(const char *category)
+{
+    if (strcmp(category, "Frontend") == 0 || strcmp(category, "Translator") == 0)
+        return kGroupFrontend;
+    if (strcmp(category, "Validation") == 0) return kGroupValidation;
+    if (strcmp(category, "GLEntry") == 0) return kGroupGLEntry;
+    if (strcmp(category, "EGL") == 0) return kGroupEGLWrapper;
+    if (strcmp(category, "BackendVk") == 0) return kGroupVkDrawState;
+    if (strcmp(category, "DirtyBit") == 0) return kGroupVkDirtyBit;
+    if (strcmp(category, "ProgramVk") == 0) return kGroupVkProgram;
+    if (strcmp(category, "RenderPass") == 0 || strcmp(category, "RenderPassFlush") == 0)
+        return kGroupVkRenderPass;
+    if (strcmp(category, "VulkanSubmit") == 0) return kGroupVkSubmit;
+    if (strcmp(category, "SurfaceSwap") == 0 || strcmp(category, "PresentDetail") == 0)
+        return kGroupVkSurfacePresent;
+    if (strcmp(category, "VulkanSync") == 0) return kGroupGpuSyncWait;
+    if (strcmp(category, "TextureVk") == 0) return kGroupVkTexture;
+    if (strcmp(category, "BackendGL") == 0 || strcmp(category, "BackendGLDetail") == 0)
+        return kGroupGLBackend;
+    if (strcmp(category, "GLSwap") == 0) return kGroupGLNativeSwap;
+    if (strcmp(category, "TailCall") == 0) return kGroupTailCall;
+    return kGroupOther;
+}
+
+thread_local uint64_t tGroupSelfNs[kGroupCount];
+
+constexpr uint32_t kHistBuckets = 121;  // 1 ms per bucket: [0..119] ms, bucket 120 = >=120 ms
+
+struct ThreadFrameRecord
+{
+    std::thread::id tid;
+    std::string backendTag;
+    uint64_t intervals     = 0;
+    uint64_t intervalSumNs = 0;
+    uint64_t intervalMinNs = UINT64_MAX;
+    uint64_t intervalMaxNs = 0;
+    uint64_t swapDurSumNs  = 0;
+    uint64_t hist[kHistBuckets] = {0};
+    uint64_t groupSelfNs[kGroupCount] = {0};
+};
+
+std::mutex &FrameMutex()
+{
+    static std::mutex *m = new std::mutex();
+    return *m;
+}
+
+std::vector<ThreadFrameRecord *> &FrameRecords()
+{
+    static std::vector<ThreadFrameRecord *> *records = new std::vector<ThreadFrameRecord *>();
+    return *records;
+}
+
+thread_local ThreadFrameRecord *tFrameRec = nullptr;
+thread_local bool tHasPrevSwap            = false;
+thread_local uint64_t tPrevSwapStartNs    = 0;
+thread_local uint64_t tPrevSwapDurNs      = 0;
+thread_local uint64_t tPrevGroupSelfNs[kGroupCount] = {0};
+
+double PercentileMs(const ThreadFrameRecord &rec, double q)
+{
+    if (rec.intervals == 0)
+    {
+        return 0.0;
+    }
+    const uint64_t target = static_cast<uint64_t>(q * static_cast<double>(rec.intervals));
+    uint64_t acc          = 0;
+    for (uint32_t i = 0; i < kHistBuckets; ++i)
+    {
+        acc += rec.hist[i];
+        if (acc > target || i + 1 == kHistBuckets)
+        {
+            return i >= 120 ? 120.0 : static_cast<double>(i) + 0.5;
+        }
+    }
+    return 120.0;
+}
 
 std::atomic<Site *> gSites{nullptr};
 std::atomic<Counter *> gCounters{nullptr};
@@ -353,9 +480,10 @@ Site *GetSite(const char *category, const char *name)
     {
         return nullptr;
     }
-    Site *site   = new Site();
+    Site *site     = new Site();
     site->category = category;
     site->name     = name;
+    site->group    = CategoryToGroup(category);
     Site *oldHead  = gSites.load(std::memory_order_relaxed);
     do
     {
@@ -415,12 +543,96 @@ ScopedTimer::~ScopedTimer()
     site->calls.fetch_add(1, std::memory_order_relaxed);
     site->inclusiveNs.fetch_add(inclNs, std::memory_order_relaxed);
     site->selfNs.fetch_add(selfNs, std::memory_order_relaxed);
+    if (site->group < kGroupCount)
+    {
+        tGroupSelfNs[site->group] += selfNs;
+    }
 
     if (mToken > 0)
     {
         tFrames[mToken - 1].childNs += inclNs;
     }
     tDepth = mToken;
+}
+
+FrameBoundaryTimer::FrameBoundaryTimer(const char *backendTag) : mStartNs(NowNs()), mActive(false)
+{
+    if (!gEnabled.load(std::memory_order_relaxed))
+    {
+        return;
+    }
+    mActive = true;
+    if (tFrameRec == nullptr)
+    {
+        std::lock_guard<std::mutex> lock(FrameMutex());
+        auto &records = FrameRecords();
+        for (ThreadFrameRecord *rec : records)
+        {
+            if (rec->tid == std::this_thread::get_id())
+            {
+                tFrameRec = rec;
+                break;
+            }
+        }
+        if (tFrameRec == nullptr)
+        {
+            tFrameRec = new ThreadFrameRecord();
+            tFrameRec->tid = std::this_thread::get_id();
+            records.push_back(tFrameRec);
+        }
+    }
+
+    if (tHasPrevSwap)
+    {
+        const uint64_t intervalNs =
+            mStartNs > tPrevSwapStartNs ? mStartNs - tPrevSwapStartNs : 0;
+        uint64_t curGroupSelf[kGroupCount];
+        for (uint32_t g = 0; g < kGroupCount; ++g)
+        {
+            curGroupSelf[g] = tGroupSelfNs[g];
+        }
+        {
+            std::lock_guard<std::mutex> lock(FrameMutex());
+            ThreadFrameRecord *rec = tFrameRec;
+            if (rec->backendTag != backendTag)
+            {
+                rec->backendTag = backendTag;
+            }
+            rec->intervals++;
+            rec->intervalSumNs += intervalNs;
+            rec->intervalMinNs = std::min(rec->intervalMinNs, intervalNs);
+            rec->intervalMaxNs = std::max(rec->intervalMaxNs, intervalNs);
+            rec->swapDurSumNs += tPrevSwapDurNs;
+            uint64_t bucket = intervalNs / 1000000ull;
+            if (bucket >= kHistBuckets)
+            {
+                bucket = kHistBuckets - 1;
+            }
+            rec->hist[bucket]++;
+            for (uint32_t g = 0; g < kGroupCount; ++g)
+            {
+                const uint64_t delta =
+                    curGroupSelf[g] >= tPrevGroupSelfNs[g] ? curGroupSelf[g] - tPrevGroupSelfNs[g] : 0;
+                rec->groupSelfNs[g] += delta;
+            }
+        }
+    }
+
+    for (uint32_t g = 0; g < kGroupCount; ++g)
+    {
+        tPrevGroupSelfNs[g] = tGroupSelfNs[g];
+    }
+    tPrevSwapStartNs = mStartNs;
+    tHasPrevSwap     = true;
+}
+
+FrameBoundaryTimer::~FrameBoundaryTimer()
+{
+    if (mActive)
+    {
+        const uint64_t endNs = NowNs();
+        tPrevSwapDurNs       = endNs > mStartNs ? endNs - mStartNs : 0;
+    }
 }
 
 uint64_t SnapshotSignature()
@@ -523,8 +735,34 @@ void Report()
         return total == 0 ? 0.0 : 100.0 * static_cast<double>(part) / static_cast<double>(total);
     };
 
+    uint64_t totalIntervals = 0;
+    {
+        std::lock_guard<std::mutex> flock(FrameMutex());
+        for (const ThreadFrameRecord *rec : FrameRecords())
+        {
+            totalIntervals += rec->intervals;
+        }
+    }
+
     ReportPrint(out, "\n========== ANGLE ReleaseBenchmark summary ==========\n");
     ReportPrint(out, "Wall time : %.3f ms (%.3f s)\n", wallMs, wallMs / 1000.0);
+    if (totalIntervals > 0)
+    {
+        uint64_t intervalSumNs = 0;
+        {
+            std::lock_guard<std::mutex> flock(FrameMutex());
+            for (const ThreadFrameRecord *rec : FrameRecords())
+            {
+                intervalSumNs += rec->intervalSumNs;
+            }
+        }
+        const double avgFps = intervalSumNs > 0
+                                  ? static_cast<double>(totalIntervals) * 1e9 / intervalSumNs
+                                  : 0.0;
+        ReportPrint(out, "FPS (avg): %.2f over %llu frame intervals (avg frame %.3f ms)\n", avgFps,
+                    static_cast<unsigned long long>(totalIntervals),
+                    Ms(intervalSumNs) / static_cast<double>(totalIntervals));
+    }
     ReportPrint(out, "CPU time  : user %.3f ms, sys %.3f ms, total %.3f ms (%.1f%% of wall)\n",
             Ms(userNs), Ms(sysNs), Ms(cpuNs), pct(cpuNs, wallNs));
     char rssBuf[64], peakBuf[64], vmBuf[64];
@@ -565,8 +803,17 @@ void Report()
     {
         for (const auto &it : counters)
         {
-            ReportPrint(out, "  %-36s %llu\n", it.first.c_str(),
-                    static_cast<unsigned long long>(it.second));
+            if (totalIntervals > 0)
+            {
+                ReportPrint(out, "  %-36s %12llu  (%.2f/frame)\n", it.first.c_str(),
+                            static_cast<unsigned long long>(it.second),
+                            static_cast<double>(it.second) / static_cast<double>(totalIntervals));
+            }
+            else
+            {
+                ReportPrint(out, "  %-36s %12llu\n", it.first.c_str(),
+                            static_cast<unsigned long long>(it.second));
+            }
         }
     }
 
@@ -582,6 +829,126 @@ void Report()
     {
         ReportPrint(out, "  %-14s self %10.3f ms (%5.1f%% of wall)\n", it.first.c_str(),
                 Ms(it.second), pct(it.second, wallNs));
+    }
+
+    ReportPrint(out, "\n--- Frame rate & per-frame budget (on swap-calling threads) ---\n");
+    std::vector<ThreadFrameRecord *> frameSnapshot;
+    {
+        std::lock_guard<std::mutex> flock(FrameMutex());
+        for (const ThreadFrameRecord *rec : FrameRecords())
+        {
+            if (rec->intervals > 0)
+            {
+                // Copy snapshot (strings included) for lock-free printing below.
+                ThreadFrameRecord *copy = new ThreadFrameRecord(*rec);
+                frameSnapshot.push_back(copy);
+            }
+        }
+    }
+    std::sort(frameSnapshot.begin(), frameSnapshot.end(),
+              [](const ThreadFrameRecord *a, const ThreadFrameRecord *b) {
+                  return a->intervalSumNs > b->intervalSumNs;
+              });
+    for (const ThreadFrameRecord *rec : frameSnapshot)
+    {
+        const double frames = static_cast<double>(rec->intervals);
+        const double avgFrameMs = Ms(rec->intervalSumNs) / frames;
+        const double fps = rec->intervalSumNs > 0
+                               ? static_cast<double>(rec->intervals) * 1e9 / rec->intervalSumNs
+                               : 0.0;
+        auto bucketPct = [&](uint32_t lo, uint32_t hiExcl) {
+            uint64_t c = 0;
+            for (uint32_t i = lo; i < hiExcl && i < kHistBuckets; ++i)
+            {
+                c += rec->hist[i];
+            }
+            return pct(c, rec->intervals);
+        };
+        ReportPrint(out, "Backend [%s] intervals=%llu span=%.3f s  AVG FPS=%.2f  avg frame=%.3f ms\n",
+                    rec->backendTag.c_str(), static_cast<unsigned long long>(rec->intervals),
+                    Ms(rec->intervalSumNs) / 1000.0, fps, avgFrameMs);
+        ReportPrint(out,
+                    "  frame ms: min %.2f P50 %.2f P90 %.2f P95 %.2f P99 %.2f max %.2f | "
+                    "<=16.7ms %.1f%% <=33.3ms %.1f%% <=50ms %.1f%% >50ms %.1f%%\n",
+                    Ms(rec->intervalMinNs), PercentileMs(*rec, 0.50), PercentileMs(*rec, 0.90),
+                    PercentileMs(*rec, 0.95), PercentileMs(*rec, 0.99), Ms(rec->intervalMaxNs),
+                    bucketPct(0, 17), bucketPct(0, 34), bucketPct(0, 51),
+                    100.0 - bucketPct(0, 51));
+        ReportPrint(out, "  prev swap call avg=%.3f ms/f, between swaps avg=%.3f ms/f\n",
+                    Ms(rec->swapDurSumNs) / frames,
+                    std::max(0.0, avgFrameMs - Ms(rec->swapDurSumNs) / frames));
+
+        uint64_t groupSumNs = 0;
+        uint64_t frontNs = 0, backNs = 0;
+        for (uint32_t g = 0; g < kGroupCount; ++g)
+        {
+            groupSumNs += rec->groupSelfNs[g];
+            if (g == kGroupFrontend || g == kGroupValidation || g == kGroupGLEntry ||
+                g == kGroupEGLWrapper)
+            {
+                frontNs += rec->groupSelfNs[g];
+            }
+            if (g >= kGroupVkDrawState && g <= kGroupGLBackend)
+            {
+                backNs += rec->groupSelfNs[g];
+            }
+            const double avgMs = Ms(rec->groupSelfNs[g]) / frames;
+            if (avgMs >= 0.005)
+            {
+                ReportPrint(out, "    %-32s %8.3f ms/f (%5.1f%% of frame)\n", GroupName(g), avgMs,
+                            pct(rec->groupSelfNs[g], rec->intervalSumNs));
+            }
+        }
+        const double trackedMs   = Ms(groupSumNs) / frames;
+        const double residualMs  = avgFrameMs - trackedMs;
+        ReportPrint(out,
+                    "  Summary: tracked self=%.3f ms/f | frontend-ish=%.3f backend-ish=%.3f | "
+                    "uninstrumented+app on swap thread=%.3f ms/f (%.1f%%)\n",
+                    trackedMs, Ms(frontNs) / frames, Ms(backNs) / frames, residualMs,
+                    avgFrameMs > 0 ? 100.0 * residualMs / avgFrameMs : 0.0);
+        delete rec;
+    }
+
+    if (totalIntervals > 0)
+    {
+        // Key scopes normalized by frame count to compare VK vs GL per-frame cost side by side.
+        static const char *const kKeyScopes[] = {
+            "Context::prepareForDraw", "Context::syncState", "Context::bindTexture",
+            "Context::useProgram", "Context::texSubImage2D", "Context::bufferSubData",
+            "Context::mapBufferRange", "Context::flushMappedBufferRange",
+            "TextureVk::setImageImpl", "TextureVk::setSubImageImpl",
+            "ContextVk::drawElementsBaseVertex", "ContextVk::drawArrays",
+            "ContextVk::setupDraw", "ContextVk::setupIndexedDraw",
+            "ProgramExecutableVk::createGraphicsPipeline", "ProgramExecutableVk::getGraphicsPipeline",
+            "ProgramExecutableVk::getOrAllocateDescriptorSet", "ProgramExecutableVk::updateUniforms",
+            "ContextVk::flushAndSubmitCommands", "ContextVk::submitCommands", "vkQueueSubmit",
+            "WindowSurfaceVk::present", "Present::prePresentSubmit", "Present::queuePresent",
+            "vkQueuePresentKHR", "vkAcquireNextImageKHR", "WindowSurfaceVk::recreateSwapchain",
+            "CommandQueue::finishQueueSerial", "ContextGL::drawElementsBaseVertex",
+            "ContextGL::drawElements", "ContextGL::validateState", "ContextGL::setDrawElementsState",
+            "BufferGL::setSubData", "native eglSwapBuffers", "native eglSwapBuffersWithDamage",
+            "UnlockedTailCall::runImpl", "EGL_SwapBuffers", "EGL_SwapBuffersWithDamageKHR"};
+        ReportPrint(out, "\n--- Key scopes per frame (total frames across swap threads = %llu) ---\n",
+                    static_cast<unsigned long long>(totalIntervals));
+        ReportPrint(out, "  %-44s %12s %12s %12s %12s\n", "Scope", "Calls/f", "Incl ms/f",
+                    "Self ms/f", "us/call(incl)");
+        for (const char *keyName : kKeyScopes)
+        {
+            for (const Aggregate &agg : aggregates)
+            {
+                if (agg.name == keyName)
+                {
+                    const double cf = static_cast<double>(agg.calls) / totalIntervals;
+                    const double im = Ms(agg.inclusiveNs) / totalIntervals;
+                    const double sm = Ms(agg.selfNs) / totalIntervals;
+                    const double uc = agg.calls > 0
+                                          ? Ms(agg.inclusiveNs) * 1000.0 / agg.calls
+                                          : 0.0;
+                    ReportPrint(out, "  %-44s %12.2f %12.3f %12.3f %12.2f\n", agg.name.c_str(),
+                                cf, im, sm, uc);
+                }
+            }
+        }
     }
 
     std::sort(aggregates.begin(), aggregates.end(), [](const Aggregate &a, const Aggregate &b) {
