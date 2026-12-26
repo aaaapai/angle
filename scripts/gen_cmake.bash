@@ -1296,6 +1296,8 @@ fetch_deps() {
     git -C "$full" config remote.origin.promisor true
     git -C "$full" config remote.origin.partialclonefilter blob:none
     git -C "$full" config core.sparseCheckout true
+    # 显式关闭 cone 模式，避免 `/libcxx/` 模式在 cone 模式下不生效。
+    git -C "$full" config core.sparseCheckoutCone false
     mkdir -p "$full/.git/info"
     printf '/%s/\n' "$subdir" > "$full/.git/info/sparse-checkout"
 
