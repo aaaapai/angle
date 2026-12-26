@@ -10,7 +10,7 @@
 #   * 不再使用 gclient / depot_tools / GN；
 #   * 依赖由 tools/fetch_deps.py 从 GitHub 镜像按需拉取（googlesource 不可达时
 #     仍可构建）；
-#   * 构建文件由 scripts/gen_cmake.py 从 ANGLE 的 GN 定义自动生成；
+#   * 构建文件由 scripts/gen_cmake.bash 从 ANGLE 的 GN 定义和 args.gn 属性自动生成；
 #   * 产物输出到 <repo>/../build/<platform>-<arch>[-<mode>]。
 #
 # 用法：
@@ -153,43 +153,10 @@ if [ "$PLATFORM" = "ios" ] && [ "$(uname -s)" != "Darwin" ]; then
   exit 1
 fi
 
-# ---------- 环境 ----------
-export PATH="$SCRIPT_DIR/depot_tools:$PATH"
-
-if [ ! -d "$SCRIPT_DIR/depot_tools" ]; then
-  echo ">>> 未找到 depot_tools，正在克隆..."
-  git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git
-fi
-
-if [ ! -f "$SCRIPT_DIR/.gclient" ]; then
-  echo ">>> 初始化 gclient..."
-  python3 scripts/bootstrap.py
-fi
-
-echo ">>> gclient sync ..."
-gclient sync --no-history --shallow --reset --force
-
-if [ -f angle-patches.diff ]; then
-  echo ">>> 应用补丁 ..."
-  git apply --verbose angle-patches.diff || true
-fi
-
-# ---------- 生成 args.gn ----------
-echo ">>> 生成 args.gn ..."
-bash scripts/gen_args.sh "$PLATFORM" "$ARCH" "$MODE" "$OUT_DIR"
-
-# ---------- GN ----------
-cp .gn .gn.bak 2>/dev/null || true
-if grep -q 'expand_directory_allowlist' .gn 2>/dev/null; then
-  sed -i 's|]|,\n  "//build/modules/BUILD.gn"\n]|' .gn
-else
-  echo 'expand_directory_allowlist = [ "//build/modules/BUILD.gn" ]' >> .gn
-fi
-
-# ---------- 生成 CMakeLists ----------
+# ---------- 生成 CMakeLists（内部按需拉取依赖） ----------
 echo ">>> 生成 CMakeLists.txt..."
 mkdir -p "$OUT_DIR"
-python3 scripts/gen_cmake.py \
+SKIP_DEPS="$SKIP_DEPS" bash scripts/gen_cmake.bash \
   --platform "$PLATFORM" --arch "$ARCH" --mode "$MODE" \
   --out "$OUT_DIR/CMakeLists.txt"
 

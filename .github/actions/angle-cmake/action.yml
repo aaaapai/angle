@@ -46,18 +46,10 @@ runs:
         restore-keys: |
           angle-cmake-deps-${{ runner.os }}-${{ inputs.platform }}-
 
-    - name: Fetch dependencies (GitHub mirrors)
-      shell: bash
-      run: |
-        python3 tools/fetch_deps.py \
-          --platform "${{ inputs.platform }}" \
-          --arch "${{ steps.parse-arch.outputs.arch }}" \
-          --mode "${{ steps.parse-arch.outputs.mode }}"
-
     - name: Generate CMakeLists.txt
       shell: bash
       run: |
-        python3 scripts/gen_cmake.py \
+        bash scripts/gen_cmake.bash \
           --platform "${{ inputs.platform }}" \
           --arch "${{ steps.parse-arch.outputs.arch }}" \
           --mode "${{ steps.parse-arch.outputs.mode }}" \
