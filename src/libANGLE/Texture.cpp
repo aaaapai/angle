@@ -9,6 +9,7 @@
 #include "libANGLE/Texture.h"
 #include "common/unsafe_buffers.h"
 
+#include "common/log_utils.h"
 #include "common/mathutil.h"
 #include "common/utilities.h"
 #include "libANGLE/Config.h"
@@ -454,6 +455,17 @@ bool TextureState::computeSamplerCompleteness(const SamplerState &samplerState,
         // See http://crbug.com/649200
         if (state.getClientVersion() >= ES_3_0 && info->sized)
         {
+            // Some applications (notably Minecraft's Improved Transparency path) bind a sampler
+            // whose GL_NEAREST filter is mapped to GL_NEAREST_MIPMAP_LINEAR.  When the depth
+            // texture has a single effective mip level, sampling is effectively NEAREST, but the
+            // strict GLES completeness rule would still render it incomplete (sampling 0.0,
+            // i.e. infinitely far in reversed-Z) and break depth-based compositing.
+            if (samplerState.getMagFilter() == GL_NEAREST &&
+                samplerState.getMinFilter() == GL_NEAREST_MIPMAP_LINEAR &&
+                getEffectiveBaseLevel() == getEffectiveMaxLevel())
+            {
+                return true;
+            }
             return false;
         }
     }
@@ -2012,7 +2024,18 @@ angle::Result Texture::setStorageMultisample(Context *context,
 
     // Potentially adjust "samples" to a supported value
     const TextureCaps &formatCaps = context->getTextureCaps().get(internalFormat);
-    GLsizei samples               = formatCaps.sampleCounts.getNearestSamples(samplesIn);
+    GLsizei samples               = static_cast<GLsizei>(
+        formatCaps.sampleCounts.getNearestSamples(static_cast<GLuint>(samplesIn)));
+    if (samples == 0 && samplesIn > 0)
+    {
+        // Compatibility: fall back to the largest supported sample count instead of leaving the
+        // multisample texture with zero samples.
+        const GLuint maxSamples = formatCaps.sampleCounts.getMaxSamples();
+        samples = maxSamples > 0 ? static_cast<GLsizei>(maxSamples) : 1;
+        ALWAYS_WARN_ONCE("Texture::setStorageMultisample: requested samples "
+                         << samplesIn << " is unsupported for format 0x" << std::hex
+                         << internalFormat << std::dec << "; clamping to " << samples);
+    }
 
     mState.mImmutableFormat = true;
     mState.mImmutableLevels = static_cast<GLuint>(1);
