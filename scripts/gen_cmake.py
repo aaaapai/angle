@@ -1896,7 +1896,7 @@ def gen_cmake(argv):
     add_flags()
 
     defines = [
-        "ANGLE_STATIC=0", "ANGLE_EXPORT=", "ANGLE_UTIL_EXPORT=", "EGLAPI=", "GL_APICALL=", "GL_API=",
+        "ANGLE_STATIC=0",
         'ANGLE_EGL_LIBRARY_NAME="libEGL%s"' % ANGLE_LIBS_SUFFIX,
         'ANGLE_GLESV2_LIBRARY_NAME="libGLESv2%s"' % ANGLE_LIBS_SUFFIX,
         'ANGLE_VULKAN_SECONDARIES_EGL_LIBRARY_NAME="libEGL_vulkan_secondaries%s"' % ANGLE_LIBS_SUFFIX,
@@ -2000,7 +2000,7 @@ def gen_cmake(argv):
 
     libs = []
     if PLATFORM == "android":
-        libs = ["log", "android", "z", "EGL", "GLESv2"]
+        libs = ["log", "android", "z"]
     elif PLATFORM == "ios":
         if EN_METAL == 1 or EN_MSL == 1:
             libs += ["Metal", "MetalKit", "QuartzCore"]
@@ -2266,6 +2266,7 @@ def gen_cmake(argv):
         w("    %s" % d)
     w("  )")
     w("  target_compile_options(${lib} PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics")
+    w("    -fvisibility=hidden -fvisibility-inlines-hidden")
     w("    -ffunction-sections -fdata-sections -Wno-everything -Wno-unused-function")
     if COMPILE_OPTS:
         w("  " + " ".join(cmake_quote(x) for x in COMPILE_OPTS))
@@ -2295,8 +2296,7 @@ def gen_cmake(argv):
         # iOS 当前产物是 .dylib 而非 framework，直接链接实现，避免 loader 按 framework 路径查找。
         egl_shared_srcs = ["src/libEGL/libEGL_autogen.cpp"] + GLESV2_SOURCES
     else:
-        egl_shared_srcs = ["src/libEGL/libEGL_autogen.cpp",
-                           "src/libEGL/egl_loader_autogen.cpp"]
+        egl_shared_srcs = ["src/libEGL/libEGL_autogen.cpp"]
     for idx, s in enumerate(egl_shared_srcs):
         suffix = ")" if idx == len(egl_shared_srcs) - 1 else ""
         w("  ${ANGLE_ROOT}/%s%s" % (s, suffix))
@@ -2304,8 +2304,11 @@ def gen_cmake(argv):
     for idx, s in enumerate(GLESV2_SOURCES):
         suffix = ")" if idx == len(GLESV2_SOURCES) - 1 else ""
         w("  ${ANGLE_ROOT}/%s%s" % (s, suffix))
-    # libEGL 只是 dispatcher，运行时 dlopen libGLESv2；不要链接 libANGLE/libGLESv2 实现。
-    w("target_link_libraries(angle_egl_shared PRIVATE angle)")
+    # libEGL 只保留薄包装层；非 iOS 直接依赖 GLESv2 共享库，避免 Android 上 dlopen 路径问题。
+    if PLATFORM == "ios":
+        w("target_link_libraries(angle_egl_shared PRIVATE angle)")
+    else:
+        w("target_link_libraries(angle_egl_shared PRIVATE angle_glesv2_shared)")
     w("target_link_libraries(angle_glesv2_shared PRIVATE angle)")
     w("foreach(lib angle_egl_shared angle_glesv2_shared)")
     w("  target_include_directories(${lib} PRIVATE")
@@ -2317,6 +2320,7 @@ def gen_cmake(argv):
         w("    %s" % d)
     w("  )")
     w("  target_compile_options(${lib} PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics -Wno-everything")
+    w("    -fvisibility=hidden -fvisibility-inlines-hidden")
     if COMPILE_OPTS:
         w("  " + " ".join(cmake_quote(x) for x in COMPILE_OPTS))
     w("  )")
@@ -2328,14 +2332,16 @@ def gen_cmake(argv):
         line += " " + cmake_quote(o)
     w(line + ")")
     w("endforeach()")
-    if PLATFORM == "ios":
-        w('target_compile_definitions(angle_egl_shared PRIVATE LIBEGL_IMPLEMENTATION)')
-    else:
-        w('target_compile_definitions(angle_egl_shared PRIVATE')
-        w('  LIBEGL_IMPLEMENTATION')
-        w('  ANGLE_USE_EGL_LOADER')
-        w('  ANGLE_DISPATCH_LIBRARY="libGLESv2%s")' % ANGLE_LIBS_SUFFIX)
+    w('target_compile_definitions(angle_egl_shared PRIVATE LIBEGL_IMPLEMENTATION)')
     w('target_compile_definitions(angle_glesv2_shared PRIVATE LIBGLESV2_IMPLEMENTATION)')
+    w("foreach(lib angle_egl_shared angle_glesv2_shared)")
+    w("  target_compile_definitions(${lib} PRIVATE")
+    w('    "ANGLE_EXPORT=__attribute__((visibility(\\"default\\")))"')
+    w('    "EGLAPI=__attribute__((visibility(\\"default\\")))"')
+    w('    "GL_APICALL=__attribute__((visibility(\\"default\\")))"')
+    w('    "GL_API=__attribute__((visibility(\\"default\\")))"')
+    w("  )")
+    w("endforeach()")
     for l in LIBS:
         if PLATFORM == "ios":
             w('target_link_libraries(angle_egl_shared PRIVATE "-framework %s")' % l)
