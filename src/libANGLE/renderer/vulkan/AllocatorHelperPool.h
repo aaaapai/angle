@@ -26,47 +26,45 @@ namespace priv
 class SecondaryCommandBuffer;
 }  // namespace priv
 
-using DedicatedCommandMemoryAllocator        = angle::PoolAllocator;
-using SharedRingBufferCommandMemoryAllocator = angle::SharedRingBufferAllocator::Handle;
-
-// Used in CommandBufferHelperCommon
-class DedicatedCommandBlockAllocator
+// Runtime-selectable command memory allocator used by SecondaryCommandBuffer.
+class CommandMemoryAllocator final : angle::NonCopyable
 {
   public:
-    DedicatedCommandBlockAllocator() = default;
+    CommandMemoryAllocator() = default;
 
-    // Interface shared with SharedRingBufferCommandBlockAllocator. Dedicated allocators do not
-    // need a shared backend.
-    void initialize(angle::SharedRingBufferAllocator *) {}
+    // Passing nullptr selects the dedicated pool allocator instead of the shared ring buffer.
+    void initialize(angle::SharedRingBufferAllocator *sharedAllocator);
+    void reset();
 
-    void resetAllocator();
-
-    DedicatedCommandMemoryAllocator *getAllocator() { return &mAllocator; }
+    uint8_t *fastAllocate(size_t numBytes);
 
   private:
     static constexpr size_t kDefaultPoolAllocatorPageSize = 16 * 1024;
-    // Using a pool allocator per CBH to avoid threading issues that occur w/ shared allocator
-    // between multiple CBHs.
-    DedicatedCommandMemoryAllocator mAllocator{kDefaultPoolAllocatorPageSize, 1};
+
+    angle::PoolAllocator mDedicatedAllocator{kDefaultPoolAllocatorPageSize, 1};
+#if defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
+    angle::SharedRingBufferAllocator::Handle mSharedAllocator;
+    bool mUseSharedAllocator = false;
+#endif
 };
 
-// Used in CommandBufferHelperCommon when shared ring buffer command allocation is enabled.
-class SharedRingBufferCommandBlockAllocator
+// Used in CommandBufferHelperCommon. Selects the active command memory allocator when initialized.
+class CommandBlockAllocator final : angle::NonCopyable
 {
   public:
-    SharedRingBufferCommandBlockAllocator() = default;
+    CommandBlockAllocator() = default;
 
+    // Selects the shared ring buffer or dedicated pool allocator based on the runtime switch.
     void initialize(angle::SharedRingBufferAllocator *sharedAllocator);
     void resetAllocator();
 
-    SharedRingBufferCommandMemoryAllocator *getAllocator() { return &mAllocator; }
+    CommandMemoryAllocator *getAllocator() { return &mAllocator; }
 
   private:
-    SharedRingBufferCommandMemoryAllocator mAllocator;
+    CommandMemoryAllocator mAllocator;
 };
 
-// Used in SecondaryCommandBuffer. The pool logic is shared between allocator implementations.
-template <typename AllocatorT>
+// Used in SecondaryCommandBuffer.
 class CommandBlockPool final
 {
   public:
@@ -96,7 +94,7 @@ class CommandBlockPool final
     void reset(CommandBufferCommandTracker *commandBufferTracker);
 
     // Initialize the SecondaryCommandBuffer by setting the allocator it will use
-    angle::Result initialize(AllocatorT *allocator);
+    angle::Result initialize(CommandMemoryAllocator *allocator);
 
     bool valid() const { return mAllocator != nullptr; }
     bool empty() const;
@@ -152,7 +150,7 @@ class CommandBlockPool final
     }
 
     // Allocator backing this command stream.
-    AllocatorT *mAllocator;
+    CommandMemoryAllocator *mAllocator;
     uint8_t *mCurrentWritePointer;
     size_t mCurrentBytesRemaining;
 
@@ -160,18 +158,9 @@ class CommandBlockPool final
     priv::SecondaryCommandBuffer *mCommandBuffer;
 };
 
-using DedicatedCommandBlockPool        = CommandBlockPool<DedicatedCommandMemoryAllocator>;
-using SharedRingBufferCommandBlockPool = CommandBlockPool<SharedRingBufferCommandMemoryAllocator>;
-
-#if defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
-using SecondaryCommandMemoryAllocator = SharedRingBufferCommandMemoryAllocator;
-using SecondaryCommandBlockPool       = SharedRingBufferCommandBlockPool;
-using SecondaryCommandBlockAllocator  = SharedRingBufferCommandBlockAllocator;
-#else
-using SecondaryCommandMemoryAllocator = DedicatedCommandMemoryAllocator;
-using SecondaryCommandBlockPool       = DedicatedCommandBlockPool;
-using SecondaryCommandBlockAllocator  = DedicatedCommandBlockAllocator;
-#endif
+using SecondaryCommandMemoryAllocator = CommandMemoryAllocator;
+using SecondaryCommandBlockPool       = CommandBlockPool;
+using SecondaryCommandBlockAllocator  = CommandBlockAllocator;
 
 }  // namespace vk
 }  // namespace rx

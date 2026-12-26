@@ -4,35 +4,85 @@
 // found in the LICENSE file.
 //
 // AllocatorHelperPool:
-//    Implements the pool allocator helpers used in the command buffers.
+//    Implements the pool allocators used in the command buffers.
 //
 
 #include "libANGLE/renderer/vulkan/AllocatorHelperPool.h"
 #include "libANGLE/renderer/vulkan/SecondaryCommandBuffer.h"
 
+#include "common/system_utils.h"
+
 namespace rx
 {
 namespace vk
 {
-
-void DedicatedCommandBlockAllocator::resetAllocator()
+#if defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
+namespace
 {
-    mAllocator.reset();
+constexpr char kSharedRingBufferEnvVarName[] = "ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC";
+constexpr char kSharedRingBufferAndroidPropertyName[] =
+    "debug.angle.enable_vulkan_shared_ring_buffer_cmd_alloc";
+
+bool IsSharedRingBufferAllocatorEnabled()
+{
+    const std::string value = angle::GetEnvironmentVarOrAndroidProperty(
+        kSharedRingBufferEnvVarName, kSharedRingBufferAndroidPropertyName);
+    return value != "0" && value != "false" && value != "off";
+}
+}  // namespace
+#endif  // defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
+
+void CommandMemoryAllocator::initialize(angle::SharedRingBufferAllocator *sharedAllocator)
+{
+#if defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
+    mUseSharedAllocator = sharedAllocator != nullptr;
+    if (mUseSharedAllocator)
+    {
+        mSharedAllocator.initialize(sharedAllocator);
+    }
+#else
+    (void)sharedAllocator;
+#endif
 }
 
-void SharedRingBufferCommandBlockAllocator::initialize(
-    angle::SharedRingBufferAllocator *sharedAllocator)
+void CommandMemoryAllocator::reset()
 {
+#if defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
+    if (mUseSharedAllocator)
+    {
+        mSharedAllocator.reset();
+        return;
+    }
+#endif
+    mDedicatedAllocator.reset();
+}
+
+uint8_t *CommandMemoryAllocator::fastAllocate(size_t numBytes)
+{
+#if defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
+    if (mUseSharedAllocator)
+    {
+        return mSharedAllocator.fastAllocate(numBytes);
+    }
+#endif
+    return mDedicatedAllocator.fastAllocate(numBytes);
+}
+
+void CommandBlockAllocator::initialize(angle::SharedRingBufferAllocator *sharedAllocator)
+{
+#if defined(ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC)
+    mAllocator.initialize(IsSharedRingBufferAllocatorEnabled() ? sharedAllocator : nullptr);
+#else
     mAllocator.initialize(sharedAllocator);
+#endif
 }
 
-void SharedRingBufferCommandBlockAllocator::resetAllocator()
+void CommandBlockAllocator::resetAllocator()
 {
     mAllocator.reset();
 }
 
-template <typename AllocatorT>
-void CommandBlockPool<AllocatorT>::reset(CommandBufferCommandTracker *commandBufferTracker)
+void CommandBlockPool::reset(CommandBufferCommandTracker *commandBufferTracker)
 {
     mCommandBuffer->clearCommands();
     mCurrentWritePointer   = nullptr;
@@ -41,8 +91,7 @@ void CommandBlockPool<AllocatorT>::reset(CommandBufferCommandTracker *commandBuf
 }
 
 // Initialize the SecondaryCommandBuffer by setting the allocator it will use
-template <typename AllocatorT>
-angle::Result CommandBlockPool<AllocatorT>::initialize(AllocatorT *allocator)
+angle::Result CommandBlockPool::initialize(CommandMemoryAllocator *allocator)
 {
     ASSERT(allocator);
     ASSERT(mCommandBuffer->hasEmptyCommands());
@@ -54,14 +103,12 @@ angle::Result CommandBlockPool<AllocatorT>::initialize(AllocatorT *allocator)
     return angle::Result::Continue;
 }
 
-template <typename AllocatorT>
-bool CommandBlockPool<AllocatorT>::empty() const
+bool CommandBlockPool::empty() const
 {
     return mCommandBuffer->checkEmptyForPoolAlloc();
 }
 
-template <typename AllocatorT>
-void CommandBlockPool<AllocatorT>::allocateNewBlock(size_t blockSize)
+void CommandBlockPool::allocateNewBlock(size_t blockSize)
 {
     ASSERT(mAllocator);
     mCurrentWritePointer   = mAllocator->fastAllocate(blockSize);
@@ -69,15 +116,10 @@ void CommandBlockPool<AllocatorT>::allocateNewBlock(size_t blockSize)
     mCommandBuffer->pushToCommands(mCurrentWritePointer);
 }
 
-template <typename AllocatorT>
-void CommandBlockPool<AllocatorT>::getMemoryUsageStats(size_t *usedMemoryOut,
-                                                       size_t *allocatedMemoryOut) const
+void CommandBlockPool::getMemoryUsageStats(size_t *usedMemoryOut, size_t *allocatedMemoryOut) const
 {
     mCommandBuffer->getMemoryUsageStatsForPoolAlloc(kBlockSize, usedMemoryOut, allocatedMemoryOut);
 }
-
-template class CommandBlockPool<DedicatedCommandMemoryAllocator>;
-template class CommandBlockPool<SharedRingBufferCommandMemoryAllocator>;
 
 }  // namespace vk
 }  // namespace rx

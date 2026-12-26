@@ -1,53 +1,39 @@
 # Allocators
 
 Allocator helpers are used in the command buffer objects as a means to allocate memory for the
-latter. Two implementations are available: a dedicated pool allocator per command buffer helper and
+latter. Two memory backends are available: a dedicated pool allocator per command buffer helper and
 a shared ring buffer allocator.
 
 ### Common interface
 
-In `AllocatorHelperPool.h`, the helper classes related to the selected allocator type are aliased
-as the following:
+`CommandMemoryAllocator` is the runtime-selectable allocator used by `CommandBlockPool` (aliased as
+`SecondaryCommandBlockPool`). `CommandBlockAllocator` (aliased as
+`SecondaryCommandBlockAllocator`) owns one `CommandMemoryAllocator` per
+`CommandBufferHelperCommon` and chooses the active memory backend when the helper is initialized.
 
-* `SecondaryCommandMemoryAllocator`
+### Dedicated pool allocator
 
-  * This is the main allocator object used in the allocator helper class. It is used as a type
-	for some of the allocator helper's public functions.
+When the shared ring buffer is disabled, each `CommandBufferHelperCommon` uses its own
+`angle::PoolAllocator` (16 KiB pages), so there is no cross-helper synchronization on allocation.
 
-* `SecondaryCommandBlockPool`
-
-  * This allocator is used in `SecondaryCommandBuffer`.
-
-* `SecondaryCommandBlockAllocator`
-
-  * This allocator is defined in `CommandBufferHelperCommon`, and by extension, is used in its
-	derived helper classes for render pass and outside render pass command buffer helpers.
-
-### Dedicated pool allocator helpers
-
-_Files: `AllocatorHelperPool.cpp` and `AllocatorHelperPool.h`_
-
-- `SecondaryCommandMemoryAllocator` -> `DedicatedCommandMemoryAllocator` -> `angle::PoolAllocator`
-
-- `SecondaryCommandBlockPool` -> `DedicatedCommandBlockPool`
-
-- `SecondaryCommandBlockAllocator` -> `DedicatedCommandBlockAllocator`
-
-### Shared ring buffer allocator helpers
+### Shared ring buffer allocator
 
 _Files: `SharedRingBufferAllocator.cpp`, `SharedRingBufferAllocator.h`, and
 `AllocatorHelperPool.cpp` / `AllocatorHelperPool.h`_
 
-- `SecondaryCommandMemoryAllocator` -> `SharedRingBufferCommandMemoryAllocator` ->
-  `angle::SharedRingBufferAllocator::Handle`
+The shared ring buffer is owned by the Vulkan renderer and is shared by all command buffer helpers in
+that renderer. Each helper gets a `Handle` that records its ring allocations and releases all of them
+when the helper is reset. If the ring is temporarily full, the handle falls back to a private pool
+allocator, so command recording does not fail.
 
-- `SecondaryCommandBlockPool` -> `SharedRingBufferCommandBlockPool`
+The feature is built when `ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC=1` is defined (enabled
+by default via the `angle_enable_vulkan_shared_ring_buffer_cmd_alloc` GN arg / CMake property). When
+built in, it is enabled by default at runtime and can be disabled without rebuilding by setting:
 
-- `SecondaryCommandBlockAllocator` -> `SharedRingBufferCommandBlockAllocator`
+```
+ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC=0
+```
 
-The shared ring buffer is owned by the Vulkan renderer and used by all command buffer helpers in
-that renderer. Each helper gets a `Handle` that records its ring allocations and releases all of
-them when the helper is reset. If the ring is temporarily full, the handle falls back to a private
-pool allocator, so command recording does not fail. This path is enabled by the
-`angle_enable_vulkan_shared_ring_buffer_cmd_alloc` GN arg / CMake property and the
-`ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC` define.
+On Android the equivalent debug property is
+`debug.angle.enable_vulkan_shared_ring_buffer_cmd_alloc=0`. Values `0`, `false`, and `off` disable
+the shared ring; leaving the variable unset keeps it enabled.
