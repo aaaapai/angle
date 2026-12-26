@@ -1706,6 +1706,11 @@ void Context::bindReadFramebuffer(FramebufferID framebufferHandle)
 {
     Framebuffer *framebuffer = mState.mFramebufferManager->checkFramebufferAllocation(
         mImplementation.get(), this, framebufferHandle);
+    // Early return if rebinding the same framebuffer.
+    if (framebuffer == mState.getReadFramebuffer())
+    {
+        return;
+    }
     mState.setReadFramebufferBinding(framebuffer);
     mReadFramebufferObserverBinding.bind(framebuffer);
 }
@@ -1719,6 +1724,11 @@ void Context::bindDrawFramebuffer(FramebufferID framebufferHandle)
     }
     Framebuffer *framebuffer = mState.mFramebufferManager->checkFramebufferAllocation(
         mImplementation.get(), this, framebufferHandle);
+    // Early return if rebinding the same framebuffer.
+    if (framebuffer == mState.getDrawFramebuffer())
+    {
+        return;
+    }
     mState.setDrawFramebufferBinding(framebuffer);
     mDrawFramebufferObserverBinding.bind(framebuffer);
     mStateCache.onDrawFramebufferChange(this);
