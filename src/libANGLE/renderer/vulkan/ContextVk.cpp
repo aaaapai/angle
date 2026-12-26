@@ -8929,6 +8929,7 @@ void ContextVk::markNewRenderPassDirtyBits()
 
 angle::Result ContextVk::flushCommandsAndEndRenderPassWithoutSubmit(RenderPassClosureReason reason)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::flushCommandsAndEndRenderPassWithoutSubmit");
     // Ensure we flush the RenderPass *after* the prior commands.
     ANGLE_TRY(flushOutsideRenderPassCommands());
     ASSERT(mOutsideRenderPassCommands->empty());
@@ -8970,8 +8971,11 @@ angle::Result ContextVk::flushCommandsAndEndRenderPassWithoutSubmit(RenderPassCl
     const vk::RenderPass *renderPass  = &unusedRenderPass;
     VkFramebuffer framebufferOverride = VK_NULL_HANDLE;
 
-    ANGLE_TRY(getRenderPassWithOps(mRenderPassCommands->getRenderPassDesc(),
-                                   mRenderPassCommands->getAttachmentOps(), &renderPass));
+    {
+        ANGLE_PERF_SCOPE("BackendVk", "ContextVk::getRenderPassWithOps");
+        ANGLE_TRY(getRenderPassWithOps(mRenderPassCommands->getRenderPassDesc(),
+                                       mRenderPassCommands->getAttachmentOps(), &renderPass));
+    }
 
     // If a new framebuffer is used to accommodate resolve attachments that have been added
     // after the fact, create a temp one now and add it to garbage list.

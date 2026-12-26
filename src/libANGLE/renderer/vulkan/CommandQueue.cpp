@@ -1040,6 +1040,7 @@ VkResult CommandQueue::queuePresent(egl::ContextPriority contextPriority,
 {
     std::lock_guard<angle::SimpleMutex> lock(mQueueSubmitMutex);
     VkQueue queue = getQueue(contextPriority);
+    ANGLE_PERF_SCOPE("PresentDetail", "vkQueuePresentKHR");
     return VK_CALL(vkQueuePresentKHR, queue, &presentInfo);
 }
 
