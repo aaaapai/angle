@@ -9,6 +9,7 @@
 //   Defines the GLES 2.0 entry points.
 
 #include "libGLESv2/entry_points_gles_2_0_autogen.h"
+#include "common/perf_tracker.h"
 
 #include "common/entry_points_enum_autogen.h"
 #include "common/gl_enum_utils.h"
@@ -154,6 +155,7 @@ void GL_APIENTRY GL_BindAttribLocation(GLuint program, GLuint index, const GLcha
 
 void GL_APIENTRY GL_BindBuffer(GLenum target, GLuint buffer)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_BindBuffer");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLBindBuffer, "context = %d, target = %s, buffer = %u", CID(context),
@@ -1758,6 +1760,7 @@ void GL_APIENTRY GL_DisableVertexAttribArray(GLuint index)
 
 void GL_APIENTRY GL_DrawArrays(GLenum mode, GLint first, GLsizei count)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawArrays");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawArrays, "context = %d, mode = %s, first = %d, count = %d", CID(context),
@@ -1797,6 +1800,7 @@ void GL_APIENTRY GL_DrawArrays(GLenum mode, GLint first, GLsizei count)
 
 void GL_APIENTRY GL_DrawElements(GLenum mode, GLsizei count, GLenum type, const void *indices)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawElements");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawElements,

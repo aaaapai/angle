@@ -12,6 +12,7 @@
 #endif
 
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
+#include "common/perf_tracker.h"
 
 // Placing this first seems to solve an intellisense bug.
 #include "libANGLE/angletypes.h"
@@ -8601,6 +8602,7 @@ angle::Result Renderer::finishResourceUse(vk::ErrorContext *context, const vk::R
 
 angle::Result Renderer::finishQueueSerial(vk::ErrorContext *context, const QueueSerial &queueSerial)
 {
+    ANGLE_PERF_SCOPE("VulkanSync", "Renderer::finishQueueSerial");
     ASSERT(queueSerial.valid());
     return mCommandQueue.finishQueueSerial(context, queueSerial, getMaxFenceWaitTimeNs());
 }
@@ -8802,6 +8804,7 @@ void Renderer::releaseQueueSerialIndex(SerialIndex index)
 
 angle::Result Renderer::cleanupSomeGarbage(ErrorContext *context, bool *anyGarbageCleanedOut)
 {
+    ANGLE_PERF_SCOPE("VulkanSync", "Renderer::cleanupSomeGarbage");
     return mCommandQueue.cleanupSomeGarbage(context, 0, anyGarbageCleanedOut);
 }
 

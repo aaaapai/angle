@@ -2462,6 +2462,7 @@ angle::Result RenderPassCommandBufferHelper::beginRenderPass(
     const QueueSerial &queueSerial,
     RenderPassCommandBuffer **commandBufferOut)
 {
+    ANGLE_PERF_SCOPE("RenderPass", "RenderPassCommandBufferHelper::beginRenderPass");
     ASSERT(!mRenderPassStarted);
 
     mRenderPassDesc              = renderPassDesc;
@@ -2508,6 +2509,7 @@ angle::Result RenderPassCommandBufferHelper::beginRenderPass(
 
 angle::Result RenderPassCommandBufferHelper::beginRenderPassCommandBuffer(ContextVk *contextVk)
 {
+    ANGLE_PERF_SCOPE("RenderPass", "RenderPassCommandBufferHelper::beginRenderPassCommandBuffer");
     VkCommandBufferInheritanceInfo inheritanceInfo;
     VkCommandBufferInheritanceRenderingInfo renderingInfo;
     gl::DrawBuffersArray<VkFormat> colorFormatStorage;
@@ -2522,6 +2524,7 @@ angle::Result RenderPassCommandBufferHelper::beginRenderPassCommandBuffer(Contex
 
 angle::Result RenderPassCommandBufferHelper::endRenderPass(ContextVk *contextVk)
 {
+    ANGLE_PERF_SCOPE("RenderPass", "RenderPassCommandBufferHelper::endRenderPass");
     ANGLE_TRY(endRenderPassCommandBuffer(contextVk));
 
     for (PackedAttachmentIndex index = kAttachmentIndexZero; index < mColorAttachmentsCount;
@@ -2563,12 +2566,14 @@ angle::Result RenderPassCommandBufferHelper::endRenderPass(ContextVk *contextVk)
 
 angle::Result RenderPassCommandBufferHelper::endRenderPassCommandBuffer(ContextVk *contextVk)
 {
+    ANGLE_PERF_SCOPE("RenderPass", "RenderPassCommandBufferHelper::endRenderPassCommandBuffer");
     return getCommandBuffer().end(contextVk);
 }
 
 angle::Result RenderPassCommandBufferHelper::nextSubpass(ContextVk *contextVk,
                                                          RenderPassCommandBuffer **commandBufferOut)
 {
+    ANGLE_PERF_SCOPE("RenderPass", "RenderPassCommandBufferHelper::nextSubpass");
     ASSERT(!contextVk->getFeatures().preferDynamicRendering.enabled);
 
     if (ExecutesInline())

@@ -548,12 +548,13 @@ void Report()
     ReportPrint(out, "GPU sync  : wait %.3f ms (%.1f%% of wall)\n", Ms(syncWaitNs), pct(syncWaitNs, wallNs));
 
     ReportPrint(out, "\n--- Counters ---\n");
-    std::vector<std::pair<std::string, uint64_t>> counters;
+    std::unordered_map<std::string, uint64_t> counterSums;
     for (Counter *counter = gCounters.load(std::memory_order_acquire); counter != nullptr;
          counter = counter->next)
     {
-        counters.emplace_back(counter->name, counter->value.load(std::memory_order_relaxed));
+        counterSums[counter->name] += counter->value.load(std::memory_order_relaxed);
     }
+    std::vector<std::pair<std::string, uint64_t>> counters(counterSums.begin(), counterSums.end());
     std::sort(counters.begin(), counters.end(),
               [](const auto &a, const auto &b) { return a.first < b.first; });
     if (counters.empty())

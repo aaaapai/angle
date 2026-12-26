@@ -9,6 +9,7 @@
 //   Defines the GLES 3.0 entry points.
 
 #include "libGLESv2/entry_points_gles_3_0_autogen.h"
+#include "common/perf_tracker.h"
 
 #include "common/entry_points_enum_autogen.h"
 #include "common/gl_enum_utils.h"
@@ -117,6 +118,7 @@ void GL_APIENTRY GL_BeginTransformFeedback(GLenum primitiveMode)
 
 void GL_APIENTRY GL_BindBufferBase(GLenum target, GLuint index, GLuint buffer)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_BindBufferBase");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLBindBufferBase, "context = %d, target = %s, index = %u, buffer = %u",
@@ -296,6 +298,7 @@ void GL_APIENTRY GL_BindTransformFeedback(GLenum target, GLuint id)
 
 void GL_APIENTRY GL_BindVertexArray(GLuint array)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_BindVertexArray");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLBindVertexArray, "context = %d, array = %u", CID(context), array);
@@ -1080,6 +1083,7 @@ void GL_APIENTRY GL_DrawArraysInstanced(GLenum mode,
                                         GLsizei count,
                                         GLsizei instancecount)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawArraysInstanced");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawArraysInstanced,
@@ -1126,6 +1130,7 @@ void GL_APIENTRY GL_DrawArraysInstanced(GLenum mode,
 
 void GL_APIENTRY GL_DrawBuffers(GLsizei n, const GLenum *bufs)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawBuffers");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawBuffers, "context = %d, n = %d, bufs = 0x%016" PRIxPTR "", CID(context), n,
@@ -1176,6 +1181,7 @@ void GL_APIENTRY GL_DrawElementsInstanced(GLenum mode,
                                           const void *indices,
                                           GLsizei instancecount)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawElementsInstanced");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawElementsInstanced,
@@ -1230,6 +1236,7 @@ void GL_APIENTRY GL_DrawRangeElements(GLenum mode,
                                       GLenum type,
                                       const void *indices)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawRangeElements");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawRangeElements,

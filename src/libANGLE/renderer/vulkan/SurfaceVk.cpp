@@ -8,6 +8,7 @@
 //
 
 #include "libANGLE/renderer/vulkan/SurfaceVk.h"
+#include "common/perf_tracker.h"
 
 #include "common/debug.h"
 #include "common/span.h"
@@ -1526,6 +1527,7 @@ angle::Result WindowSurfaceVk::getAttachmentRenderTarget(const gl::Context *cont
 angle::Result WindowSurfaceVk::collectOldSwapchain(vk::ErrorContext *context,
                                                    VkSwapchainKHR swapchain)
 {
+    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::collectOldSwapchain");
     ASSERT(swapchain != VK_NULL_HANDLE);
     ASSERT(swapchain != mLastSwapchain);
 
@@ -1629,6 +1631,7 @@ void WindowSurfaceVk::invalidateSwapchain(vk::Renderer *renderer)
 
 angle::Result WindowSurfaceVk::recreateSwapchain(vk::ErrorContext *context)
 {
+    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::recreateSwapchain");
     // Swapchain must be already invalidated.
     ASSERT(mAcquireOperation.state == ImageAcquireState::Unacquired);
     ASSERT(mSwapchain == VK_NULL_HANDLE);
@@ -1697,6 +1700,7 @@ void WindowSurfaceVk::createSwapchainImages(uint32_t imageCount)
 
 angle::Result WindowSurfaceVk::createSwapchain(vk::ErrorContext *context)
 {
+    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::createSwapchain");
     ANGLE_TRACE_EVENT0("gpu.angle", "WindowSurfaceVk::createSwapchain");
 
     ASSERT(mAcquireOperation.state == ImageAcquireState::Unacquired);
@@ -2201,6 +2205,7 @@ void WindowSurfaceVk::adjustSurfaceExtent(VkExtent2D *extent) const
 
 angle::Result WindowSurfaceVk::prepareSwapchainForAcquireNextImage(vk::ErrorContext *context)
 {
+    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::prepareSwapchainForAcquireNextImage");
     ASSERT(mAcquireOperation.state == ImageAcquireState::Unacquired);
     ASSERT(mSizeState != SurfaceSizeState::Resolved);
 
@@ -2414,6 +2419,7 @@ void WindowSurfaceVk::destroySwapchainImages(ThreadSafeDisplayVk *displayVk)
 
 egl::Error WindowSurfaceVk::prepareSwap(const gl::Context *context)
 {
+    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::prepareSwap");
     // Image is only required to be acquired here in case of a blocking present modes (FIFO).
     // However, we will acquire the image in any case, for simplicity and possibly for performance.
     if (mAcquireOperation.state != ImageAcquireState::Unacquired)
@@ -2469,6 +2475,7 @@ egl::Error WindowSurfaceVk::swapWithDamage(const gl::Context *context,
                                            EGLint n_rects,
                                            SurfaceSwapFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::swapWithDamage");
     ContextVk *contextVk = vk::GetImpl(context);
     angle::Result result = swapImpl(contextVk, rects, n_rects, nullptr, feedback);
     if (result == angle::Result::Continue)
@@ -2481,6 +2488,7 @@ egl::Error WindowSurfaceVk::swapWithDamage(const gl::Context *context,
 
 egl::Error WindowSurfaceVk::swap(const gl::Context *context, SurfaceSwapFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::swap");
     ContextVk *contextVk = vk::GetImpl(context);
 
     // When in shared present mode, eglSwapBuffers is unnecessary except for mode change.  When mode
@@ -2507,6 +2515,7 @@ egl::Error WindowSurfaceVk::swap(const gl::Context *context, SurfaceSwapFeedback
 angle::Result WindowSurfaceVk::checkSwapchainOutOfDate(vk::ErrorContext *context,
                                                        VkResult presentResult)
 {
+    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::checkSwapchainOutOfDate");
     ASSERT(mAcquireOperation.state == ImageAcquireState::Unacquired ||
            (mAcquireOperation.state == ImageAcquireState::Ready &&
             skipAcquireNextSwapchainImageForSharedPresentMode()));
@@ -2844,6 +2853,7 @@ angle::Result WindowSurfaceVk::present(ContextVk *contextVk,
                                        const void *pNextChain,
                                        SurfaceSwapFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::present");
     ASSERT(mAcquireOperation.state == ImageAcquireState::Ready);
     ASSERT(mSizeState == SurfaceSizeState::Resolved);
     ASSERT(mSwapchain != VK_NULL_HANDLE);
@@ -3018,6 +3028,7 @@ angle::Result WindowSurfaceVk::present(ContextVk *contextVk,
 angle::Result WindowSurfaceVk::throttleCPU(vk::ErrorContext *context,
                                            const QueueSerial &currentSubmitSerial)
 {
+    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::throttleCPU");
     // Wait on the oldest serial and replace it with the newest as the circular buffer moves
     // forward.
     QueueSerial swapSerial = mSwapHistory.front();
@@ -3139,6 +3150,7 @@ angle::Result WindowSurfaceVk::swapImpl(ContextVk *contextVk,
                                         const void *pNextChain,
                                         SurfaceSwapFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::swapImpl");
     ANGLE_TRACE_EVENT0("gpu.angle", "WindowSurfaceVk::swapImpl");
 
     // prepareSwap() has already called vkAcquireNextImageKHR if necessary, but its results need to

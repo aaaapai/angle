@@ -9,6 +9,7 @@
 //   Defines the GLES 3.1 entry points.
 
 #include "libGLESv2/entry_points_gles_3_1_autogen.h"
+#include "common/perf_tracker.h"
 
 #include "common/entry_points_enum_autogen.h"
 #include "common/gl_enum_utils.h"
@@ -404,6 +405,7 @@ void GL_APIENTRY GL_DispatchComputeIndirect(GLintptr indirect)
 
 void GL_APIENTRY GL_DrawArraysIndirect(GLenum mode, const void *indirect)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawArraysIndirect");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawArraysIndirect, "context = %d, mode = %s, indirect = 0x%016" PRIxPTR "",
@@ -447,6 +449,7 @@ void GL_APIENTRY GL_DrawArraysIndirect(GLenum mode, const void *indirect)
 
 void GL_APIENTRY GL_DrawElementsIndirect(GLenum mode, GLenum type, const void *indirect)
 {
+    ANGLE_PERF_SCOPE("GLEntry", "GL_DrawElementsIndirect");
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
     Context *context = GetValidGlobalContext();
     EVENT(context, GLDrawElementsIndirect,

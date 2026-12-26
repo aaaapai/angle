@@ -9,6 +9,7 @@
 //   Defines the EGL entry points.
 
 #include "libGLESv2/entry_points_egl_autogen.h"
+#include "common/perf_tracker.h"
 #include "libGLESv2/entry_points_egl_ext_autogen.h"
 
 #include "libANGLE/EGLSync.h"
@@ -816,6 +817,7 @@ EGLBoolean EGLAPIENTRY EGL_QuerySurface(EGLDisplay dpy,
 
 EGLBoolean EGLAPIENTRY EGL_SwapBuffers(EGLDisplay dpy, EGLSurface surface)
 {
+    ANGLE_PERF_SCOPE("EGL", "EGL_SwapBuffers");
     ANGLE_EGLBOOLEAN_TRY(EGL_PrepareSwapBuffersANGLE(dpy, surface));
     Thread *thread = egl::GetCurrentThread();
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());

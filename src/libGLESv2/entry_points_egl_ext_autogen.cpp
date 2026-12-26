@@ -9,6 +9,7 @@
 //   Defines the EGL Extension entry points.
 
 #include "libGLESv2/entry_points_egl_ext_autogen.h"
+#include "common/perf_tracker.h"
 
 #include "libANGLE/EGLSync.h"
 #include "libANGLE/capture/capture_egl_autogen.h"
@@ -2784,6 +2785,7 @@ EGLBoolean EGLAPIENTRY EGL_SwapBuffersWithDamageKHR(EGLDisplay dpy,
                                                     const EGLint *rects,
                                                     EGLint n_rects)
 {
+    ANGLE_PERF_SCOPE("EGL", "EGL_SwapBuffersWithDamageKHR");
     ANGLE_EGLBOOLEAN_TRY(EGL_PrepareSwapBuffersANGLE(dpy, surface));
     Thread *thread = egl::GetCurrentThread();
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
