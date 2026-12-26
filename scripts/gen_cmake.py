@@ -467,6 +467,9 @@ def finalize_libcxx():
     if PLATFORM == "android" and not os.path.isfile(
             os.path.join(REPO_ROOT, "third_party/libunwind/src/src/libunwind.cpp")):
         missing.append("third_party/libunwind/src/src/libunwind.cpp")
+    if not os.path.isfile(
+            os.path.join(REPO_ROOT, "third_party/llvm-libc/src/shared/fp_bits.h")):
+        missing.append("third_party/llvm-libc/src/shared/fp_bits.h")
     if EN_LIBCXX_UNSTABLE == 1 and missing:
         log("[gen_cmake] [error] 已请求 libcxx unstable，但 bundled libc++ 源码缺失: %s"
             % ", ".join(missing), err=True)
@@ -1374,9 +1377,18 @@ def clone_submodule(p, u, sha, force):
     return True
 
 
+def sparse_paths_for(subdir):
+    # libc++ 新版本通过 shared/*.h 复用 llvm-libc 的头部实现；submodule
+    # third_party/llvm-libc/src 对应 llvm-project/libc，只需拉取编译所需子目录。
+    if subdir == "libc":
+        return ["libc/shared", "libc/src/__support", "libc/hdr", "libc/include"]
+    return [subdir]
+
+
 def clone_llvm_sparse(p, u, sha, subdir):
     full = os.path.join(REPO_ROOT, p)
     nested = os.path.join(full, subdir)
+    paths = sparse_paths_for(subdir)
 
     def populated():
         # 稀疏拉取后，subdir 的内容会被搬到 full 根目录（与 gitlink 目录布局一致），
@@ -1403,7 +1415,8 @@ def clone_llvm_sparse(p, u, sha, subdir):
     run(["git", "-C", full, "config", "core.sparseCheckoutCone", "false"])
     os.makedirs(os.path.join(full, ".git", "info"), exist_ok=True)
     with open(os.path.join(full, ".git", "info", "sparse-checkout"), "w", encoding="utf-8") as fh:
-        fh.write("/%s/\n" % subdir)
+        for sp in paths:
+            fh.write("/%s/\n" % sp)
 
     if run(["git", "-C", full, "fetch", "--depth", "1", "--filter=blob:none", "origin", sha]).returncode != 0:
         if run(["git", "-C", full, "fetch", "--filter=blob:none", "origin", sha]).returncode != 0:
@@ -1486,13 +1499,14 @@ def fetch_deps():
         excludes.add("third_party/spirv-headers/src")
         excludes.add("third_party/spirv-tools/src")
         excludes.add("third_party/vulkan_memory_allocator")
-    # llvm-libc 不参与 ANGLE 的 GN/CMake 构建，始终不拉取（体积大、耗时）。
-    excludes.add("third_party/llvm-libc/src")
+    # llvm-libc 仅作为 bundled libc++ 的公共头文件依赖（libc/shared），
+    # 非 libcxx unstable 构建时不需要。
     if EN_LIBCXX_UNSTABLE != 1:
         excludes.add("buildtools")
         excludes.add("third_party/libc++/src")
         excludes.add("third_party/libc++abi/src")
         excludes.add("third_party/libunwind/src")
+        excludes.add("third_party/llvm-libc/src")
 
     extra_include = set()
     for ex in os.environ.get("DEPS_INCLUDE", "").split(","):
@@ -2108,9 +2122,11 @@ def gen_cmake(argv):
         w("  ${ANGLE_ROOT}/third_party/libc++/src/include")
         w("  ${ANGLE_ROOT}/third_party/libc++/src/src")
         w("  ${ANGLE_ROOT}/third_party/libc++abi/src/include")
+        w("  ${ANGLE_ROOT}/third_party/llvm-libc/src")
         w("  ${ANGLE_ROOT}/buildtools/third_party/libc++)")
         w("target_compile_definitions(angle_libcxx PRIVATE")
         w("  _LIBCPP_BUILDING_LIBRARY")
+        w("  LIBC_NAMESPACE=__llvm_libc_cr")
         if PLATFORM != "ios":
             w("  LIBCXX_BUILDING_LIBCXXABI")
             w('  "_LIBCPP_OVERRIDABLE_FUNC_VIS=__attribute__((__visibility__(\\"default\\")))"')
