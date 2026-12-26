@@ -10,9 +10,9 @@
 #define LIBANGLE_PROGRAMEXECUTABLE_H_
 
 #include <string>
-#include <unordered_map>
 
 #include "common/BinaryStream.h"
+#include "common/hash_containers.h"
 #include "libANGLE/Caps.h"
 #include "libANGLE/InfoLog.h"
 #include "libANGLE/ProgramLinkedResources.h"
@@ -1025,7 +1025,7 @@ class ProgramExecutable final : public angle::Subject
     // Name (including canonical "[0]" form, base name for arrays and every active array
     // element) to uniform location map. Built once at link/load time so glGetUniformLocation is
     // O(1) instead of scanning all locations.
-    std::unordered_map<std::string, GLint> mUniformLocationMap;
+    angle::HashMap<std::string, GLint> mUniformLocationMap;
     // Only used by GL and D3D backend
     std::vector<std::string> mUniformMappedNames;
     std::vector<InterfaceBlock> mUniformBlocks;
