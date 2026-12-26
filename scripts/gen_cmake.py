@@ -2404,7 +2404,9 @@ def gen_cmake(argv):
                 w("  %s" % cmake_quote(o))
             w(")")
     if NEED_VULKAN_DEPS == 1:
-        w("foreach(_spirv_lib SPIRV-Tools SPIRV-Tools-static)")
+        # SPIRV-Tools 在 BUILD_SHARED_LIBS=OFF 时把 SPIRV-Tools 设为 ALIAS，
+        # ALIAS 目标不能调用 target_compile_definitions/options；只处理真实目标。
+        w("foreach(_spirv_lib SPIRV-Tools-static)")
         w("  if(TARGET ${_spirv_lib})")
         w("    target_compile_definitions(${_spirv_lib} PRIVATE")
         for d in dep_defines:
