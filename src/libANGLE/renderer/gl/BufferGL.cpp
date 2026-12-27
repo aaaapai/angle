@@ -124,9 +124,18 @@ angle::Result BufferGL::setData(const gl::Context *context,
         }
     }
 
-    ANGLE_GL_TRY_ALWAYS_CHECK(
-        context, functions->bufferData(gl::ToGLenum(DestBufferOperationTarget), size, uploadData,
-                                       ToGLenum(usage)));
+    if (context->isHardenedContext())
+    {
+        ANGLE_GL_TRY_ALWAYS_CHECK(
+            context, functions->bufferData(gl::ToGLenum(DestBufferOperationTarget), size, uploadData,
+                                           ToGLenum(usage)));
+    }
+    else
+    {
+        // Avoid two extra glGetError round-trips per buffer upload on normal contexts.
+        ANGLE_GL_TRY(context, functions->bufferData(gl::ToGLenum(DestBufferOperationTarget), size,
+                                                     uploadData, ToGLenum(usage)));
+    }
 
     mBufferSize = size;
 
@@ -159,8 +168,19 @@ angle::Result BufferGL::setSubData(const gl::Context *context,
         }
     }
 
-    ANGLE_GL_TRY(context, functions->bufferSubData(gl::ToGLenum(DestBufferOperationTarget), offset,
-                                                   size, uploadData));
+    // A full overwrite can safely reallocate storage via glBufferData, letting the native GL
+    // driver orphan the old store instead of stalling on glBufferSubData while the GPU still reads it.
+    if (!mIsMapped && offset == 0 && size == mBufferSize && size > 0)
+    {
+        ANGLE_GL_TRY(context, functions->bufferData(gl::ToGLenum(DestBufferOperationTarget), size,
+                                                     uploadData, ToGLenum(mState.getUsage())));
+    }
+    else
+    {
+        ANGLE_GL_TRY(context,
+                     functions->bufferSubData(gl::ToGLenum(DestBufferOperationTarget), offset, size,
+                                              uploadData));
+    }
 
     contextGL->markWorkSubmitted();
 

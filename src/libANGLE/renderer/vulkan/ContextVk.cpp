@@ -59,7 +59,11 @@ namespace
 static constexpr VkDeviceSize kMaxBufferToImageCopySize = 21 * 1024 * 1024;
 // If the number of render passes in a command buffer reaches the threshold below, it will be
 // flushed and submitted.
-static constexpr VkDeviceSize kMaxRenderPassCountPerCommandBuffer = 32;
+static constexpr VkDeviceSize kMaxRenderPassCountPerCommandBuffer = 128;
+// Safety ceiling for the adaptive render-pass submission budget (2912b481 refined). The budget
+// itself starts at 1 per frame and doubles after each budget-triggered submission; this ceiling
+// only bounds host command memory and single GPU job duration on pathological long frames.
+static constexpr uint32_t kMaxRenderPassBatchBudget = 4;
 // The number of queueSerials we will reserve for outsideRenderPassCommands when we generate one for
 // RenderPassCommands.
 static constexpr size_t kMaxReservedOutsideRenderPassQueueSerials = 20;
@@ -1956,6 +1960,34 @@ inline angle::Result ContextVk::setupDraw(const gl::Context *context,
     if (executableVk->updateAndCheckDirtyUniforms()) [[likely]]
     {
         mGraphicsDirtyBits.set(DIRTY_BIT_UNIFORMS);
+    }
+
+    // Submit pending commands when the adaptive render-pass budget has been reached, or if the
+    // write-command count in the current render pass reaches the early-submit threshold (safety
+    // valve for render passes with huge numbers of draws). Avoid blocking on a full in-flight queue.
+    if (mImageWithTileMemory == nullptr && !mRenderer->isInFlightCommandsFull())
+    {
+        const bool budgetReached =
+            mCommandsPendingSubmissionCount > 0 &&
+            mRenderPassCountSinceSubmit >= mRenderPassBatchBudget;
+        const uint32_t minRPWriteCount =
+            mRenderer->getMinRenderPassWriteCommandCountToEarlySubmit();
+        const bool writeLimitReached =
+            minRPWriteCount > 0 && mRenderPassCommands->started() &&
+            mRenderPassCommands->getCommandBuffer().getRenderPassWriteCommandCount() >
+                minRPWriteCount;
+
+        if (budgetReached)
+        {
+            ANGLE_TRY(
+                submitCommands(nullptr, nullptr, QueueSubmitReason::RenderPassCommandLimitReached));
+            mRenderPassBatchBudget = std::min(mRenderPassBatchBudget * 2, kMaxRenderPassBatchBudget);
+        }
+        else if (writeLimitReached)
+        {
+            ANGLE_TRY(flushAndSubmitCommands(
+                nullptr, nullptr, QueueSubmitReason::RenderPassCommandLimitReached));
+        }
     }
 
     if (getFeatures().emulateTransformFeedback.enabled &&
@@ -4249,6 +4281,10 @@ angle::Result ContextVk::submitCommands(const vk::Semaphore *signalSemaphore,
 
     mTotalBufferToImageCopySize       = 0;
     mEstimatedPendingImageGarbageSize = 0;
+    // Reset submission-budget counters for every successful submitCommands call. If a render
+    // pass is still open it has not been flushed/submitted yet, so keep it counted in the next budget.
+    mRenderPassCountSinceSubmit     = mRenderPassCommands->started() ? 1 : 0;
+    mCommandsPendingSubmissionCount = 0;
 
     // If we have destroyed a lot of memory, also prune to ensure memory gets freed as soon as
     // possible. For example we may end here when game launches and uploads a lot of textures before
@@ -6256,6 +6292,12 @@ angle::Result ContextVk::syncState(const gl::Context *context,
                                    const gl::state::ExtendedDirtyBits extendedBitMask,
                                    gl::Command command)
 {
+    if (dirtyBits.none())
+    {
+        return angle::Result::Continue;
+    }
+
+    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::syncState");
     const gl::State &glState                       = context->getState();
     const gl::ProgramExecutable *programExecutable = glState.getProgramExecutable();
 
@@ -9062,7 +9104,6 @@ angle::Result ContextVk::flushCommandsAndEndRenderPass(RenderPassClosureReason r
     }
     else if (mRenderPassCountSinceSubmit >= kMaxRenderPassCountPerCommandBuffer)
     {
-        // If there are too many render passes in the command buffer, perform a flush now.
         submitReason = QueueSubmitReason::RenderPassCountLimitReached;
     }
     else
@@ -9071,7 +9112,15 @@ angle::Result ContextVk::flushCommandsAndEndRenderPass(RenderPassClosureReason r
         return angle::Result::Continue;
     }
 
-    return flushAndSubmitCommands(nullptr, nullptr, submitReason);
+    const uint32_t batchBudgetBefore = mRenderPassBatchBudget;
+    const bool budgetTriggered       = submitReason == QueueSubmitReason::RenderPassCountLimitReached;
+    angle::Result result             = flushAndSubmitCommands(nullptr, nullptr, submitReason);
+    // Only grow the adaptive budget when the submission actually happened.
+    if (budgetTriggered && result == angle::Result::Continue && mRenderPassCountSinceSubmit == 0)
+    {
+        mRenderPassBatchBudget = std::min(batchBudgetBefore * 2, kMaxRenderPassBatchBudget);
+    }
+    return result;
 }
 
 angle::Result ContextVk::flushDirtyGraphicsRenderPass(DirtyBits::Iterator *dirtyBitsIterator,

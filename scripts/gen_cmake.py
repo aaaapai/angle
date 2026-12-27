@@ -1966,6 +1966,21 @@ def gen_cmake(argv):
     collect_sources()
     add_flags()
 
+    linux_x11_sources = []
+    linux_wayland_sources = []
+    if PLATFORM == "linux":
+        linux_core_sources = []
+        for src in ANGLE_SOURCES:
+            if src.startswith((
+                    "src/libANGLE/renderer/vulkan/linux/xcb/",
+                    "src/libANGLE/renderer/gl/glx/")):
+                linux_x11_sources.append(src)
+            elif src.startswith("src/libANGLE/renderer/vulkan/linux/wayland/"):
+                linux_wayland_sources.append(src)
+            else:
+                linux_core_sources.append(src)
+        ANGLE_SOURCES[:] = linux_core_sources
+
     defines = [
         "ANGLE_STATIC=0",
         'ANGLE_EGL_LIBRARY_NAME="libEGL%s"' % ANGLE_LIBS_SUFFIX,
@@ -2133,14 +2148,8 @@ def gen_cmake(argv):
             defines.append("__x86_64__=1")
     elif PLATFORM == "linux":
         defines += ["PLATFORM_LINUX=1", "LINUX=1", "ANGLE_IS_LINUX",
-                    "ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1",
-                    "ANGLE_USE_VULKAN_DISPLAY", "ANGLE_VULKAN_DISPLAY_MODE_SIMPLE"]
-        if pbool("angle_use_x11", False):
-            defines.append("ANGLE_USE_X11")
-        else:
-            defines.append("EGL_NO_X11")
-        if pbool("angle_use_wayland", False):
-            defines.append("ANGLE_USE_WAYLAND")
+                    "ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1"]
+        # X11/XCB and Wayland defines are emitted conditionally by CMake detection below.
     elif PLATFORM == "ios":
         defines += ["PLATFORM_IOS=1", "TARGET_OS_IPHONE=1", "IOS=1",
                     "EGL_NO_X11",
@@ -2208,8 +2217,28 @@ def gen_cmake(argv):
         w("# ANGLE_USE_CUSTOM_LIBCXX=1")
         if PLATFORM == "android":
             w('set(ANDROID_STL none CACHE STRING "" FORCE)')
+    if PLATFORM == "linux":
+        w("# Linux 下 project() 的编译器自检也要使用 libc++，避免探测到 libstdc++")
+        w('set(CMAKE_CXX_FLAGS_INIT "${CMAKE_CXX_FLAGS_INIT} -stdlib=libc++")')
     w("project(angle LANGUAGES C CXX)")
     w("")
+    if PLATFORM == "linux":
+        w("# Linux 构建仅支持 Clang/LLVM 工具链 + llvm libc++")
+        w('if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT CMAKE_C_COMPILER_ID MATCHES "Clang")')
+        w('  message(FATAL_ERROR "Linux ANGLE 构建仅支持 Clang/LLVM + llvm libc++；'
+          '请传入 -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++。")')
+        w("endif()")
+        if EN_LIBCXX_UNSTABLE != 1:
+            w('add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>")')
+            w("add_link_options(-stdlib=libc++)")
+            w("include(CheckCXXSourceCompiles)")
+            w('set(CMAKE_REQUIRED_FLAGS "-stdlib=libc++")')
+            w("check_cxx_source_compiles(")
+            w('  "#include <version>\n#if !defined(_LIBCPP_VERSION)\n#error not libc++\n#endif\nint main(){return 0;}"')
+            w("  ANGLE_LIBCXX_IN_USE)")
+            w("if(NOT ANGLE_LIBCXX_IN_USE)")
+            w('  message(FATAL_ERROR "需要 llvm libc++ (-stdlib=libc++)，请安装 libc++-dev / libc++abi-dev")')
+            w("endif()")
     w("if(APPLE)")
     w("  enable_language(OBJC)")
     w("  enable_language(OBJCXX)")
@@ -2250,6 +2279,9 @@ def gen_cmake(argv):
     w("if(NOT EXISTS \"${ANGLE_ROOT}/src/common\")")
     w("  message(FATAL_ERROR \"找不到 ANGLE 源码目录（尝试过 ${ANGLE_ROOT}），请用 -DANGLE_SRC_DIR=<path> 指定\")")
     w("endif()")
+    if PLATFORM == "linux":
+        w("# src/libANGLE/features.h 会遮蔽 glibc <features.h>，仅作为 quoted include 搜索路径")
+        w('add_compile_options("-iquote" "${ANGLE_ROOT}/src/libANGLE")')
     w("")
     w("set(ANGLE_GEN_DIR \"${CMAKE_CURRENT_BINARY_DIR}/gen\")")
     w("file(MAKE_DIRECTORY \"${ANGLE_GEN_DIR}\")")
@@ -2515,6 +2547,8 @@ def gen_cmake(argv):
     w("foreach(lib angle)")
     w("  target_include_directories(${lib} PRIVATE")
     for d in INCLUDE_DIRS:
+        if PLATFORM == "linux" and d == "src/libANGLE":
+            continue
         w("    ${ANGLE_ROOT}/%s" % d)
     w("  )")
     w("  target_compile_definitions(${lib} PRIVATE")
@@ -2567,6 +2601,8 @@ def gen_cmake(argv):
     w("foreach(lib angle_egl_shared angle_glesv2_shared)")
     w("  target_include_directories(${lib} PRIVATE")
     for d in INCLUDE_DIRS:
+        if PLATFORM == "linux" and d == "src/libANGLE":
+            continue
         w("    ${ANGLE_ROOT}/%s" % d)
     w("  )")
     w("  target_compile_definitions(${lib} PRIVATE")
@@ -2600,6 +2636,79 @@ def gen_cmake(argv):
     w('    "EGL_EGLEXT_PROTOTYPES"')
     w("  )")
     w("endforeach()")
+    if PLATFORM == "linux":
+        w("")
+        w("# ---------------- Linux WSI（X11/XCB、Wayland）自动探测 ----------------")
+        w('set(ANGLE_WSI_X11 "auto" CACHE STRING "X11/XCB WSI: auto|on|off")')
+        w('set(ANGLE_WSI_WAYLAND "auto" CACHE STRING "Wayland WSI: auto|on|off")')
+        w("find_package(X11 QUIET)")
+        w("find_path(ANGLE_XCB_INCLUDE_DIR NAMES xcb/xcb.h)")
+        w("find_library(ANGLE_XCB_LIBRARY NAMES xcb)")
+        w("find_path(ANGLE_GLX_INCLUDE_DIR NAMES GL/glx.h)")
+        w("set(ANGLE_HAVE_X11 FALSE)")
+        w("if(X11_FOUND AND ANGLE_XCB_INCLUDE_DIR AND ANGLE_XCB_LIBRARY AND ANGLE_GLX_INCLUDE_DIR)")
+        w("  set(ANGLE_HAVE_X11 TRUE)")
+        w("endif()")
+        w('if(ANGLE_WSI_X11 STREQUAL "off")')
+        w("  set(ANGLE_HAVE_X11 FALSE)")
+        w('elseif(ANGLE_WSI_X11 STREQUAL "on" AND NOT ANGLE_HAVE_X11)')
+        w('  message(FATAL_ERROR "已要求启用 X11/XCB WSI，但缺少 X11/xcb/GL(glx) 开发包。")')
+        w("endif()")
+        w("find_path(ANGLE_WAYLAND_INCLUDE_DIR NAMES wayland-client.h)")
+        w("find_library(ANGLE_WAYLAND_CLIENT_LIBRARY NAMES wayland-client)")
+        w("find_library(ANGLE_WAYLAND_EGL_LIBRARY NAMES wayland-egl)")
+        w("find_path(ANGLE_WAYLAND_EGL_BACKEND_INCLUDE_DIR NAMES wayland-egl-backend.h)")
+        w("set(ANGLE_HAVE_WAYLAND FALSE)")
+        w("if(ANGLE_WAYLAND_INCLUDE_DIR AND ANGLE_WAYLAND_CLIENT_LIBRARY AND ANGLE_WAYLAND_EGL_LIBRARY AND ANGLE_WAYLAND_EGL_BACKEND_INCLUDE_DIR)")
+        w("  set(ANGLE_HAVE_WAYLAND TRUE)")
+        w("endif()")
+        w('if(ANGLE_WSI_WAYLAND STREQUAL "off")')
+        w("  set(ANGLE_HAVE_WAYLAND FALSE)")
+        w('elseif(ANGLE_WSI_WAYLAND STREQUAL "on" AND NOT ANGLE_HAVE_WAYLAND)')
+        w('  message(FATAL_ERROR "已要求启用 Wayland WSI，但缺少 wayland-client/wayland-egl/wayland-egl-backend.h 开发包。")')
+        w("endif()")
+        w('message(STATUS "ANGLE Linux WSI: X11/XCB=${ANGLE_HAVE_X11} Wayland=${ANGLE_HAVE_WAYLAND}")')
+        w("if(ANGLE_HAVE_X11)")
+        w("  target_sources(angle PRIVATE")
+        for src in linux_x11_sources:
+            w("    ${ANGLE_ROOT}/%s" % src)
+        w("  )")
+        w("endif()")
+        w("if(ANGLE_HAVE_WAYLAND)")
+        w("  target_sources(angle PRIVATE")
+        for src in linux_wayland_sources:
+            w("    ${ANGLE_ROOT}/%s" % src)
+        w("  )")
+        w("endif()")
+        w("foreach(lib angle angle_egl_shared angle_glesv2_shared)")
+        w("  if(ANGLE_HAVE_X11)")
+        w("    target_compile_definitions(${lib} PRIVATE ANGLE_USE_X11 VK_USE_PLATFORM_XCB_KHR)")
+        w("    target_include_directories(${lib} PRIVATE ${X11_INCLUDE_DIR} ${ANGLE_XCB_INCLUDE_DIR} ${ANGLE_GLX_INCLUDE_DIR})")
+        w("  else()")
+        w("    target_compile_definitions(${lib} PRIVATE EGL_NO_X11)")
+        w("  endif()")
+        w("  if(ANGLE_HAVE_WAYLAND)")
+        w("    target_compile_definitions(${lib} PRIVATE ANGLE_USE_WAYLAND VK_USE_PLATFORM_WAYLAND_KHR)")
+        w("    target_include_directories(${lib} PRIVATE ${ANGLE_WAYLAND_INCLUDE_DIR} ${ANGLE_WAYLAND_EGL_BACKEND_INCLUDE_DIR})")
+        w("  endif()")
+        w("endforeach()")
+        if NEED_VULKAN_DEPS == 1:
+            w("if(TARGET angle_volk)")
+            w("  if(ANGLE_HAVE_X11)")
+            w("    target_compile_definitions(angle_volk PRIVATE VK_USE_PLATFORM_XCB_KHR)")
+            w("  endif()")
+            w("  if(ANGLE_HAVE_WAYLAND)")
+            w("    target_compile_definitions(angle_volk PRIVATE VK_USE_PLATFORM_WAYLAND_KHR)")
+            w("  endif()")
+            w("endif()")
+        w("foreach(lib angle_egl_shared angle_glesv2_shared)")
+        w("  if(ANGLE_HAVE_X11)")
+        w("    target_link_libraries(${lib} PRIVATE ${X11_LIBRARIES} ${ANGLE_XCB_LIBRARY})")
+        w("  endif()")
+        w("  if(ANGLE_HAVE_WAYLAND)")
+        w("    target_link_libraries(${lib} PRIVATE ${ANGLE_WAYLAND_CLIENT_LIBRARY} ${ANGLE_WAYLAND_EGL_LIBRARY})")
+        w("  endif()")
+        w("endforeach()")
     for l in LIBS:
         if PLATFORM == "ios":
             w('target_link_libraries(angle_egl_shared PRIVATE "-framework %s")' % l)

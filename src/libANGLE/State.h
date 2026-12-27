@@ -1737,6 +1737,12 @@ ANGLE_INLINE angle::Result State::syncDirtyObjects(const Context *context,
                                                    const state::DirtyObjects &bitset,
                                                    Command command)
 {
+    // Fast path when neither regular nor context-private dirty objects exist.
+    if (mDirtyObjects.none() && mPrivateState.getDirtyObjects().none()) [[likely]]
+    {
+        return angle::Result::Continue;
+    }
+
     // Accumulate any dirty objects that might have been set due to context-private state changes.
     mDirtyObjects |= mPrivateState.getDirtyObjects();
     mPrivateState.clearDirtyObjects();

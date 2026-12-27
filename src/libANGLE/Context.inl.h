@@ -58,7 +58,14 @@ ANGLE_INLINE void MarkTransformFeedbackBufferUsage(const Context *context,
 
 ANGLE_INLINE void MarkShaderStorageUsage(const Context *context)
 {
-    for (size_t index : context->getStateCache().getActiveShaderStorageBufferIndices())
+    const auto activeSSBOMask   = context->getStateCache().getActiveShaderStorageBufferIndices();
+    const auto &activeImageMask = context->getStateCache().getActiveImageUnitIndices();
+    if (activeSSBOMask.none() && activeImageMask.none()) [[likely]]
+    {
+        return;
+    }
+
+    for (size_t index : activeSSBOMask)
     {
         Buffer *buffer = context->getState().getIndexedShaderStorageBuffer(index).get();
         if (buffer)
@@ -67,7 +74,7 @@ ANGLE_INLINE void MarkShaderStorageUsage(const Context *context)
         }
     }
 
-    for (size_t index : context->getStateCache().getActiveImageUnitIndices())
+    for (size_t index : activeImageMask)
     {
         const ImageUnit &imageUnit = context->getState().getImageUnit(index);
         const Texture *texture     = imageUnit.texture.get();
@@ -147,7 +154,8 @@ ANGLE_INLINE angle::Result Context::syncDirtyObjects(const state::DirtyObjects &
 
 ANGLE_INLINE angle::Result Context::prepareForDraw(PrimitiveMode mode)
 {
-    if (mGLES1Renderer)
+    ANGLE_PERF_SCOPE("Frontend", "Context::prepareForDraw");
+    if (isGLES1()) [[unlikely]]
     {
         ANGLE_TRY(mGLES1Renderer->prepareForDraw(mode, this, &mState, getMutableGLES1State()));
     }

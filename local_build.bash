@@ -216,9 +216,16 @@ elif [ "$PLATFORM" = "ios" ]; then
     -DANGLE_SRC_DIR="$SCRIPT_DIR" \
     -G Ninja ..
 else
-  COMPILER_ARGS=()
-  if command -v clang >/dev/null && command -v clang++ >/dev/null; then
-    COMPILER_ARGS=(-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++)
+  if [ "$PLATFORM" = "linux" ]; then
+    CLANG_BIN="${ANGLE_CLANG:-clang}"
+    CLANGXX_BIN="${ANGLE_CLANGXX:-clang++}"
+    if ! command -v "$CLANG_BIN" >/dev/null || ! command -v "$CLANGXX_BIN" >/dev/null; then
+      echo "Linux 构建仅支持 Clang/LLVM + llvm libc++，未找到 $CLANG_BIN / $CLANGXX_BIN"
+      exit 1
+    fi
+    COMPILER_ARGS=(-DCMAKE_C_COMPILER="$CLANG_BIN" -DCMAKE_CXX_COMPILER="$CLANGXX_BIN")
+  else
+    COMPILER_ARGS=()
   fi
   cmake \
     -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
