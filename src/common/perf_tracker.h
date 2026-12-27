@@ -38,6 +38,7 @@ struct Site
     const char *category;
     const char *name;
     uint8_t group = 0;
+    std::atomic<uint32_t> slot{UINT32_MAX};
     std::atomic<uint64_t> calls{0};
     std::atomic<uint64_t> inclusiveNs{0};
     std::atomic<uint64_t> selfNs{0};

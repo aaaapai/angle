@@ -30,7 +30,7 @@ namespace vk
 class ExternalFence;
 using SharedExternalFence = std::shared_ptr<ExternalFence>;
 
-constexpr size_t kDefaultInFlightCommandsLimit    = 8u;
+constexpr size_t kDefaultInFlightCommandsLimit    = 32u;
 constexpr size_t kDefaultMaxFinishedCommandsLimit = 64u;
 
 struct CommandQueuePerfCounters
@@ -498,6 +498,7 @@ class CommandQueue : angle::NonCopyable
     angle::Result postSubmitCheck(ErrorContext *context);
 
     bool isInFlightCommandsEmpty() const;
+    bool isInFlightCommandsFull() const;
 
     // Try to cleanup garbage and return if something was cleaned.  Otherwise, wait for the
     // mInFlightCommands and retry.
@@ -571,6 +572,11 @@ class CommandQueue : angle::NonCopyable
 ANGLE_INLINE bool CommandQueue::isInFlightCommandsEmpty() const
 {
     return mInFlightCommands.empty();
+}
+
+ANGLE_INLINE bool CommandQueue::isInFlightCommandsFull() const
+{
+    return mInFlightCommands.full();
 }
 
 // A helper thread used to clean up garbage

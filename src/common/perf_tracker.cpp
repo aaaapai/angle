@@ -13,6 +13,7 @@
 #if defined(ANGLE_ENABLE_PERF_BENCHMARK)
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdarg>
@@ -183,6 +184,126 @@ double PercentileMs(const ThreadFrameRecord &rec, double q)
 }
 
 std::atomic<Site *> gSites{nullptr};
+
+// Per-thread scope accumulators. Each Site gets a global slot; each thread writes its own pages
+// without cross-thread atomic RMWs or cache-line contention. Report() aggregates all pages.
+constexpr size_t kSitesPerPage = 64;
+constexpr size_t kMaxSitePages = 256;
+constexpr size_t kMaxTrackedSites = kSitesPerPage * kMaxSitePages;
+
+struct ThreadSiteStats
+{
+    ThreadSiteStats()
+    {
+        for (auto &page : pages)
+        {
+            page.store(nullptr, std::memory_order_relaxed);
+        }
+    }
+    std::atomic<std::atomic<uint64_t> *> pages[kMaxSitePages];
+    ThreadSiteStats *next = nullptr;
+};
+
+std::mutex &SiteStatsMutex()
+{
+    static std::mutex *mutex = new std::mutex();
+    return *mutex;
+}
+
+ThreadSiteStats *&SiteStatsHead()
+{
+    static ThreadSiteStats *head = nullptr;
+    return head;
+}
+
+std::atomic<uint32_t> gNextSiteSlot{0};
+thread_local ThreadSiteStats *tThreadSiteStats = nullptr;
+
+ThreadSiteStats *GetThreadSiteStats()
+{
+    if (tThreadSiteStats != nullptr) [[likely]]
+    {
+        return tThreadSiteStats;
+    }
+    ThreadSiteStats *block = new ThreadSiteStats();
+    {
+        std::lock_guard<std::mutex> lock(SiteStatsMutex());
+        block->next = SiteStatsHead();
+        SiteStatsHead() = block;
+    }
+    tThreadSiteStats = block;
+    return block;
+}
+
+std::atomic<uint64_t> *AllocateSitePage(ThreadSiteStats *block, size_t pageIndex)
+{
+    std::atomic<uint64_t> *page = new std::atomic<uint64_t>[kSitesPerPage * 3];
+    for (size_t i = 0; i < kSitesPerPage * 3; ++i)
+    {
+        page[i].store(0, std::memory_order_relaxed);
+    }
+    std::lock_guard<std::mutex> lock(SiteStatsMutex());
+    std::atomic<uint64_t> *existing = block->pages[pageIndex].load(std::memory_order_acquire);
+    if (existing != nullptr)
+    {
+        delete[] page;
+        return existing;
+    }
+    block->pages[pageIndex].store(page, std::memory_order_release);
+    return page;
+}
+
+void RecordSiteSample(Site *site, uint64_t inclNs, uint64_t selfNs)
+{
+    const uint32_t slot = site->slot.load(std::memory_order_relaxed);
+    if (slot >= kMaxTrackedSites) [[unlikely]]
+    {
+        site->calls.fetch_add(1, std::memory_order_relaxed);
+        site->inclusiveNs.fetch_add(inclNs, std::memory_order_relaxed);
+        site->selfNs.fetch_add(selfNs, std::memory_order_relaxed);
+        return;
+    }
+    ThreadSiteStats *block = GetThreadSiteStats();
+    const size_t pageIndex  = slot / kSitesPerPage;
+    std::atomic<uint64_t> *page = block->pages[pageIndex].load(std::memory_order_acquire);
+    if (page == nullptr) [[unlikely]]
+    {
+        page = AllocateSitePage(block, pageIndex);
+    }
+    std::atomic<uint64_t> *entry = page + (slot % kSitesPerPage) * 3;
+    entry[0].store(entry[0].load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+    entry[1].store(entry[1].load(std::memory_order_relaxed) + inclNs, std::memory_order_relaxed);
+    entry[2].store(entry[2].load(std::memory_order_relaxed) + selfNs, std::memory_order_relaxed);
+}
+
+std::vector<std::array<uint64_t, 3>> CollectThreadSiteTotals()
+{
+    const size_t slotCount = std::min<size_t>(gNextSiteSlot.load(std::memory_order_relaxed),
+                                              kMaxTrackedSites);
+    std::vector<std::array<uint64_t, 3>> totals(slotCount, {0, 0, 0});
+    std::lock_guard<std::mutex> lock(SiteStatsMutex());
+    for (const ThreadSiteStats *block = SiteStatsHead(); block != nullptr; block = block->next)
+    {
+        for (size_t p = 0; p < kMaxSitePages && p * kSitesPerPage < slotCount; ++p)
+        {
+            const std::atomic<uint64_t> *page =
+                block->pages[p].load(std::memory_order_acquire);
+            if (page == nullptr)
+            {
+                continue;
+            }
+            const size_t limit = std::min(kSitesPerPage, slotCount - p * kSitesPerPage);
+            for (size_t s = 0; s < limit; ++s)
+            {
+                auto &dst = totals[p * kSitesPerPage + s];
+                dst[0] += page[s * 3 + 0].load(std::memory_order_relaxed);
+                dst[1] += page[s * 3 + 1].load(std::memory_order_relaxed);
+                dst[2] += page[s * 3 + 2].load(std::memory_order_relaxed);
+            }
+        }
+    }
+    return totals;
+}
 std::atomic<Counter *> gCounters{nullptr};
 std::atomic<bool> gEnabled{false};
 std::once_flag gInitFlag;
@@ -486,6 +607,8 @@ Site *GetSite(const char *category, const char *name)
     site->category = category;
     site->name     = name;
     site->group    = CategoryToGroup(category);
+    site->slot.store(gNextSiteSlot.fetch_add(1, std::memory_order_relaxed),
+                     std::memory_order_relaxed);
     Site *oldHead  = gSites.load(std::memory_order_relaxed);
     do
     {
@@ -542,9 +665,7 @@ ScopedTimer::~ScopedTimer()
     const uint64_t selfNs = inclNs >= frame.childNs ? inclNs - frame.childNs : 0;
     Site *site            = frame.site;
 
-    site->calls.fetch_add(1, std::memory_order_relaxed);
-    site->inclusiveNs.fetch_add(inclNs, std::memory_order_relaxed);
-    site->selfNs.fetch_add(selfNs, std::memory_order_relaxed);
+    RecordSiteSample(site, inclNs, selfNs);
     if (site->group < kGroupCount)
     {
         tGroupSelfNs[site->group] += selfNs;
@@ -639,14 +760,25 @@ FrameBoundaryTimer::~FrameBoundaryTimer()
 
 uint64_t SnapshotSignature()
 {
-    uint64_t hash = 1469598103934665603ull;
+    const auto threadTotals = CollectThreadSiteTotals();
+    uint64_t hash           = 1469598103934665603ull;
     for (Site *site = gSites.load(std::memory_order_acquire); site != nullptr; site = site->next)
     {
-        hash ^= site->calls.load(std::memory_order_relaxed);
+        uint64_t calls = site->calls.load(std::memory_order_relaxed);
+        uint64_t incl  = site->inclusiveNs.load(std::memory_order_relaxed);
+        uint64_t self  = site->selfNs.load(std::memory_order_relaxed);
+        const uint32_t slot = site->slot.load(std::memory_order_relaxed);
+        if (slot < threadTotals.size())
+        {
+            calls += threadTotals[slot][0];
+            incl += threadTotals[slot][1];
+            self += threadTotals[slot][2];
+        }
+        hash ^= calls;
         hash *= 1099511628211ull;
-        hash ^= site->inclusiveNs.load(std::memory_order_relaxed);
+        hash ^= incl;
         hash *= 1099511628211ull;
-        hash ^= site->selfNs.load(std::memory_order_relaxed);
+        hash ^= self;
         hash *= 1099511628211ull;
     }
     for (Counter *counter = gCounters.load(std::memory_order_acquire); counter != nullptr;
@@ -686,6 +818,7 @@ void Report()
     const uint64_t gpuBusyNs =
         endGpuBusyNs > gStart.gpuBusyNs ? endGpuBusyNs - gStart.gpuBusyNs : 0;
 
+    const auto threadTotals = CollectThreadSiteTotals();
     std::unordered_map<std::string, Aggregate> merged;
     for (Site *site = gSites.load(std::memory_order_acquire); site != nullptr; site = site->next)
     {
@@ -696,6 +829,13 @@ void Report()
         agg.calls += site->calls.load(std::memory_order_relaxed);
         agg.inclusiveNs += site->inclusiveNs.load(std::memory_order_relaxed);
         agg.selfNs += site->selfNs.load(std::memory_order_relaxed);
+        const uint32_t slot = site->slot.load(std::memory_order_relaxed);
+        if (slot < threadTotals.size())
+        {
+            agg.calls += threadTotals[slot][0];
+            agg.inclusiveNs += threadTotals[slot][1];
+            agg.selfNs += threadTotals[slot][2];
+        }
     }
 
     std::vector<Aggregate> aggregates;

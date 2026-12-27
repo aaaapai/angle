@@ -573,8 +573,6 @@ angle::Result ContextGL::drawElements(const gl::Context *context,
     const GLsizei instanceCount             = GetDrawAdjustedInstanceCount(executable);
     const void *drawIndexPtr                = nullptr;
 
-    validateState(StateTypes{StateType::GlobalState});
-
     ANGLE_TRY(setDrawElementsState(context, count, type, indices, instanceCount, &drawIndexPtr));
     if (!executable->usesMultiview())
     {
@@ -604,8 +602,6 @@ angle::Result ContextGL::drawElementsBaseVertex(const gl::Context *context,
     const gl::ProgramExecutable *executable = glState.getProgramExecutable();
     const GLsizei instanceCount             = GetDrawAdjustedInstanceCount(executable);
     const void *drawIndexPtr                = nullptr;
-
-    validateState(StateTypes{StateType::GlobalState});
 
     ANGLE_TRY(setDrawElementsState(context, count, type, indices, instanceCount, &drawIndexPtr));
     if (!executable->usesMultiview())
@@ -1155,20 +1151,22 @@ void ContextGL::setMaxShaderCompilerThreads(GLuint count)
 
 void ContextGL::validateState(StateTypes statesToValidate)
 {
-    ANGLE_PERF_SCOPE("BackendGLDetail", "ContextGL::validateState");
-    if (getFeaturesGL().validateState.enabled)
+    if (!getFeaturesGL().validateState.enabled) [[likely]]
     {
-        if (statesToValidate[StateType::GlobalState])
-        {
-            StateManagerGL *stateManager = mRenderer->getStateManager();
-            stateManager->validateState();
-        }
+        return;
+    }
 
-        if (statesToValidate[StateType::VAOState])
-        {
-            VertexArrayGL *vao = GetImplAs<VertexArrayGL>(mState.getVertexArray());
-            vao->validateState(getFunctions());
-        }
+    ANGLE_PERF_SCOPE("BackendGLDetail", "ContextGL::validateState");
+    if (statesToValidate[StateType::GlobalState])
+    {
+        StateManagerGL *stateManager = mRenderer->getStateManager();
+        stateManager->validateState();
+    }
+
+    if (statesToValidate[StateType::VAOState])
+    {
+        VertexArrayGL *vao = GetImplAs<VertexArrayGL>(mState.getVertexArray());
+        vao->validateState(getFunctions());
     }
 }
 
