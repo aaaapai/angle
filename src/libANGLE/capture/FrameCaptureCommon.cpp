@@ -673,6 +673,8 @@ bool FrameCaptureShared::isRuntimeEnabled()
 
     uint32_t mCaptureStartFrame = 1;
     uint32_t mCaptureEndFrame   = 0;
+    std::string enabledFromEnv =
+        GetEnvironmentVarOrUnCachedAndroidProperty(kEnabledVarName, kAndroidEnabled);
 
     std::string startFromEnv =
         GetEnvironmentVarOrUnCachedAndroidProperty(kFrameStartVarName, kAndroidFrameStart);
@@ -708,7 +710,7 @@ bool FrameCaptureShared::isRuntimeEnabled()
         mEndCapture = atoi(endCaptureFromEnv.c_str());
     }
 
-    mRuntimeEnabled = IsCaptureEnabledFromEnv() &&
+    mRuntimeEnabled = enabledFromEnv != "0" &&
                       (mCaptureTrigger || mEndCapture ||
                        (mCaptureEndFrame != 0 && mCaptureEndFrame >= mCaptureStartFrame));
 
