@@ -11,6 +11,7 @@
 #include "common/perf_tracker.h"
 
 #include "common/debug.h"
+#include "common/platform_helpers.h"
 #include "common/span.h"
 #include "common/unsafe_buffers.h"
 #include "libANGLE/Context.h"
@@ -76,8 +77,10 @@ vk::PresentMode GetDesiredPresentMode(const std::vector<vk::PresentMode> &presen
     ASSERT(!presentModes.empty());
 
     // If v-sync is enabled, use FIFO, which throttles you to the display rate and is guaranteed to
-    // always be supported.
-    if (interval > 0 && explicitInterval)
+    // always be supported.  On Linux, avoid FIFO even when the application explicitly asked for
+    // vsync: compositor/WSI present can block eglSwapBuffers for a whole refresh interval, which
+    // serializes CPU submission with display pacing.  Prefer Mailbox/Immediate below instead.
+    if (interval > 0 && explicitInterval && !IsLinux())
     {
         return vk::PresentMode::FifoKHR;
     }

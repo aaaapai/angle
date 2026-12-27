@@ -68,10 +68,10 @@ static constexpr VkDeviceSize kMaxBufferToImageCopySize = 64 * 1024 * 1024;
 // If the number of render passes in a command buffer reaches the threshold below, it will be
 // flushed and submitted.
 static constexpr VkDeviceSize kMaxRenderPassCountPerCommandBuffer = 128;
-// Safety ceiling for the adaptive render-pass submission budget (2912b481 refined). The budget
-// itself starts at 1 per frame and doubles after each budget-triggered submission; this ceiling
-// only bounds host command memory and single GPU job duration on pathological long frames.
-static constexpr uint32_t kMaxRenderPassBatchBudget = 4;
+// Maximum render passes batched into one command buffer submission.  Each frame starts at this
+// budget so typical frames submit exactly once at eglSwapBuffers instead of splitting the frame
+// into several vkQueueSubmit calls.
+static constexpr uint32_t kMaxRenderPassBatchBudget = 8;
 // The number of queueSerials we will reserve for outsideRenderPassCommands when we generate one for
 // RenderPassCommands.
 static constexpr size_t kMaxReservedOutsideRenderPassQueueSerials = 15;
@@ -1908,9 +1908,10 @@ angle::Result ContextVk::finishImpl(const gl::Context *context,
 angle::Result ContextVk::onFrameBoundary(const gl::Context *contextGL)
 {
     ANGLE_PERF_SCOPE("BackendVk", "ContextVk::onFrameBoundary");
-    // Start each frame with a 1-render-pass budget so the GPU starts work immediately, then let
-    // the budget grow geometrically as the frame progresses.
-    mRenderPassBatchBudget = 1;
+    // Batch all render passes of a frame into a single submission at eglSwapBuffers.  This avoids
+    // extra mid-frame vkQueueSubmit calls and lets the CPU record the next frame while the GPU
+    // renders the previous one.
+    mRenderPassBatchBudget = kMaxRenderPassBatchBudget;
     mShareGroupVk->onFrameBoundary();
     return mRenderer->onFrameBoundary(contextGL);
 }

@@ -6578,7 +6578,7 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     // increases power consumption by keeping GPU powered up longer for real world applications that
     // runs in vsync mode. For now the feature is just disabled so that people can still do
     // comparison if needed. They should be deleted in future.
-    ANGLE_FEATURE_CONDITION(&mFeatures, preferSubmitAtFBOBoundary, true);
+    ANGLE_FEATURE_CONDITION(&mFeatures, preferSubmitAtFBOBoundary, false);
     // This is relevant only if preferSubmitAtFBOBoundary is enabled
     ANGLE_FEATURE_CONDITION(&mFeatures, forceSubmitExceptionsAtFBOBoundary,
                             mFeatures.preferSubmitAtFBOBoundary.enabled && !isQualcommProprietary);
