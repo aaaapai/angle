@@ -108,6 +108,12 @@ class CommandQueue final : public WrappedObject<id<MTLCommandQueue>>, angle::Non
     void setActiveTimeElapsedEntry(uint64_t id);
     bool isTimeElapsedEntryComplete(uint64_t id);
     double getTimeElapsedEntryInSeconds(uint64_t id);
+
+    uint64_t allocateTimestampEntry();
+    bool deleteTimestampEntry(uint64_t id);
+    void setActiveTimestampEntry(uint64_t id);
+    bool isTimestampEntryComplete(uint64_t id);
+    double getTimestampEntryInSeconds(uint64_t id);
     // A command buffer failed because it ran out of memory. The first context that asks reports
     // GL_OUT_OF_MEMORY; the device is not lost.
     bool popOutOfMemoryError() { return mOutOfMemoryError.exchange(false); }
@@ -123,7 +129,8 @@ class CommandQueue final : public WrappedObject<id<MTLCommandQueue>>, angle::Non
 
     void onCommandBufferCompleted(id<MTLCommandBuffer> buf,
                                   uint64_t serial,
-                                  uint64_t timeElapsedEntry);
+                                  uint64_t timeElapsedEntry,
+                                  uint64_t timestampEntry);
 
     void onCommandBufferScheduled(uint64_t serial);
 
@@ -161,6 +168,16 @@ class CommandQueue final : public WrappedObject<id<MTLCommandQueue>>, angle::Non
     angle::HashMap<uint64_t, TimeElapsedEntry> mTimeElapsedEntries;
     uint64_t mTimeElapsedNextId   = 1;
     uint64_t mActiveTimeElapsedId = 0;
+
+    // Timestamp query entries are completed by a GPU timestamp from a command buffer boundary.
+    struct TimestampEntry
+    {
+        double timestamp_seconds = 0.0;
+        bool completed           = false;
+    };
+    angle::HashMap<uint64_t, TimestampEntry> mTimestampEntries;
+    uint64_t mTimestampNextId   = 1;
+    uint64_t mActiveTimestampId = 0;
 
     mutable std::mutex mLock;
     mutable std::condition_variable mCompletedBufferSerialCv;
@@ -380,7 +397,7 @@ struct RenderCommandEncoderShaderStates
     std::array<size_t, kMaxShaderBuffers> bufferOffsets;
     std::array<id<MTLSamplerState>, kMaxShaderSamplers> samplers;
     std::array<Optional<std::pair<float, float>>, kMaxShaderSamplers> samplerLodClamps;
-    std::array<id<MTLTexture>, kMaxShaderSamplers> textures;
+    std::array<id<MTLTexture>, kMaxShaderTextures> textures;
 };
 
 // Per render pass's states
@@ -751,6 +768,7 @@ class ComputeCommandEncoder final : public CommandEncoder
                                            uint32_t index);
     ComputeCommandEncoder &setTexture(const TextureRef &texture, uint32_t index);
     ComputeCommandEncoder &setTextureForWrite(const TextureRef &texture, uint32_t index);
+    ComputeCommandEncoder &useResource(const BufferRef &resource, MTLResourceUsage usage);
 
     ComputeCommandEncoder &dispatch(const MTLSize &threadGroupsPerGrid,
                                     const MTLSize &threadsPerGroup);

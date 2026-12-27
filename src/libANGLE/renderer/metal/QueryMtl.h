@@ -57,6 +57,7 @@ class QueryMtl : public QueryImpl
     size_t mTransformFeedbackPrimitivesDrawn = 0;
 
     uint64_t mTimeElapsedEntry = 0;
+    uint64_t mTimestampEntry   = 0;
 };
 
 }  // namespace rx

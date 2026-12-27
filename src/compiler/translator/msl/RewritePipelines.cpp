@@ -295,6 +295,27 @@ class GeneratePipelineStruct : private TIntermRebuild
                 }
             }
             break;
+
+            case Pipeline::Type::ShaderStorageBlock:
+            {
+                for (const TVariable *var : mPipelineVariableList)
+                {
+                    auto &type  = CloneType(var->getType());
+                    auto *field = new TField(&type, var->name(), kNoSourceLoc, var->symbolType());
+                    mSymbolEnv.markAsPointer(*field, AddressSpace::Device);
+                    mSymbolEnv.markAsPointer(*var, AddressSpace::Device);
+                    fields.push_back(field);
+                }
+
+                // The shader-side array.length() implementation reads the per-binding element
+                // counts from this constant uint* buffer.
+                auto *lengthType  = new TType(EbtUInt, EbpHigh, EvqGlobal);
+                auto *lengthField = new TField(lengthType, ImmutableString(kSSBOLengthsFieldName),
+                                               kNoSourceLoc, SymbolType::AngleInternal);
+                mSymbolEnv.markAsPointer(*lengthField, AddressSpace::Constant);
+                fields.push_back(lengthField);
+            }
+            break;
             default:
             {
                 for (const TVariable *var : mPipelineVariableList)
@@ -468,7 +489,9 @@ class PipelineFunctionEnv
                 newFunc                        = &func;
                 mPipelineMainLocalVar.external = vertexIDMetalVar;
             }
-            else if (isMain && (mPipeline.type == Pipeline::Type::InvocationFragmentGlobals))
+            else if (isMain && (mPipeline.type == Pipeline::Type::InvocationFragmentGlobals ||
+                                mPipeline.type == Pipeline::Type::InvocationComputeGlobals ||
+                                mPipeline.type == Pipeline::Type::ShaderStorageBlock))
             {
                 std::vector<const TVariable *> variables;
                 for (const TField *field : mPipelineStruct.external->fields())
@@ -843,6 +866,23 @@ class UpdatePipelineFunctions : private TIntermRebuild
                     newBody->appendStatement(assignNode);
                 }
             }
+            else if (mPipeline.type == Pipeline::Type::InvocationComputeGlobals ||
+                     mPipeline.type == Pipeline::Type::ShaderStorageBlock)
+            {
+                // Main received one appended parameter per pipeline field; store them in the
+                // internal struct that is threaded through helper functions.
+                const TFieldList &fields = mPipelineStruct.external->fields();
+                size_t paramIndex        = mEnv.getFirstParamIdxInMainFn();
+                for (const TField *field : fields)
+                {
+                    ASSERT(paramIndex < func.getParamCount());
+                    const TVariable &param = *func.getParam(paramIndex++);
+                    auto &accessNode = AccessField(*mPipelineMainLocalVar.internal, Name(*field));
+                    auto *assignNode = new TIntermBinary(TOperator::EOpAssign, &accessNode,
+                                                         new TIntermSymbol(&param));
+                    newBody->appendStatement(assignNode);
+                }
+            }
             else if (mPipeline.type == Pipeline::Type::FragmentOut &&
                      mCompiler.hasPixelLocalStorageUniforms() &&
                      mCompiler.getPixelLocalStorageType() ==
@@ -1026,6 +1066,13 @@ bool RewritePipeline(TCompiler &compiler,
     auto pipelineMainLocalVar =
         CreatePipelineMainLocalVar(symbolTable, pipeline, psi.pipelineStruct);
 
+    if (pipeline.type == Pipeline::Type::ComputeShared && pipelineMainLocalVar.internal)
+    {
+        // Shared variables live in threadgroup memory; helper functions receive the pipeline
+        // struct as a threadgroup reference.
+        symbolEnv.markAddressSpace(*pipelineMainLocalVar.internal, AddressSpace::Threadgroup);
+    }
+
     if (!UpdatePipelineFunctions::ThreadPipeline(
             compiler, root, pipeline, pipelineFunctions, psi.pipelineStruct, pipelineMainLocalVar,
             idGen, symbolEnv, psi.funcOriginalToModified, psi.funcModifiedToOriginal))
@@ -1086,6 +1133,10 @@ bool sh::RewritePipelines(TCompiler &compiler,
          nullptr},
         {Pipeline::Type::InvocationFragmentGlobals, outStructs.invocationFragmentGlobals, nullptr,
          &inputVaryings},
+        {Pipeline::Type::InvocationComputeGlobals, outStructs.invocationComputeGlobals, nullptr,
+         nullptr},
+        {Pipeline::Type::ComputeShared, outStructs.computeShared, nullptr, nullptr},
+        {Pipeline::Type::ShaderStorageBlock, outStructs.shaderStorageBlocks, nullptr, nullptr},
         {Pipeline::Type::UniformBuffer, outStructs.uniformBuffers, nullptr, nullptr},
     };
 
@@ -1098,8 +1149,13 @@ bool sh::RewritePipelines(TCompiler &compiler,
             (compiler.getShaderType() != GL_FRAGMENT_SHADER &&
              (info.pipelineType == Pipeline::Type::FragmentIn ||
               info.pipelineType == Pipeline::Type::FragmentOut ||
-              info.pipelineType == Pipeline::Type::InvocationFragmentGlobals)))
+              info.pipelineType == Pipeline::Type::InvocationFragmentGlobals)) ||
+            (compiler.getShaderType() != GL_COMPUTE_SHADER &&
+             (info.pipelineType == Pipeline::Type::InvocationComputeGlobals ||
+              info.pipelineType == Pipeline::Type::ComputeShared)))
+        {
             continue;
+        }
 
         Pipeline pipeline{info.pipelineType, info.globalInstanceVar};
         if (!RewritePipeline(compiler, root, idGen, pipeline, symbolEnv, info.variableInfo,

@@ -26,6 +26,7 @@ namespace
 class Reducer : public TIntermRebuild
 {
     angle::HashMap<const TInterfaceBlock *, const TVariable *> mLiftedMap;
+    angle::HashMap<const TInterfaceBlock *, const TVariable *> mStorageBlockMap;
     angle::HashMap<const TVariable *, const TVariable *> mInstanceMap;
     InterfaceBlockInstanceVarNameGen &mInstanceVarNameGen;
     const bool mReduceShaderStorageBlocks;
@@ -57,7 +58,26 @@ class Reducer : public TIntermRebuild
                 // emitter looks for; reducing them would turn them into ordinary structs.
                 if (!mReduceShaderStorageBlocks && type.getQualifier() == TQualifier::EvqBuffer)
                 {
-                    return {declNode, VisitBits::Neither};
+                    if (symbolType != SymbolType::Empty)
+                    {
+                        return {declNode, VisitBits::Neither};
+                    }
+
+                    // An unnamed storage block still needs a named instance variable so member
+                    // references can be rewritten to EOpIndexDirectInterfaceBlock nodes.
+                    Name newInstanceVarName(mInstanceVarNameGen(), SymbolType::AngleInternal);
+                    TType *blockType =
+                        new TType(interfaceBlock, TQualifier::EvqBuffer, type.getLayoutQualifier());
+                    blockType->setMemoryQualifier(type.getMemoryQualifier());
+                    if (type.isArray())
+                    {
+                        blockType->makeArrays(type.getArraySizes());
+                    }
+                    auto *instanceVar = new TVariable(&mSymbolTable, newInstanceVarName.rawName(),
+                                                      blockType, newInstanceVarName.symbolType());
+                    mStorageBlockMap[interfaceBlock] = instanceVar;
+                    return {new TIntermDeclaration{new TIntermSymbol(instanceVar)},
+                            VisitBits::Neither};
                 }
                 const bool isEmptySymbol = symbolType == SymbolType::Empty;
                 Name newInstanceVarName =
@@ -105,6 +125,13 @@ class Reducer : public TIntermRebuild
         }
         if (const TInterfaceBlock *ib = var.getType().getInterfaceBlock())
         {
+            auto storageIt = mStorageBlockMap.find(ib);
+            if (storageIt != mStorageBlockMap.end())
+            {
+                return *AccessFieldOfNamedInterfaceBlock(
+                    storageIt->second,
+                    static_cast<int>(var.getType().getInterfaceBlockFieldIndex()));
+            }
             auto it = mLiftedMap.find(ib);
             if (it != mLiftedMap.end())
             {

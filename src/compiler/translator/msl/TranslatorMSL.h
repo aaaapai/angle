@@ -14,6 +14,7 @@ namespace sh
 {
 
 constexpr const char kUniformsVar[]                    = "angleUniforms";
+constexpr const char kSSBOLengthsFieldName[]           = "ANGLE_ssboLengths";
 constexpr const char kUnassignedAttributeString[]      = " __unassigned_attribute__";
 constexpr const char kUnassignedFragmentOutputString[] = "__unassigned_output__";
 

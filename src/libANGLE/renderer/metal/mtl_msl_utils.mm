@@ -146,7 +146,7 @@ void TranslatedShaderInfo::reset()
     hasInvariant         = false;
     for (mtl::SamplerBinding &binding : actualSamplerBindings)
     {
-        binding.textureBinding = mtl::kMaxShaderSamplers;
+        binding.textureBinding = mtl::kMaxShaderTextures;
         binding.samplerBinding = 0;
     }
     for (int &rwTextureBinding : actualImageBindings)

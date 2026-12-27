@@ -211,6 +211,9 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     // Used by both glDispatchCompute and glDispatchComputeIndirect.
     angle::Result bindShaderStorageBuffers(ContextMtl *context,
                                            mtl::ComputeCommandEncoder *cmdEncoder);
+    angle::Result bindShaderStorageBuffers(ContextMtl *context,
+                                           mtl::RenderCommandEncoder *cmdEncoder);
+    angle::Result prepareShaderStorageLengths(ContextMtl *context, mtl::BufferSlice *sliceOut);
     angle::Result bindAtomicCounterBuffer(ContextMtl *context,
                                           mtl::ComputeCommandEncoder *cmdEncoder);
     friend class ProgramMtl;
@@ -273,6 +276,9 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     angle::Result updateUniformBuffers(ContextMtl *context,
                                        mtl::RenderCommandEncoder *cmdEncoder,
                                        const mtl::RenderPipelineDesc &pipelineDesc);
+    angle::Result updateComputeUniformBuffers(ContextMtl *context,
+                                              mtl::ComputeCommandEncoder *cmdEncoder);
+    angle::Result prepareUniformBufferBindings(ContextMtl *context);
     angle::Result updateXfbBuffers(ContextMtl *context,
                                    mtl::RenderCommandEncoder *cmdEncoder,
                                    const mtl::RenderPipelineDesc &pipelineDesc);
@@ -280,10 +286,25 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     angle::Result bindUniformBuffersToDiscreteSlots(ContextMtl *context,
                                                     mtl::RenderCommandEncoder *cmdEncoder,
                                                     gl::ShaderType shaderType);
+    angle::Result bindComputeUniformBuffersToDiscreteSlots(
+        ContextMtl *context,
+        mtl::ComputeCommandEncoder *cmdEncoder,
+        const mtl::TranslatedShaderInfo &shaderInfo);
 
     angle::Result encodeUniformBuffersInfoArgumentBuffer(ContextMtl *context,
                                                          mtl::RenderCommandEncoder *cmdEncoder,
                                                          gl::ShaderType shaderType);
+    angle::Result encodeComputeUniformBuffersInfoArgumentBuffer(
+        ContextMtl *context,
+        mtl::ComputeCommandEncoder *cmdEncoder,
+        const mtl::TranslatedShaderInfo &shaderInfo);
+    angle::Result encodeUniformBuffersIntoArgumentBuffer(
+        ContextMtl *context,
+        gl::ShaderType shaderType,
+        const mtl::TranslatedShaderInfo &shaderInfo,
+        ProgramArgumentBufferEncoderMtl &bufferEncoder,
+        bool recordRenderStage,
+        mtl::BufferSlice *argumentBufferOut);
 
     bool mProgramHasFlatAttributes;
 
@@ -324,6 +345,8 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     std::vector<uint32_t> mArgumentBufferRenderStageUsages;
 
     gl::ShaderMap<std::unique_ptr<mtl::BufferPool>> mDefaultUniformBufferPools;
+    mtl::BufferPool mSSBOLengthBufferPool;
+    bool mSSBOLengthBufferInitialized = false;
 
     // A unique ID to identify this program executable across its lifetime. It's guaranteed that
     // there is no duplicated ID ever even if the program is deleted.
