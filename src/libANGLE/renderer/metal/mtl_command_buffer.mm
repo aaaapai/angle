@@ -536,8 +536,9 @@ void CommandQueue::set(id<MTLCommandQueue> metalQueue)
 
     // The errors of the previous queue do not carry over. A display whose device is lost works
     // again once it is initialized again.
-    mOutOfMemoryError = false;
-    mIsDeviceLost     = false;
+    mOutOfMemoryError  = false;
+    mIsDeviceLost      = false;
+    mActiveTimestampId = 0;
 }
 
 void CommandQueue::finishAllCommands()
@@ -669,6 +670,7 @@ angle::ObjCPtr<id<MTLCommandBuffer>> CommandQueue::makeMetalCommandBuffer(uint64
 
         uint64_t serial           = mQueueSerialCounter++;
         uint64_t timeElapsedEntry = mActiveTimeElapsedId;
+        uint64_t timestampEntry   = mActiveTimestampId;
 
         mMetalCmdBuffers.push_back({metalCmdBuffer, serial});
 
@@ -684,7 +686,7 @@ angle::ObjCPtr<id<MTLCommandBuffer>> CommandQueue::makeMetalCommandBuffer(uint64
         }];
 
         [metalCmdBuffer addCompletedHandler:^(id<MTLCommandBuffer> buf) {
-          onCommandBufferCompleted(buf, serial, timeElapsedEntry);
+          onCommandBufferCompleted(buf, serial, timeElapsedEntry, timestampEntry);
         }];
 
         ASSERT(metalCmdBuffer);
@@ -723,7 +725,8 @@ void CommandQueue::onCommandBufferScheduled(uint64_t serial)
 
 void CommandQueue::onCommandBufferCompleted(id<MTLCommandBuffer> buf,
                                             uint64_t serial,
-                                            uint64_t timeElapsedEntry)
+                                            uint64_t timeElapsedEntry,
+                                            uint64_t timestampEntry)
 {
     std::lock_guard<std::mutex> lg(mLock);
 
@@ -756,6 +759,21 @@ void CommandQueue::onCommandBufferCompleted(id<MTLCommandBuffer> buf,
     {
         // Record this command buffer's elapsed time.
         recordCommandBufferTimeElapsed(lg, timeElapsedEntry, [buf GPUEndTime] - [buf GPUStartTime]);
+    }
+
+    if (timestampEntry != 0)
+    {
+        auto result = mTimestampEntries.find(timestampEntry);
+        if (result != mTimestampEntries.end() && !result->second.completed)
+        {
+            double timestamp = [buf GPUStartTime];
+            if (timestamp <= 0.0)
+            {
+                timestamp = [buf GPUEndTime];
+            }
+            result->second.timestamp_seconds = timestamp;
+            result->second.completed         = true;
+        }
     }
 
     if (mCompletedBufferSerial.load() >= serial)
@@ -852,6 +870,49 @@ double CommandQueue::getTimeElapsedEntryInSeconds(uint64_t id)
     }
 
     return result->second.elapsed_seconds;
+}
+
+uint64_t CommandQueue::allocateTimestampEntry()
+{
+    std::lock_guard<std::mutex> lg(mLock);
+
+    const uint64_t id = mTimestampNextId++;
+    if (mTimestampNextId == 0)
+    {
+        mTimestampNextId = 1;
+    }
+    mTimestampEntries.insert({id, TimestampEntry{}});
+    return id;
+}
+
+bool CommandQueue::deleteTimestampEntry(uint64_t id)
+{
+    std::lock_guard<std::mutex> lg(mLock);
+    return mTimestampEntries.erase(id) != 0;
+}
+
+void CommandQueue::setActiveTimestampEntry(uint64_t id)
+{
+    std::lock_guard<std::mutex> lg(mLock);
+    mActiveTimestampId = id;
+}
+
+bool CommandQueue::isTimestampEntryComplete(uint64_t id)
+{
+    std::lock_guard<std::mutex> lg(mLock);
+    const auto result = mTimestampEntries.find(id);
+    return result != mTimestampEntries.end() && result->second.completed;
+}
+
+double CommandQueue::getTimestampEntryInSeconds(uint64_t id)
+{
+    std::lock_guard<std::mutex> lg(mLock);
+    const auto result = mTimestampEntries.find(id);
+    if (result == mTimestampEntries.end())
+    {
+        return 0.0;
+    }
+    return result->second.timestamp_seconds;
 }
 
 // Private.
@@ -2109,7 +2170,7 @@ RenderCommandEncoder &RenderCommandEncoder::setTexture(gl::ShaderType shaderType
                                                        const TextureRef &texture,
                                                        uint32_t index)
 {
-    if (index >= kMaxShaderSamplers)
+    if (index >= kMaxShaderTextures)
     {
         return *this;
     }
@@ -2136,7 +2197,7 @@ RenderCommandEncoder &RenderCommandEncoder::setRWTexture(gl::ShaderType shaderTy
                                                          const TextureRef &texture,
                                                          uint32_t index)
 {
-    if (index >= kMaxShaderSamplers)
+    if (index >= kMaxShaderTextures)
     {
         return *this;
     }
@@ -2860,7 +2921,7 @@ ComputeCommandEncoder &ComputeCommandEncoder::setSamplerState(id<MTLSamplerState
 }
 ComputeCommandEncoder &ComputeCommandEncoder::setTexture(const TextureRef &texture, uint32_t index)
 {
-    if (index >= kMaxShaderSamplers)
+    if (index >= kMaxShaderTextures)
     {
         return *this;
     }
@@ -2873,13 +2934,23 @@ ComputeCommandEncoder &ComputeCommandEncoder::setTexture(const TextureRef &textu
 ComputeCommandEncoder &ComputeCommandEncoder::setTextureForWrite(const TextureRef &texture,
                                                                  uint32_t index)
 {
-    if (index >= kMaxShaderSamplers)
+    if (index >= kMaxShaderTextures)
     {
         return *this;
     }
 
     cmdBuffer().setWriteDependency(texture, /*isRenderCommand=*/false);
     return setTexture(texture, index);
+}
+
+ComputeCommandEncoder &ComputeCommandEncoder::useResource(const BufferRef &resource,
+                                                          MTLResourceUsage usage)
+{
+    if (resource)
+    {
+        [get() useResource:resource->get() usage:usage];
+    }
+    return *this;
 }
 
 ComputeCommandEncoder &ComputeCommandEncoder::dispatch(const MTLSize &threadGroupsPerGrid,

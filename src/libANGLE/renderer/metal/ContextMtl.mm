@@ -1788,16 +1788,22 @@ angle::Result ContextMtl::dispatchComputeIndirect(const gl::Context *context, GL
 {
     ASSERT(mExecutable);
 
-    const gl::State &glState = context->getState();
+    const gl::State &glState   = context->getState();
     gl::Buffer *indirectBuffer = glState.getTargetBuffer(gl::BufferBinding::DispatchIndirect);
-    if (!indirectBuffer)
-    {
-        return angle::Result::Continue;
-    }
+    ANGLE_CHECK(this, indirectBuffer != nullptr, "No dispatch indirect buffer is bound.",
+                GL_INVALID_OPERATION);
 
-    BufferMtl *indirectBufferMtl = mtl::GetImpl(indirectBuffer);
-    const mtl::BufferRef &bufferRef = indirectBufferMtl->getCurrentBuffer();
-    size_t offset = static_cast<size_t>(indirect);
+    const mtl::BufferRef &bufferRef = mtl::GetImpl(indirectBuffer)->getCurrentBuffer();
+    ANGLE_CHECK(this, bufferRef != nullptr, "Dispatch indirect buffer has no native storage.",
+                GL_INVALID_OPERATION);
+
+    const size_t offset                   = static_cast<size_t>(indirect);
+    constexpr size_t kIndirectCommandSize = 3 * sizeof(uint32_t);
+    ANGLE_CHECK(this, (offset % 4) == 0, "Dispatch indirect offset must be a multiple of 4.",
+                GL_INVALID_VALUE);
+    ANGLE_CHECK(this,
+                offset <= bufferRef->size() && kIndirectCommandSize <= bufferRef->size() - offset,
+                "Dispatch indirect arguments are out of buffer bounds.", GL_INVALID_VALUE);
 
     mtl::ComputeCommandEncoder *enc = getComputeCommandEncoder();
     ANGLE_TRY(mExecutable->setupDispatchIndirect(context, enc, bufferRef, offset));
@@ -2095,6 +2101,12 @@ void ContextMtl::flushCommandBuffer(mtl::CommandBufferFinishOperation operation)
     {
         mCmdBuffer.wait(operation);
     }
+}
+
+void ContextMtl::commitEmptyCommandBuffer()
+{
+    ensureCommandBufferReady();
+    flushCommandBuffer(mtl::NoWait);
 }
 
 void ContextMtl::flushCommandBufferIfNeeded()

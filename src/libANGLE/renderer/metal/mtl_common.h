@@ -113,7 +113,10 @@ constexpr size_t kDefaultAttributeSize = 4 * sizeof(float);
 
 // Metal limits
 constexpr uint32_t kMaxShaderBuffers     = 31;
+// Samplers and textures have separate argument tables in Metal. Samplers are limited to 16 in
+// all GPU families, while at least 31 texture arguments are available on every family.
 constexpr uint32_t kMaxShaderSamplers    = 16;
+constexpr uint32_t kMaxShaderTextures    = 31;
 constexpr size_t kInlineConstDataMaxSize = 4 * 1024;
 constexpr size_t kDefaultUniformsMaxSize = 16 * 1024;
 constexpr uint32_t kMaxViewports = 1;
@@ -170,15 +173,15 @@ constexpr uint32_t kTransformFeedbackBindingIndex = kDefaultUniformsBindingIndex
 // Binding index for UBO's argument buffer
 constexpr uint32_t kUBOArgumentBufferBindingIndex = kTransformFeedbackBindingIndex + 4;
 
-// Binding index start for compute-shader SSBOs.  The slot at
-// kUBOArgumentBufferBindingIndex + 1 is intentionally left unused so the
-// UBO argument buffer can grow later if needed.
-constexpr uint32_t kSSBOBindingIndexStart = kUBOArgumentBufferBindingIndex + 2;
+// Binding index start for SSBOs.
+constexpr uint32_t kSSBOBindingIndexStart = kUBOArgumentBufferBindingIndex + 1;
 constexpr uint32_t kMaxShaderSSBOs        = kMaxShaderBuffers - kSSBOBindingIndexStart;
-// Emulated atomic counter buffers are bound through a single storage buffer at the last SSBO
-// slot, so that slot is not advertised as a user SSBO binding.
+// The last two SSBO slots are reserved for emulated atomic counters and the SSBO length array
+// backing array.length(). The remaining slots are user SSBO bindings.
 constexpr uint32_t kAtomicCounterBindingIndex = kSSBOBindingIndexStart + kMaxShaderSSBOs - 1;
-constexpr uint32_t kMaxShaderStorageBuffers   = kMaxShaderSSBOs - 1;
+constexpr uint32_t kSSBOLengthBindingIndex    = kAtomicCounterBindingIndex - 1;
+constexpr uint32_t kMaxShaderStorageBuffers   = kMaxShaderSSBOs - 2;
+static_assert(kMaxShaderStorageBuffers >= 4, "ES 3.1 requires at least four SSBO bindings");
 
 constexpr uint32_t kStencilMaskAll = 0xff;  // Only 8 bits stencil is supported
 

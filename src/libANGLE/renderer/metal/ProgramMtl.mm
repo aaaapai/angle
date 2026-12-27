@@ -311,10 +311,14 @@ angle::Result ProgramMtl::compileMslShaderLibs(
     bool asyncCompile = displayMtl->getFeatures().enableParallelMtlLibraryCompilation.enabled;
     mtl::LibraryCache &libraryCache = displayMtl->getLibraryCache();
 
-    for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+    for (gl::ShaderType shaderType : gl::AllShaderTypes())
     {
         mtl::TranslatedShaderInfo *translateInfo =
             &executableMtl->mMslShaderTranslateInfo[shaderType];
+        if (!translateInfo->metalShaderSource || translateInfo->metalShaderSource->empty())
+        {
+            continue;
+        }
         std::map<std::string, std::string> macros = GetDefaultSubstitutionDictionary();
         const bool disableFastMath                = translateInfo->hasIsnanOrIsinf;
         const bool usesInvariance = translateInfo->hasInvariant;

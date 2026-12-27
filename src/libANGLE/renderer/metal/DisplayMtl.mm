@@ -142,7 +142,7 @@ angle::Result DisplayMtl::initializeImpl(egl::Display *display)
         if (mFeatures.requireGpuFamily2.enabled && !supportsEitherGPUFamily(1, 2))
         {
             ANGLE_MTL_LOG("Could not initialize: Metal device does not support Mac GPU family 2.");
-            return angle::Result::Continue;
+            return angle::Result::Stop;
         }
 
         if (mFeatures.disableMetalOnNvidia.enabled && isNVIDIA())
@@ -940,17 +940,24 @@ void DisplayMtl::ensureCapsInitialized() const
         mNativeCaps.maxCombinedShaderUniformComponents[shaderType] = maxCombinedUniformComponents;
     }
 
-        mNativeCaps.maxUniformLocations = 1024;
-        // Images count towards the per-stage resource budget too.  Note |maxCombinedImageUniforms|
-        // is not assigned yet at this point, so use the constant directly.
-        mNativeCaps.maxCombinedShaderOutputResources =
-        mNativeCaps.maxDrawBuffers + mNativeCaps.maxCombinedShaderStorageBlocks +
-        kMetalImageUnits * 3;
+    mNativeCaps.maxUniformLocations = 1024;
 
-    mNativeCaps.maxComputeWorkGroupCount       = {65535, 65535, 65535};
-    mNativeCaps.maxComputeWorkGroupSize        = {1024, 1024, 64};
+    MTLSize maxThreadsPerThreadgroup      = MTLSizeMake(1024, 1024, 64);
+    NSUInteger maxThreadgroupMemoryLength = 32 * 1024;
+    if (@available(iOS 12.0, tvOS 12.0, macOS 10.14, *))
+    {
+        maxThreadsPerThreadgroup   = [mMetalDevice maxThreadsPerThreadgroup];
+        maxThreadgroupMemoryLength = [mMetalDevice maxThreadgroupMemoryLength];
+    }
+    mNativeCaps.maxComputeWorkGroupCount = {65535, 65535, 65535};
+    mNativeCaps.maxComputeWorkGroupSize  = {
+        static_cast<GLuint>(maxThreadsPerThreadgroup.width),
+        static_cast<GLuint>(maxThreadsPerThreadgroup.height),
+        static_cast<GLuint>(maxThreadsPerThreadgroup.depth),
+    };
     mNativeCaps.maxComputeWorkGroupInvocations = 1024;
-    mNativeCaps.maxComputeSharedMemorySize     = 32 * 1024;
+    mNativeCaps.maxComputeSharedMemorySize     = static_cast<GLuint>(
+        std::min<NSUInteger>(maxThreadgroupMemoryLength, std::numeric_limits<GLuint>::max()));
     mNativeCaps.maxShaderUniformComponents[gl::ShaderType::Compute] = maxDefaultUniformComponents;
     mNativeCaps.maxShaderUniformBlocks[gl::ShaderType::Compute]     = mtl::kMaxShaderUBOs;
     mNativeCaps.maxShaderTextureImageUnits[gl::ShaderType::Compute] = mtl::kMaxShaderSamplers;
@@ -1015,7 +1022,9 @@ void DisplayMtl::ensureCapsInitialized() const
     // GL_MAX_IMAGE_UNITS is a per-stage limit; GL_MAX_COMBINED_IMAGE_UNIFORMS spans all stages.
     // Three stages can each see the full slot range (compute, vertex, fragment).
     mNativeCaps.maxImageUnits            = kMetalImageUnits;
-    mNativeCaps.maxCombinedImageUniforms = kMetalImageUnits * 3;
+    mNativeCaps.maxCombinedImageUniforms = kMetalImageUnits;
+    mNativeCaps.maxCombinedShaderOutputResources =
+        mNativeCaps.maxDrawBuffers + mNativeCaps.maxCombinedImageUniforms;
     // ES 3.2 新增 Caps
     mNativeCaps.maxFramebufferLayers = 2048;
     mNativeCaps.maxTextureBufferSize =
@@ -1052,29 +1061,18 @@ void DisplayMtl::initializeExtensions() const
     mNativeExtensions.polygonModeANGLE              = true;
     mNativeExtensions.polygonOffsetClampEXT         = true;
     mNativeExtensions.stencilTexturingANGLE         = true;
-    mNativeExtensions.gpuShader5EXT          = true;
-    mNativeExtensions.copyImageEXT           = true;
-    mNativeExtensions.copyImageOES           = true;
     mNativeExtensions.copyTextureCHROMIUM           = true;
     mNativeExtensions.copyCompressedTextureCHROMIUM = false;
     mNativeExtensions.textureMirrorClampToEdgeEXT   = true;
     mNativeExtensions.depthClampEXT                 = true;
     mNativeExtensions.rgbxInternalFormatANGLE       = mFeatures.hasTextureSwizzle.enabled;
 
-    // ES 3.1/3.2 shader storage blocks and image atomics are implemented in the MSL translator
-    // (ReduceInterfaceBlocks lowers EvqBuffer interface blocks, and the ANGLE_atomic* prelude
-    // helpers lower image atomic built-ins). These ESSL extension switches let ES 3.0 shader
-    // packs reach the same code paths. Android/ANGLE-Vulkan advertises them unconditionally;
-    // iOS/Metal must do the same so the same shaderpack compiles on both backends.
+    // ESSL shader IO blocks are supported by the MSL translator.
     mNativeExtensions.shaderIoBlocksOES = true;
     mNativeExtensions.shaderIoBlocksEXT = true;
-    mNativeExtensions.shaderImageAtomicOES = true;
     // DeferGlobalInitializers + the NonConstantGlobals pipeline struct are implemented in the
     // MSL translator, so advertise the frontend-only extension as Vulkan does.
     mNativeExtensions.shaderNonConstantGlobalInitializersEXT = true;
-    // Vertex attribute divisor (instancing) is fully emulated on Metal; expose the EXT alias in
-    // addition to the already-enabled ANGLE alias, matching Vulkan.
-    mNativeExtensions.instancedArraysEXT = true;
 
     // EXT_debug_marker is not implemented yet, but the entry points must be exposed for the
     // Metal backend to be used in Chrome (http://anglebug.com/42263519)
@@ -1086,18 +1084,15 @@ void DisplayMtl::initializeExtensions() const
     mNativeExtensions.textureBorderClampOES       = true;
     mNativeExtensions.multiDrawIndirectEXT        = true;
     mNativeExtensions.multiDrawArraysEXT          = true;
-    mNativeExtensions.drawInstancedEXT            = true;
-    mNativeExtensions.shaderNonConstantGlobalInitializersEXT = true;
-    mNativeExtensions.copyImageEXT                = true;
-    mNativeExtensions.copyImageOES                = true;
-    mNativeExtensions.textureFilterMinmaxEXT      = true;
-    mNativeExtensions.blendEquationAdvancedKHR    = true;
+    mNativeExtensions.drawInstancedEXT                 = true;
+    mNativeExtensions.copyImageEXT                     = true;
+    mNativeExtensions.copyImageOES                     = true;
+    mNativeExtensions.textureFilterMinmaxEXT           = true;
+    mNativeExtensions.blendEquationAdvancedKHR         = true;
     mNativeExtensions.blendEquationAdvancedCoherentKHR = true;
-    mNativeExtensions.sampleShadingOES            = true;
-    mNativeExtensions.gpuShader5EXT               = true;
-    mNativeExtensions.gpuShader5OES               = true;
-    mNativeExtensions.shaderIoBlocksOES           = true;
-    mNativeExtensions.shaderIoBlocksEXT           = true;
+    mNativeExtensions.sampleShadingOES                 = true;
+    mNativeExtensions.gpuShader5EXT                    = true;
+    mNativeExtensions.gpuShader5OES                    = true;
     // GL_OES_shader_image_atomic: the MSL translator does not implement imageAtomic* builtins,
     // so do not advertise it (advertising would make shaders hit UNIMPLEMENTED during translation).
     mNativeExtensions.shaderImageAtomicOES        = false;
@@ -1298,27 +1293,6 @@ void DisplayMtl::initializeExtensions() const
     // "The GPUs in Apple3 through Apple8 families only support memory barriers for compute command
     // encoders, and for vertex-to-vertex and vertex-to-fragment stages of render command encoders."
     mHasFragmentMemoryBarriers = !supportsAppleGPUFamily(3);
-
-    // ES 3.1/3.2 general image load/store, in addition to the PLS image units above.
-    // Metal can bind read/write textures in all stages; the PLS path already exercises this.
-    // Shader packs (Iris) renumber image/sampler resources into one global binding namespace, so a
-    // single compute shader can receive an image binding far above its actual resource count.
-    // Advertise the full ANGLE implementation limit so these never fail with
-    // "image binding greater than gl_MaxImageUnits". Native GLES drivers expose a similarly high
-    // limit, which is why the same pack loads on Android. This is safe: MSL uses a compact
-    // mMainTextureIndex, so the binding number only indexes reflection arrays, not real textures.
-    // Keep in sync with mtl::kMaxShaderImages, which sizes the GLSL-binding-indexed array.
-    constexpr GLint kMaxShaderImageUnits = gl::IMPLEMENTATION_MAX_IMAGE_UNITS;
-    static_assert(kMaxShaderImageUnits <= gl::IMPLEMENTATION_MAX_IMAGE_UNITS,
-                  "Image unit cap exceeds the ANGLE implementation limit");
-    mNativeCaps.maxImageUnits            = kMaxShaderImageUnits;
-    mNativeCaps.maxCombinedImageUniforms = kMaxShaderImageUnits;
-    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Vertex]   = kMaxShaderImageUnits;
-    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Fragment] = kMaxShaderImageUnits;
-    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Compute]  = kMaxShaderImageUnits;
-    // MAX_COMBINED_SHADER_OUTPUT_RESOURCES = MAX_DRAW_BUFFERS + MAX_COMBINED_IMAGE_UNIFORMS.
-    mNativeCaps.maxCombinedShaderOutputResources =
-        mNativeCaps.maxDrawBuffers + mNativeCaps.maxCombinedImageUniforms;
 }
 
 void DisplayMtl::initializeTextureCaps() const
@@ -1527,10 +1501,11 @@ angle::Result DisplayMtl::initializeShaderLibrary()
                                                           disableFastMath, usesInvariance, &err);
 #endif
 
-    if (err)
+    if (err || !mDefaultShaders.get())
     {
-        ERR() << "Internal error: " << err.get().localizedDescription.UTF8String;
-        return angle::Result::Continue;
+        ERR() << "Internal error: "
+              << (err ? err.get().localizedDescription.UTF8String : "shader library is nil");
+        return angle::Result::Stop;
     }
 
     return angle::Result::Continue;

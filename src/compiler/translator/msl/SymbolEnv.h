@@ -191,6 +191,11 @@ class SymbolEnv
     void removeAsReference(VarField x);
     const AddressSpace *isReference(VarField x) const;
 
+    // Address space for non-pointer/non-reference declarations, such as the threadgroup instance
+    // holding compute shader `shared` variables.
+    void markAddressSpace(VarField x, AddressSpace space);
+    const AddressSpace *isAddressSpace(VarField x) const;
+
     void markAsPacked(const TField &field);
     bool isPacked(const TField &field) const;
 
@@ -220,6 +225,7 @@ class SymbolEnv
 
     angle::HashMap<VarField, AddressSpace> mPointers;
     angle::HashMap<VarField, AddressSpace> mReferences;
+    angle::HashMap<VarField, AddressSpace> mAddressSpaces;
     angle::HashSet<const TField *> mPackedFields;
     angle::HashSet<VarField> mUboFields;
 };

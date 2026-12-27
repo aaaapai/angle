@@ -352,6 +352,9 @@ class ContextMtl : public ContextImpl, public mtl::Context
     void endEncoding(bool forceSaveRenderPassContent);
 
     void flushCommandBuffer(mtl::CommandBufferFinishOperation operation);
+    // Creates and commits an empty command buffer. Used to place a GPU timestamp marker after
+    // all previously submitted work.
+    void commitEmptyCommandBuffer();
     void present(const gl::Context *context, id<CAMetalDrawable> presentationDrawable);
     angle::Result finishCommandBuffer();
     angle::Result checkCommandBufferError();

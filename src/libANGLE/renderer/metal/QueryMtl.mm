@@ -26,6 +26,17 @@ void QueryMtl::onDestroy(const gl::Context *context)
         contextMtl->onOcclusionQueryDestroy(*this);
     }
     mVisibilityResultBuffer = nullptr;
+    mtl::CommandQueue &queue = contextMtl->getDisplay()->cmdQueue();
+    if (mTimeElapsedEntry != 0)
+    {
+        queue.deleteTimeElapsedEntry(mTimeElapsedEntry);
+        mTimeElapsedEntry = 0;
+    }
+    if (mTimestampEntry != 0)
+    {
+        queue.deleteTimestampEntry(mTimestampEntry);
+        mTimestampEntry = 0;
+    }
 }
 
 angle::Result QueryMtl::begin(const gl::Context *context)
@@ -104,9 +115,8 @@ angle::Result QueryMtl::end(const gl::Context *context)
 
 angle::Result QueryMtl::queryCounter(const gl::Context *context)
 {
-    if (getType() != gl::QueryType::TimeElapsed)
+    if (getType() != gl::QueryType::Timestamp)
     {
-        // Only time elapsed queries support counter queries on Metal.
         WARN() << "QueryMtl::queryCounter: unsupported query type "
                << static_cast<int>(getType());
         return angle::Result::Continue;
@@ -114,20 +124,22 @@ angle::Result QueryMtl::queryCounter(const gl::Context *context)
 
     ContextMtl *contextMtl = mtl::GetImpl(context);
 
-    // End any command buffer being encoded, so the timestamp is recorded at a clean boundary.
+    // Submit all previously encoded work, then commit an empty command buffer whose GPU start
+    // time becomes the timestamp.
     contextMtl->flushCommandBuffer(mtl::NoWait);
 
     mtl::CommandQueue &queue = contextMtl->getDisplay()->cmdQueue();
 
-    // A query counter replaces any pending timing entry.
-    if (mTimeElapsedEntry != 0)
+    if (mTimestampEntry != 0)
     {
-        queue.deleteTimeElapsedEntry(mTimeElapsedEntry);
-        mTimeElapsedEntry = 0;
+        queue.deleteTimestampEntry(mTimestampEntry);
+        mTimestampEntry = 0;
     }
 
-    mTimeElapsedEntry = queue.allocateTimeElapsedEntry();
-    queue.setActiveTimeElapsedEntry(mTimeElapsedEntry);
+    mTimestampEntry = queue.allocateTimestampEntry();
+    queue.setActiveTimestampEntry(mTimestampEntry);
+    contextMtl->commitEmptyCommandBuffer();
+    queue.setActiveTimestampEntry(0);
 
     return angle::Result::Continue;
 }
@@ -174,6 +186,20 @@ angle::Result QueryMtl::waitAndGetResult(const gl::Context *context, T *params)
             *params         = static_cast<T>(result);
             break;
         }
+        case gl::QueryType::Timestamp:
+        {
+            ASSERT(mTimestampEntry != 0);
+            mtl::CommandQueue &queue = contextMtl->getDisplay()->cmdQueue();
+            if (!queue.isTimestampEntryComplete(mTimestampEntry))
+            {
+                contextMtl->flushCommandBuffer(mtl::WaitUntilFinished);
+            }
+            ASSERT(queue.isTimestampEntryComplete(mTimestampEntry));
+            double nanos    = queue.getTimestampEntryInSeconds(mTimestampEntry) * 1e9;
+            uint64_t result = static_cast<uint64_t>(nanos);
+            *params         = static_cast<T>(result);
+            break;
+        }
         default:
             WARN() << "QueryMtl::waitAndGetResult: unsupported query type "
                    << static_cast<int>(getType());
@@ -206,6 +232,10 @@ angle::Result QueryMtl::isResultAvailable(const gl::Context *context, bool *avai
         case gl::QueryType::TimeElapsed:
             *available =
                 contextMtl->getDisplay()->cmdQueue().isTimeElapsedEntryComplete(mTimeElapsedEntry);
+            break;
+        case gl::QueryType::Timestamp:
+            *available =
+                contextMtl->getDisplay()->cmdQueue().isTimestampEntryComplete(mTimestampEntry);
             break;
         default:
             WARN() << "QueryMtl::isResultAvailable: unsupported query type "
@@ -244,16 +274,20 @@ void QueryMtl::onTransformFeedbackEnd(const gl::Context *context)
 
 void QueryMtl::onContextMakeCurrent(const gl::Context *context)
 {
-    // At present this should only be called for time elapsed queries.
-    ASSERT(getType() == gl::QueryType::TimeElapsed);
+    if (getType() != gl::QueryType::TimeElapsed)
+    {
+        return;
+    }
     ContextMtl *contextMtl = mtl::GetImpl(context);
     contextMtl->getDisplay()->cmdQueue().setActiveTimeElapsedEntry(mTimeElapsedEntry);
 }
 
 void QueryMtl::onContextUnMakeCurrent(const gl::Context *context)
 {
-    // At present this should only be called for time elapsed queries.
-    ASSERT(getType() == gl::QueryType::TimeElapsed);
+    if (getType() != gl::QueryType::TimeElapsed)
+    {
+        return;
+    }
     ContextMtl *contextMtl = mtl::GetImpl(context);
     contextMtl->getDisplay()->cmdQueue().setActiveTimeElapsedEntry(0);
 }

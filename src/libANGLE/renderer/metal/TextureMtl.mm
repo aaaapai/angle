@@ -1081,10 +1081,11 @@ angle::Result TextureMtl::createNativeStorage(const gl::Context *context,
 
     // Create actual texture object:
     mSlices              = 1;
-    bool allowFormatView =
+    const bool allowFormatView =
         format.hasDepthAndStencilBits() ||
         needsFormatViewForPixelLocalStorage(
-            contextMtl->getDisplay()->getNativePixelLocalStorageOptions(), format);
+            contextMtl->getDisplay()->getNativePixelLocalStorageOptions(), format) ||
+        (type != gl::TextureType::_2DMultisample && format.getCaps().writable);
     mtl::TextureRef nativeTextureStorage;
     switch (type)
     {
@@ -2178,10 +2179,20 @@ angle::Result TextureMtl::bindToShaderImpl(const gl::Context *context,
         }
     };
 
-    ASSERT(mNativeTextureStorage);
-    ASSERT(mViewFromBaseToMaxLevel);
-
     ContextMtl *contextMtl = mtl::GetImpl(context);
+
+    if (!mNativeTextureStorage || !mViewFromBaseToMaxLevel)
+    {
+        if (mState.getType() == gl::TextureType::Buffer)
+        {
+            // An incomplete buffer texture samples as zero, not as the previously bound texture.
+            setTexture(mtl::TextureRef(), textureSlotIndex);
+            setSamplerState(nil, 0.0f, 0.0f, samplerSlotIndex);
+            return angle::Result::Continue;
+        }
+        ANGLE_CHECK(contextMtl, false, "Texture has no native storage.", GL_INVALID_OPERATION);
+        return angle::Result::Stop;
+    }
 
     // ---- Buffer texture 独立路径 ----
     // MSL 的 texture_buffer::read() 不使用 sampler，也没有 swizzle / stencil-view /
@@ -2329,6 +2340,8 @@ angle::Result TextureMtl::bindToShaderImage(const gl::Context *context,
 
     angle::FormatID angleFormatId = angle::Format::InternalFormatToID(format);
     mtl::Format imageAccessFormat = contextMtl->getPixelFormat(angleFormatId);
+    ANGLE_CHECK(contextMtl, imageAccessFormat.metalFormat != MTLPixelFormatInvalid,
+                "Shader image format is not supported on Metal.", GL_INVALID_OPERATION);
     LayerLevelTextureViewVector &textureViewVector =
         mShaderImageViews[imageAccessFormat.metalFormat];
     mtl::TextureRef &textureRef = GetLayerLevelTextureView(&textureViewVector, layer, level,
@@ -2338,6 +2351,8 @@ angle::Result TextureMtl::bindToShaderImage(const gl::Context *context,
     {
         textureRef = mNativeTextureStorage->createShaderImageView2D(level, layer,
                                                                     imageAccessFormat.metalFormat);
+        ANGLE_CHECK(contextMtl, textureRef && textureRef->valid(),
+                    "Failed to create shader image texture view.", GL_INVALID_OPERATION);
     }
 
     if (renderCmdEncoder)

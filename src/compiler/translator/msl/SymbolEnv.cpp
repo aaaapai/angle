@@ -481,6 +481,16 @@ const AddressSpace *SymbolEnv::isReference(VarField x) const
     return isSpace(x, mReferences);
 }
 
+void SymbolEnv::markAddressSpace(VarField x, AddressSpace space)
+{
+    markSpace(x, space, mAddressSpaces);
+}
+
+const AddressSpace *SymbolEnv::isAddressSpace(VarField x) const
+{
+    return isSpace(x, mAddressSpaces);
+}
+
 void SymbolEnv::markAsPacked(const TField &field)
 {
     mPackedFields.insert(&field);
