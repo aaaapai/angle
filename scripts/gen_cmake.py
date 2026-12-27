@@ -1890,9 +1890,17 @@ def add_flags():
         "-Wenum-compare-conditional",
         "-Wno-nullability-completeness",
         "-Wno-trigraphs",
-        "-fexperimental-relative-c++-abi-vtables",
         "-gsimple-template-names",
     ]
+    # 相对 vtable 会改变 C++ ABI，只有应用代码与 libc++ 使用同一套编译选项时才安全。
+    # 对齐 Chromium GN：仅在 Android arm64/x86_64 且使用 bundled libc++ 时启用，
+    # 避免与 iOS/Linux 的系统 libc++ 发生 ABI 不匹配。
+    if (
+        PLATFORM == "android"
+        and ARCH in ("arm64", "x86_64")
+        and EN_LIBCXX_UNSTABLE == 1
+    ):
+        gn_default_cflags.append("-fexperimental-relative-c++-abi-vtables")
     # 调试/诊断向参数只在 debug/fastdebug 保留，release 不启用：
     # 栈变量 pattern 初始化、保留帧指针、未定义行为 trap 以及调试变量保留都会
     # 带来额外的运行时/代码生成开销，不应进入发布构建。
