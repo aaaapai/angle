@@ -20,7 +20,6 @@
 #include <thread>
 
 #include "common/PackedEnums.h"
-#include "common/SharedRingBufferAllocator.h"
 #include "common/SimpleMutex.h"
 #include "common/WorkerThread.h"
 #include "common/angleutils.h"
@@ -560,11 +559,6 @@ class Renderer : angle::NonCopyable
     void recycleRenderPassCommandBufferHelper(vk::RenderPassCommandBufferHelper **commandBuffer);
 
     CommandPoolAccess &getCommandPoolAccess() { return mCommandQueue.getCommandPoolAccess(); }
-
-    angle::SharedRingBufferAllocator *getSharedCommandBufferAllocator()
-    {
-        return mSharedCommandBufferAllocatorEnabled ? &mSharedCommandBufferAllocator : nullptr;
-    }
 
     // Process GPU memory reports
     void processMemoryReportCallback(const VkDeviceMemoryReportCallbackDataEXT &callbackData)
@@ -1159,11 +1153,6 @@ class Renderer : angle::NonCopyable
 
     // Async cleanup thread
     vk::CleanUpThread mCleanUpThread;
-
-    // Shared storage for custom secondary command buffers. Declared before the command buffer
-    // recyclers so that helpers release their allocations before the allocator is destroyed.
-    angle::SharedRingBufferAllocator mSharedCommandBufferAllocator;
-    bool mSharedCommandBufferAllocatorEnabled = false;
 
     // Command buffer pool management.
     vk::CommandBufferRecycler<vk::OutsideRenderPassCommandBufferHelper>

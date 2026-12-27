@@ -18,17 +18,12 @@ namespace rx
 namespace vk
 {
 
-SecondaryCommandPool::SecondaryCommandPool() : mCollectedBuffers(kFixedQueueLimit)
-{
-    mRecycledBuffers.reserve(kMaxRecycledBuffers);
-}
+SecondaryCommandPool::SecondaryCommandPool() : mCollectedBuffers(kFixedQueueLimit) {}
 
 SecondaryCommandPool::~SecondaryCommandPool()
 {
     ASSERT(mCollectedBuffers.empty());
     ASSERT(mCollectedBuffersOverflow.empty());
-    ASSERT(mRecycledBuffers.empty());
-    ASSERT(mBuffersToFree.empty());
 }
 
 angle::Result SecondaryCommandPool::init(ErrorContext *context,
@@ -39,10 +34,7 @@ angle::Result SecondaryCommandPool::init(ErrorContext *context,
     poolInfo.sType                   = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     poolInfo.flags                   = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
     poolInfo.queueFamilyIndex        = queueFamilyIndex;
-
-    const bool canRecycle =
-        context->getFeatures().useResetCommandBufferBitForSecondaryPools.enabled;
-    if (canRecycle)
+    if (context->getFeatures().useResetCommandBufferBitForSecondaryPools.enabled)
     {
         poolInfo.flags |= VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     }
@@ -53,7 +45,6 @@ angle::Result SecondaryCommandPool::init(ErrorContext *context,
         poolInfo.flags |= VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
     }
     ANGLE_VK_TRY(context, mCommandPool.init(context->getDevice(), poolInfo));
-    mCanRecycle = canRecycle;
     return angle::Result::Continue;
 }
 
@@ -62,10 +53,6 @@ void SecondaryCommandPool::destroy(VkDevice device)
     // Command buffers will be destroyed with the Pool. Avoid possible slowdown during cleanup.
     mCollectedBuffers.clear();
     mCollectedBuffersOverflow.clear();
-    mRecycledBuffers.clear();
-    mBuffersToFree.clear();
-    mHasOverflow.store(false, std::memory_order_relaxed);
-    mCanRecycle = false;
     mCommandPool.destroy(device);
 }
 
@@ -77,20 +64,7 @@ angle::Result SecondaryCommandPool::allocate(ErrorContext *context,
 
     VkDevice device = context->getDevice();
 
-    recycleCollectedBuffers(device);
-
-    if (!mRecycledBuffers.empty())
-    {
-        VkCommandBuffer commandBuffer = mRecycledBuffers.back();
-        mRecycledBuffers.pop_back();
-
-        angle::Result result = buffer->reinitialize(context, commandBuffer);
-        if (ANGLE_UNLIKELY(result != angle::Result::Continue))
-        {
-            mCommandPool.freeCommandBuffers(device, 1, &commandBuffer);
-        }
-        return result;
-    }
+    freeCollectedBuffers(device);
 
     VkCommandBufferAllocateInfo allocInfo = {};
     allocInfo.sType                       = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -122,48 +96,30 @@ void SecondaryCommandPool::collect(VulkanSecondaryCommandBuffer *buffer)
     }
 }
 
-void SecondaryCommandPool::recycleCollectedBuffers(VkDevice device)
+void SecondaryCommandPool::freeCollectedBuffers(VkDevice device)
 {
-    ANGLE_TRACE_EVENT0("gpu.angle", "SecondaryCommandPool::recycleCollectedBuffers");
-
-    mBuffersToFree.clear();
-
-    auto handleCollectedBuffer = [this](VkCommandBuffer bufferHandle) {
-        if (mCanRecycle && mRecycledBuffers.size() < kMaxRecycledBuffers)
-        {
-            mRecycledBuffers.emplace_back(bufferHandle);
-        }
-        else
-        {
-            mBuffersToFree.emplace_back(bufferHandle);
-        }
-    };
+    // Free Command Buffer for now. May later add recycling or reset/free pool at once.
+    ANGLE_TRACE_EVENT0("gpu.angle", "SecondaryCommandPool::freeCollectedBuffers");
 
     while (!mCollectedBuffers.empty())
     {
-        handleCollectedBuffer(mCollectedBuffers.front());
+        VkCommandBuffer bufferHandle = mCollectedBuffers.front();
+        mCommandPool.freeCommandBuffers(device, 1, &bufferHandle);
         mCollectedBuffers.pop();
     }
 
     if (ANGLE_UNLIKELY(mHasOverflow.load(std::memory_order_relaxed)))
     {
-        std::vector<VkCommandBuffer> overflowBuffers;
+        std::vector<VkCommandBuffer> buffers;
         {
             std::lock_guard<angle::SimpleMutex> lock(mOverflowMutex);
-            overflowBuffers = std::move(mCollectedBuffersOverflow);
+            buffers = std::move(mCollectedBuffersOverflow);
             mHasOverflow.store(false, std::memory_order_relaxed);
         }
-        for (VkCommandBuffer bufferHandle : overflowBuffers)
+        for (VkCommandBuffer bufferHandle : buffers)
         {
-            handleCollectedBuffer(bufferHandle);
+            mCommandPool.freeCommandBuffers(device, 1, &bufferHandle);
         }
-    }
-
-    if (!mBuffersToFree.empty())
-    {
-        mCommandPool.freeCommandBuffers(device, static_cast<uint32_t>(mBuffersToFree.size()),
-                                        mBuffersToFree.data());
-        mBuffersToFree.clear();
     }
 }
 

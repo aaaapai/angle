@@ -8,8 +8,6 @@
 
 #include "common/perf_tracker.h"
 
-#include "common/string_utils.h"
-
 #if defined(ANGLE_ENABLE_PERF_BENCHMARK)
 
 #include <algorithm>

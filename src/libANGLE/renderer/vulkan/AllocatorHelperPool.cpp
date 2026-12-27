@@ -4,7 +4,7 @@
 // found in the LICENSE file.
 //
 // AllocatorHelperPool:
-//    Implements the pool allocators used in the command buffers.
+//    Implements the pool allocator helpers used in the command buffers.
 //
 
 #include "libANGLE/renderer/vulkan/AllocatorHelperPool.h"
@@ -15,62 +15,12 @@ namespace rx
 namespace vk
 {
 
-void CommandMemoryAllocator::initialize(angle::SharedRingBufferAllocator *sharedAllocator)
-{
-#if ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC
-    if (sharedAllocator != nullptr)
-    {
-        // Handle::initialize() also releases any allocations from a previous binding.
-        mSharedAllocator.initialize(sharedAllocator);
-        mUseSharedAllocator = true;
-    }
-    else
-    {
-        if (mUseSharedAllocator)
-        {
-            mSharedAllocator.reset();
-        }
-        mUseSharedAllocator = false;
-    }
-#else
-    (void)sharedAllocator;
-#endif
-}
-
-void CommandMemoryAllocator::reset()
-{
-#if ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC
-    if (mUseSharedAllocator)
-    {
-        mSharedAllocator.reset();
-        return;
-    }
-#endif
-    mDedicatedAllocator.reset();
-}
-
-uint8_t *CommandMemoryAllocator::fastAllocate(size_t numBytes)
-{
-#if ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC
-    if (mUseSharedAllocator)
-    {
-        return mSharedAllocator.fastAllocate(numBytes);
-    }
-#endif
-    return mDedicatedAllocator.fastAllocate(numBytes);
-}
-
-void CommandBlockAllocator::initialize(angle::SharedRingBufferAllocator *sharedAllocator)
-{
-    mAllocator.initialize(sharedAllocator);
-}
-
-void CommandBlockAllocator::resetAllocator()
+void DedicatedCommandBlockAllocator::resetAllocator()
 {
     mAllocator.reset();
 }
 
-void CommandBlockPool::reset(CommandBufferCommandTracker *commandBufferTracker)
+void DedicatedCommandBlockPool::reset(CommandBufferCommandTracker *commandBufferTracker)
 {
     mCommandBuffer->clearCommands();
     mCurrentWritePointer   = nullptr;
@@ -79,7 +29,7 @@ void CommandBlockPool::reset(CommandBufferCommandTracker *commandBufferTracker)
 }
 
 // Initialize the SecondaryCommandBuffer by setting the allocator it will use
-angle::Result CommandBlockPool::initialize(CommandMemoryAllocator *allocator)
+angle::Result DedicatedCommandBlockPool::initialize(DedicatedCommandMemoryAllocator *allocator)
 {
     ASSERT(allocator);
     ASSERT(mCommandBuffer->hasEmptyCommands());
@@ -91,12 +41,12 @@ angle::Result CommandBlockPool::initialize(CommandMemoryAllocator *allocator)
     return angle::Result::Continue;
 }
 
-bool CommandBlockPool::empty() const
+bool DedicatedCommandBlockPool::empty() const
 {
     return mCommandBuffer->checkEmptyForPoolAlloc();
 }
 
-void CommandBlockPool::allocateNewBlock(size_t blockSize)
+void DedicatedCommandBlockPool::allocateNewBlock(size_t blockSize)
 {
     ASSERT(mAllocator);
     mCurrentWritePointer   = mAllocator->fastAllocate(blockSize);
@@ -104,7 +54,8 @@ void CommandBlockPool::allocateNewBlock(size_t blockSize)
     mCommandBuffer->pushToCommands(mCurrentWritePointer);
 }
 
-void CommandBlockPool::getMemoryUsageStats(size_t *usedMemoryOut, size_t *allocatedMemoryOut) const
+void DedicatedCommandBlockPool::getMemoryUsageStats(size_t *usedMemoryOut,
+                                                    size_t *allocatedMemoryOut) const
 {
     mCommandBuffer->getMemoryUsageStatsForPoolAlloc(kBlockSize, usedMemoryOut, allocatedMemoryOut);
 }

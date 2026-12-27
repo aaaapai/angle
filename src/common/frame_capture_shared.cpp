@@ -9,8 +9,6 @@
 
 #include "common/frame_capture_shared.h"
 
-#include "common/string_utils.h"
-
 namespace angle
 {
 bool IsCaptureEnabledFromEnv()

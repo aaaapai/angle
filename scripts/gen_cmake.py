@@ -1890,9 +1890,17 @@ def add_flags():
         "-Wenum-compare-conditional",
         "-Wno-nullability-completeness",
         "-Wno-trigraphs",
-        "-fexperimental-relative-c++-abi-vtables",
         "-gsimple-template-names",
     ]
+    # 相对 vtable 会改变 C++ ABI，只有应用代码与 libc++ 使用同一套编译选项时才安全。
+    # 对齐 Chromium GN：仅在 Android arm64/x86_64 且使用 bundled libc++ 时启用，
+    # 避免与 iOS/Linux 的系统 libc++ 发生 ABI 不匹配。
+    if (
+        PLATFORM == "android"
+        and ARCH in ("arm64", "x86_64")
+        and EN_LIBCXX_UNSTABLE == 1
+    ):
+        gn_default_cflags.append("-fexperimental-relative-c++-abi-vtables")
     # 调试/诊断向参数只在 debug/fastdebug 保留，release 不启用：
     # 栈变量 pattern 初始化、保留帧指针、未定义行为 trap 以及调试变量保留都会
     # 带来额外的运行时/代码生成开销，不应进入发布构建。
@@ -2039,9 +2047,6 @@ def gen_cmake(argv):
         if pbool("angle_enable_custom_vulkan_render_pass_cmd_buffers",
                  custom_vk_cmd_buffers):
             defines.append("ANGLE_USE_CUSTOM_VULKAN_RENDER_PASS_CMD_BUFFERS=1")
-        # GN 默认使用共享 ring buffer 分配自定义 secondary command buffer 内存。
-        if pbool("angle_enable_vulkan_shared_ring_buffer_cmd_alloc", True):
-            defines.append("ANGLE_ENABLE_VULKAN_SHARED_RING_BUFFER_CMD_ALLOC=1")
         # GN vulkan/BUILD.gn declare_args 默认 true，args.gn 可显式关闭。
         if pbool("angle_enable_crc_for_pipeline_cache", True):
             defines.append("ANGLE_ENABLE_CRC_FOR_PIPELINE_CACHE")
