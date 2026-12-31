@@ -77,10 +77,11 @@ vk::PresentMode GetDesiredPresentMode(const std::vector<vk::PresentMode> &presen
     ASSERT(!presentModes.empty());
 
     // If v-sync is enabled, use FIFO, which throttles you to the display rate and is guaranteed to
-    // always be supported.  On Linux, avoid FIFO even when the application explicitly asked for
-    // vsync: compositor/WSI present can block eglSwapBuffers for a whole refresh interval, which
-    // serializes CPU submission with display pacing.  Prefer Mailbox/Immediate below instead.
-    if (interval > 0 && explicitInterval && !IsLinux())
+    // always be supported.  On Linux and Android, avoid FIFO even when the application explicitly
+    // asked for vsync: compositor/WSI present can block eglSwapBuffers for a whole refresh
+    // interval, which serializes CPU submission with display pacing.  Prefer Mailbox/Immediate
+    // below instead.
+    if (interval > 0 && explicitInterval && !IsLinux() && !IsAndroid())
     {
         return vk::PresentMode::FifoKHR;
     }

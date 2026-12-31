@@ -1847,6 +1847,13 @@ void Context::bindImageTexture(GLuint unit,
 void Context::useProgram(ShaderProgramID program)
 {
     ANGLE_PERF_SCOPE("Frontend", "Context::useProgram");
+    // Fast path for the common case of re-binding the currently bound program, avoiding the
+    // program manager lookup in getProgramResolveLink().
+    if (ANGLE_LIKELY(mState.mProgram != nullptr && mState.mProgram->id() == program))
+    {
+        return;
+    }
+
     Program *programObject = getProgramResolveLink(program);
 
     // If an app continuously calls UseProgram on the currently bound program object,
