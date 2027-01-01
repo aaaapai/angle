@@ -2335,7 +2335,7 @@ def gen_cmake(argv):
         w("add_library(angle_libcxx STATIC")
         for src in (
             "algorithm", "any", "atomic", "barrier", "bind", "call_once", "charconv", "chrono",
-            "condition_variable", "condition_variable_destructor", "debugging", "error_category",
+            "condition_variable", "condition_variable_destructor", "error_category",
             "exception", "filesystem/directory_iterator", "filesystem/filesystem_clock",
             "filesystem/filesystem_error", "filesystem/operations", "filesystem/path",
             "functional", "future", "hash", "ios", "ios.instantiations", "iostream", "locale",
