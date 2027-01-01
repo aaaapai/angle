@@ -177,7 +177,7 @@ void JsonSerializer::addValue(const std::string &name, rapidjson::Value &&value)
     }
     else
     {
-        rapidjson::Value nameValue(name, mAllocator);
+        rapidjson::Value nameValue(name.c_str(), mAllocator);
         mDoc.AddMember(nameValue, std::move(value), mAllocator);
     }
 }
