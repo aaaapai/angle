@@ -1507,6 +1507,8 @@ PipelineStage GetPipelineStage(gl::ShaderType stage)
     return pipelineStage;
 }
 
+}  // namespace vk
+
 bool IsVkLegacyPerfEnabled()
 {
     static const bool enabled = []() {
@@ -1518,7 +1520,6 @@ bool IsVkLegacyPerfEnabled()
     }();
     return enabled;
 }
-}  // namespace vk
 
 #if !defined(ANGLE_SHARED_LIBVULKAN)
 // VK_EXT_debug_utils
