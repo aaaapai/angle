@@ -1312,6 +1312,9 @@ void Program::resolveLinkImpl(const Context *context)
     std::vector<ImageBinding> *imageBindings = getExecutable().getImageBindings();
     mProgram->markUnusedUniformLocations(&mState.mExecutable->mUniformLocations,
                                          &mState.mExecutable->mSamplerBindings, imageBindings);
+    // Rebuild the name->location lookup cache after markUnusedUniformLocations may have marked
+    // (driver-)unused locations, so glGetUniformLocation stays in sync with mUniformLocations.
+    mState.mExecutable->buildUniformLocationMap();
 
     // Must be called after markUnusedUniformLocations.
     postResolveLink(context);
