@@ -3,12 +3,17 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 //
-// perf_tracker: ReleaseBenchmark only lightweight performance tracker.
+// perf_tracker: PERF_TRACK performance tracker implementation.
+//
+// Built into libANGLE_perfTracker.so, dlopen()ed by libGLESv2_angle.so.
+// Statically links the Perfetto SDK and uses the RenderDoc in-app API.
 //
 
 #include "common/perf_tracker.h"
 
-#if defined(ANGLE_ENABLE_PERF_BENCHMARK)
+#if defined(ANGLE_ENABLE_PERF_TRACK)
+
+#include "common/perf_tracker_api.h"
 
 #include <algorithm>
 #include <atomic>
@@ -18,11 +23,21 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <map>
 #include <string>
 #include <unordered_map>
+#include <time.h>
 #include <vector>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#if defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
+#    include <dlfcn.h>
+#endif
 
 #if defined(__linux__) || defined(__ANDROID__)
 #    include <dirent.h>
@@ -31,9 +46,302 @@
 #    include <sys/resource.h>
 #endif
 
+#if defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX) || \
+    defined(ANGLE_PLATFORM_WINDOWS)
+#    include "renderdoc_app.h"
+#endif
+
+#include "perfetto.h"
+
+PERFETTO_DEFINE_CATEGORIES(perfetto::Category("angle.perf"),
+                           perfetto::Category("angle.frame"));
+PERFETTO_TRACK_EVENT_STATIC_STORAGE();
+
 #if defined(ANGLE_PLATFORM_ANDROID)
 #    include <android/log.h>
 #endif
+
+namespace
+{
+
+// ---- ANGLE_PERF_REPORT path resolution (text report + perfetto trace) ----
+bool PathIsDir(const std::string &path)
+{
+    struct stat st = {};
+    return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+bool EndsWith(const std::string &s, char c)
+{
+    return !s.empty() && s.back() == c;
+}
+
+void MkdirP(const std::string &dir)
+{
+    if (dir.empty())
+    {
+        return;
+    }
+    std::string current;
+    for (size_t i = 0; i < dir.size(); ++i)
+    {
+        current.push_back(dir[i]);
+        if (dir[i] == '/' || i + 1 == dir.size())
+        {
+            if (current.size() > 1 && current.back() != ':')
+            {
+                mkdir(current.c_str(), 0755);
+            }
+        }
+    }
+}
+
+struct ReportPaths
+{
+    std::string text;
+    std::string perfetto;
+    bool textToStderr = false;
+};
+
+ReportPaths ResolveReportPaths()
+{
+    ReportPaths paths;
+    const char *env = getenv("ANGLE_PERF_REPORT");
+    if (env == nullptr || env[0] == '\0' || strcmp(env, "1") == 0 ||
+        strcmp(env, "stderr") == 0)
+    {
+        paths.textToStderr = true;
+        if (getenv("ANGLE_PERF_PERFETTO") != nullptr)
+        {
+            paths.perfetto = "angle_perfetto_trace.pftrace";
+        }
+        return paths;
+    }
+
+    std::string raw(env);
+    const bool asDir = PathIsDir(raw) || EndsWith(raw, '/');
+    if (asDir)
+    {
+        if (!EndsWith(raw, '/'))
+        {
+            raw.push_back('/');
+        }
+        MkdirP(raw);
+        paths.text     = raw + "angle_perf_report.txt";
+        paths.perfetto = raw + "angle_perfetto_trace.pftrace";
+    }
+    else
+    {
+        const size_t slash = raw.find_last_of('/');
+        if (slash != std::string::npos)
+        {
+            MkdirP(raw.substr(0, slash));
+        }
+        paths.text     = raw;
+        paths.perfetto = raw + ".pftrace";
+    }
+
+    if (const char *pf = getenv("ANGLE_PERF_PERFETTO"))
+    {
+        if (strcmp(pf, "0") == 0 || strcmp(pf, "off") == 0 || strcmp(pf, "false") == 0)
+        {
+            paths.perfetto.clear();
+        }
+    }
+    return paths;
+}
+
+// ---- Perfetto SDK session (in-process backend, output into ANGLE_PERF_REPORT) ----
+std::unique_ptr<perfetto::TracingSession> gTracingSession;
+int gPerfettoFd = -1;
+std::once_flag gPerfettoInitFlag;
+
+void StartPerfettoIfConfigured()
+{
+    std::call_once(gPerfettoInitFlag, []() {
+        ReportPaths paths = ResolveReportPaths();
+        if (paths.perfetto.empty())
+        {
+            return;
+        }
+        int fd = open(paths.perfetto.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
+        if (fd < 0)
+        {
+            return;
+        }
+        perfetto::TracingInitArgs args;
+        args.backends = perfetto::kInProcessBackend;
+        perfetto::Tracing::Initialize(args);
+        perfetto::TrackEvent::Register();
+
+        perfetto::TraceConfig cfg;
+        cfg.add_buffers()->set_size_kb(64 * 1024);
+        auto *ds = cfg.add_data_sources();
+        ds->mutable_config()->set_name("track_event");
+        gTracingSession = perfetto::Tracing::NewTrace();
+        gTracingSession->Setup(cfg, fd);
+        gTracingSession->StartBlocking();
+        gPerfettoFd = fd;
+    });
+}
+
+void StopPerfetto()
+{
+    if (gTracingSession)
+    {
+        gTracingSession->StopBlocking();
+        gTracingSession.reset();
+    }
+    if (gPerfettoFd >= 0)
+    {
+        close(gPerfettoFd);
+        gPerfettoFd = -1;
+    }
+}
+
+// ---- RenderDoc in-app API (optional, only attached on request) ----
+#if defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX) || \
+    defined(ANGLE_PLATFORM_WINDOWS)
+RENDERDOC_API_1_1_2 *gRenderDocApi = nullptr;
+#    if defined(ANGLE_PLATFORM_ANDROID)
+const char *const kRenderDocLibraries[] = {"libVkLayer_GLES_RenderDoc.so", "librenderdoc.so",
+                                            nullptr};
+#    elif defined(ANGLE_PLATFORM_WINDOWS)
+const char *const kRenderDocLibraries[] = {"renderdoc.dll", "librenderdoc.dll", nullptr};
+#    else
+const char *const kRenderDocLibraries[] = {"librenderdoc.so", "librenderdoc.so.1", nullptr};
+#    endif
+#else
+void *gRenderDocApi = nullptr;
+#endif
+bool gRenderDocEnabled = false;
+uint64_t gRenderDocInterval = 120;
+uint64_t gRenderDocFrameIndex = 0;
+bool gRenderDocCapturing = false;
+std::once_flag gRenderDocInitFlag;
+
+void InitRenderDocIfConfigured()
+{
+    std::call_once(gRenderDocInitFlag, []() {
+        const char *env = getenv("ANGLE_PERF_RENDERDOC");
+        if (env == nullptr || env[0] == '\0' || strcmp(env, "0") == 0 || strcmp(env, "off") == 0)
+        {
+            return;
+        }
+        if (const char *interval = getenv("ANGLE_PERF_RENDERDOC_FRAME"))
+        {
+            const long parsed = strtol(interval, nullptr, 10);
+            if (parsed > 0)
+            {
+                gRenderDocInterval = static_cast<uint64_t>(parsed);
+            }
+        }
+#if (defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX) || \
+     defined(ANGLE_PLATFORM_WINDOWS)) && (defined(__linux__) || defined(__ANDROID__))
+        for (int i = 0; kRenderDocLibraries[i] != nullptr; ++i)
+        {
+            void *handle = dlopen(kRenderDocLibraries[i], RTLD_NOW | RTLD_LOCAL);
+            if (handle == nullptr)
+            {
+                continue;
+            }
+            void *getApi = dlsym(handle, "RENDERDOC_GetAPI");
+            if (getApi == nullptr)
+            {
+                continue;
+            }
+            void *api = nullptr;
+            auto fn   = reinterpret_cast<pRENDERDOC_GetAPI>(getApi);
+            if (fn(eRENDERDOC_API_Version_1_1_2, &api) == 1 && api != nullptr)
+            {
+                gRenderDocApi     = static_cast<RENDERDOC_API_1_1_2 *>(api);
+                gRenderDocEnabled = true;
+                break;
+            }
+        }
+#endif
+    });
+}
+
+void RenderDocFrameBegin()
+{
+#if defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX) || \
+    defined(ANGLE_PLATFORM_WINDOWS)
+    if (!gRenderDocEnabled || gRenderDocApi == nullptr)
+    {
+        return;
+    }
+    if (gRenderDocCapturing)
+    {
+        gRenderDocApi->EndFrameCapture(nullptr, nullptr);
+        gRenderDocCapturing = false;
+    }
+    ++gRenderDocFrameIndex;
+    if (gRenderDocInterval > 0 && (gRenderDocFrameIndex % gRenderDocInterval) == 0)
+    {
+        gRenderDocApi->StartFrameCapture(nullptr, nullptr);
+        gRenderDocCapturing = true;
+    }
+#endif
+}
+
+void RenderDocShutdown()
+{
+#if defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX) || \
+    defined(ANGLE_PLATFORM_WINDOWS)
+    if (gRenderDocEnabled && gRenderDocApi != nullptr && gRenderDocCapturing)
+    {
+        gRenderDocApi->EndFrameCapture(nullptr, nullptr);
+        gRenderDocCapturing = false;
+    }
+#endif
+}
+
+// ---- 1-second FPS detection, modeled after egl_bridge.c calculateFPS() ----
+struct FpsWindow
+{
+    int64_t second = 0;
+    uint32_t frames = 0;
+};
+
+std::mutex &FpsMutex()
+{
+    static std::mutex *m = new std::mutex();
+    return *m;
+}
+
+std::vector<FpsWindow> &FpsWindows()
+{
+    static std::vector<FpsWindow> *v = new std::vector<FpsWindow>();
+    return *v;
+}
+
+int64_t gFpsCurrentSecond = 0;
+uint32_t gFpsCurrentFrames = 0;
+std::atomic<uint64_t> gTotalFrames{0};
+
+void RecordFpsFrame()
+{
+    gTotalFrames.fetch_add(1, std::memory_order_relaxed);
+    const int64_t now = static_cast<int64_t>(time(nullptr));
+    std::lock_guard<std::mutex> lock(FpsMutex());
+    if (now != gFpsCurrentSecond)
+    {
+        if (gFpsCurrentSecond != 0)
+        {
+            FpsWindows().push_back({gFpsCurrentSecond, gFpsCurrentFrames});
+            if (FpsWindows().size() > 3600)
+            {
+                FpsWindows().erase(FpsWindows().begin());
+            }
+        }
+        gFpsCurrentSecond = now;
+        gFpsCurrentFrames = 0;
+    }
+    ++gFpsCurrentFrames;
+}
+
+}  // namespace
 
 namespace angle
 {
@@ -342,6 +650,8 @@ bool EnvDisabled()
 void ReportAtExit()
 {
     Report();
+    StopPerfetto();
+    RenderDocShutdown();
 }
 
 void EnsureInit()
@@ -353,6 +663,14 @@ void EnsureInit()
         gStart.mem         = ReadMemoryStats();
         gStart.gpuBusyNs   = ReadGpuBusyNs();
         std::atexit(ReportAtExit);
+        StartPerfettoIfConfigured();
+        InitRenderDocIfConfigured();
+
+        const uint64_t intervalMs = PeriodicIntervalMs();
+        if (gEnabled.load(std::memory_order_relaxed) && intervalMs > 0)
+        {
+            std::thread(PeriodicReportLoop, intervalMs).detach();
+        }
     });
 }
 
@@ -453,31 +771,37 @@ Counter *GetCounter(const char *name)
     return counter;
 }
 
-ScopedTimer::ScopedTimer(Site *site) : mSite(site), mToken(-1)
+int ScopeBegin(Site *site)
 {
-    if (mSite == nullptr || !gEnabled.load(std::memory_order_relaxed))
+    if (site == nullptr || !gEnabled.load(std::memory_order_relaxed))
     {
-        return;
+        return -1;
     }
-    if (tDepth < kMaxScopeDepth)
+    if (tDepth >= kMaxScopeDepth)
     {
-        Frame &frame = tFrames[tDepth];
-        frame.startNs = NowNs();
-        frame.childNs = 0;
-        frame.site    = mSite;
-        mToken        = tDepth;
-        ++tDepth;
+        return -1;
     }
+    const int token = tDepth;
+    Frame &frame    = tFrames[token];
+    frame.startNs   = NowNs();
+    frame.childNs   = 0;
+    frame.site      = site;
+    ++tDepth;
+    if (gTracingSession)
+    {
+        TRACE_EVENT_BEGIN("angle.perf", perfetto::DynamicString(site->name));
+    }
+    return token;
 }
 
-ScopedTimer::~ScopedTimer()
+void ScopeEnd(int token)
 {
-    if (mToken < 0)
+    if (token < 0 || token >= tDepth)
     {
         return;
     }
     const uint64_t endNs = NowNs();
-    Frame &frame         = tFrames[mToken];
+    Frame &frame         = tFrames[token];
     const uint64_t inclNs = endNs - frame.startNs;
     const uint64_t selfNs = inclNs >= frame.childNs ? inclNs - frame.childNs : 0;
     Site *site            = frame.site;
@@ -490,20 +814,32 @@ ScopedTimer::~ScopedTimer()
         tGroupSelfNs[site->group] += selfNs;
     }
 
-    if (mToken > 0)
+    if (token > 0)
     {
-        tFrames[mToken - 1].childNs += inclNs;
+        tFrames[token - 1].childNs += inclNs;
     }
-    tDepth = mToken;
+    tDepth = token;
+    if (gTracingSession)
+    {
+        TRACE_EVENT_END("angle.perf");
+    }
 }
 
-FrameBoundaryTimer::FrameBoundaryTimer(const char *backendTag) : mStartNs(NowNs()), mActive(false)
+void FrameBegin(const char *backendTag)
 {
+    const uint64_t startNs = NowNs();
     if (!gEnabled.load(std::memory_order_relaxed))
     {
         return;
     }
-    mActive = true;
+
+    RecordFpsFrame();
+    RenderDocFrameBegin();
+    if (gTracingSession)
+    {
+        TRACE_EVENT_INSTANT("angle.frame", perfetto::DynamicString(backendTag ? backendTag : ""));
+    }
+
     if (tFrameRec == nullptr)
     {
         std::lock_guard<std::mutex> lock(FrameMutex());
@@ -527,7 +863,7 @@ FrameBoundaryTimer::FrameBoundaryTimer(const char *backendTag) : mStartNs(NowNs(
     if (tHasPrevSwap)
     {
         const uint64_t intervalNs =
-            mStartNs > tPrevSwapStartNs ? mStartNs - tPrevSwapStartNs : 0;
+            startNs > tPrevSwapStartNs ? startNs - tPrevSwapStartNs : 0;
         uint64_t curGroupSelf[kGroupCount];
         for (uint32_t g = 0; g < kGroupCount; ++g)
         {
@@ -538,7 +874,7 @@ FrameBoundaryTimer::FrameBoundaryTimer(const char *backendTag) : mStartNs(NowNs(
             ThreadFrameRecord *rec = tFrameRec;
             if (rec->backendTag != backendTag)
             {
-                rec->backendTag = backendTag;
+                rec->backendTag = backendTag ? backendTag : "";
             }
             rec->intervals++;
             rec->intervalSumNs += intervalNs;
@@ -564,16 +900,16 @@ FrameBoundaryTimer::FrameBoundaryTimer(const char *backendTag) : mStartNs(NowNs(
     {
         tPrevGroupSelfNs[g] = tGroupSelfNs[g];
     }
-    tPrevSwapStartNs = mStartNs;
+    tPrevSwapStartNs = startNs;
     tHasPrevSwap     = true;
 }
 
-FrameBoundaryTimer::~FrameBoundaryTimer()
+void FrameEnd()
 {
-    if (mActive)
+    if (gEnabled.load(std::memory_order_relaxed))
     {
         const uint64_t endNs = NowNs();
-        tPrevSwapDurNs       = endNs > mStartNs ? endNs - mStartNs : 0;
+        tPrevSwapDurNs       = endNs > tPrevSwapStartNs ? endNs - tPrevSwapStartNs : 0;
     }
 }
 
@@ -661,10 +997,10 @@ void Report()
     }
 
     ReportOut out;
-    const char *path = getenv("ANGLE_PERF_REPORT");
-    if (path != nullptr && path[0] != '\0' && strcmp(path, "1") != 0 && strcmp(path, "stderr") != 0)
+    const ReportPaths reportPaths = ResolveReportPaths();
+    if (!reportPaths.textToStderr && !reportPaths.text.empty())
     {
-        out.file = fopen(path, "w");
+        out.file = fopen(reportPaths.text.c_str(), "w");
     }
 
     const double wallMs = Ms(wallNs);
@@ -681,7 +1017,7 @@ void Report()
         }
     }
 
-    ReportPrint(out, "\n========== ANGLE ReleaseBenchmark summary ==========\n");
+    ReportPrint(out, "\n========== ANGLE PerfTrack summary (perfetto + renderdoc) ==========\n");
     ReportPrint(out, "Wall time : %.3f ms (%.3f s)\n", wallMs, wallMs / 1000.0);
     if (totalIntervals > 0)
     {
@@ -699,6 +1035,42 @@ void Report()
         ReportPrint(out, "FPS (avg): %.2f over %llu frame intervals (avg frame %.3f ms)\n", avgFps,
                     static_cast<unsigned long long>(totalIntervals),
                     Ms(intervalSumNs) / static_cast<double>(totalIntervals));
+    }
+    {
+        // egl_bridge.c style frame detection: one-second buckets, FPS = frames in that second.
+        std::lock_guard<std::mutex> lock(FpsMutex());
+        std::vector<FpsWindow> windows = FpsWindows();
+        if (gFpsCurrentSecond != 0)
+        {
+            windows.push_back({gFpsCurrentSecond, gFpsCurrentFrames});
+        }
+        if (!windows.empty())
+        {
+            double sumFps = 0.0;
+            uint32_t minFps = UINT32_MAX;
+            uint32_t maxFps = 0;
+            for (const FpsWindow &w : windows)
+            {
+                sumFps += static_cast<double>(w.frames);
+                minFps = std::min(minFps, w.frames);
+                maxFps = std::max(maxFps, w.frames);
+            }
+            const double avgFps = sumFps / static_cast<double>(windows.size());
+            ReportPrint(out,
+                        "FPS (1s window): avg %.2f, min %u, max %u, last %u, samples %zu, "
+                        "frames %llu\n",
+                        avgFps, minFps, maxFps, windows.back().frames, windows.size(),
+                        static_cast<unsigned long long>(gTotalFrames.load(std::memory_order_relaxed)));
+        }
+    }
+    if (!reportPaths.perfetto.empty())
+    {
+        ReportPrint(out, "Perfetto trace: %s\n", reportPaths.perfetto.c_str());
+    }
+    if (gRenderDocEnabled)
+    {
+        ReportPrint(out, "RenderDoc: attached, capture every %llu frames\n",
+                    static_cast<unsigned long long>(gRenderDocInterval));
     }
     ReportPrint(out, "CPU time  : user %.3f ms, sys %.3f ms, total %.3f ms (%.1f%% of wall)\n",
             Ms(userNs), Ms(sysNs), Ms(cpuNs), pct(cpuNs, wallNs));
@@ -918,6 +1290,21 @@ void Report()
                 agg.name.c_str(), static_cast<unsigned long long>(agg.calls), Ms(agg.selfNs),
                 perCallUs);
     }
+    ReportPrint(out, "\n--- Likely costly functions tied to frame pacing (self time, top 15) ---\n");
+    std::sort(aggregates.begin(), aggregates.end(), [](const Aggregate &a, const Aggregate &b) {
+        const double ac = a.calls ? static_cast<double>(a.selfNs) / a.calls : 0.0;
+        const double bc = b.calls ? static_cast<double>(b.selfNs) / b.calls : 0.0;
+        return ac > bc;
+    });
+    for (size_t i = 0; i < std::min<size_t>(aggregates.size(), 15); ++i)
+    {
+        const Aggregate &agg = aggregates[i];
+        const double perCallUs =
+            agg.calls == 0 ? 0.0 : Ms(agg.selfNs) * 1000.0 / static_cast<double>(agg.calls);
+        ReportPrint(out, "  %-11s %-44s calls=%-10llu self/call=%8.2f us self=%9.3f ms\n",
+                    agg.category.c_str(), agg.name.c_str(),
+                    static_cast<unsigned long long>(agg.calls), perCallUs, Ms(agg.selfNs));
+    }
     ReportPrint(out, "====================================================\n");
     if (out.file != nullptr)
     {
@@ -933,4 +1320,88 @@ void Report()
 }  // namespace perf
 }  // namespace angle
 
-#endif  // defined(ANGLE_ENABLE_PERF_BENCHMARK)
+extern "C" {
+
+void AnglePerfInit(void)
+{
+    angle::perf::EnsureInit();
+}
+
+void AnglePerfReport(void)
+{
+    angle::perf::Report();
+}
+
+void AnglePerfShutdown(void)
+{
+    angle::perf::gShuttingDown.store(true, std::memory_order_relaxed);
+    angle::perf::Report();
+    StopPerfetto();
+    RenderDocShutdown();
+}
+
+AnglePerfSite *AnglePerfGetSite(const char *category, const char *name)
+{
+    return reinterpret_cast<AnglePerfSite *>(angle::perf::GetSite(category, name));
+}
+
+AnglePerfCounter *AnglePerfGetCounter(const char *name)
+{
+    return reinterpret_cast<AnglePerfCounter *>(angle::perf::GetCounter(name));
+}
+
+int AnglePerfScopeBegin(AnglePerfSite *site)
+{
+    return angle::perf::ScopeBegin(reinterpret_cast<angle::perf::Site *>(site));
+}
+
+void AnglePerfScopeEnd(int token)
+{
+    angle::perf::ScopeEnd(token);
+}
+
+void AnglePerfCounterAdd(AnglePerfCounter *counter, uint64_t delta)
+{
+    if (counter == nullptr)
+    {
+        return;
+    }
+    auto *c = reinterpret_cast<angle::perf::Counter *>(counter);
+    c->value.fetch_add(delta, std::memory_order_relaxed);
+}
+
+void AnglePerfFrameBegin(const char *backendTag)
+{
+    angle::perf::FrameBegin(backendTag);
+}
+
+void AnglePerfFrameEnd(void)
+{
+    angle::perf::FrameEnd();
+}
+
+__attribute__((visibility("default"))) const AnglePerfApi *anglePerfGetApi(uint32_t callerSize)
+{
+    if (callerSize < sizeof(AnglePerfApi))
+    {
+        return nullptr;
+    }
+    static const AnglePerfApi kApi = {
+        static_cast<uint32_t>(sizeof(AnglePerfApi)),
+        AnglePerfInit,
+        AnglePerfReport,
+        AnglePerfShutdown,
+        AnglePerfGetSite,
+        AnglePerfGetCounter,
+        AnglePerfScopeBegin,
+        AnglePerfScopeEnd,
+        AnglePerfCounterAdd,
+        AnglePerfFrameBegin,
+        AnglePerfFrameEnd,
+    };
+    return &kApi;
+}
+
+}  // extern "C"
+
+#endif  // defined(ANGLE_ENABLE_PERF_TRACK)

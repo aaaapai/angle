@@ -2059,8 +2059,8 @@ Error Display::terminate(Thread *thread, TerminateReason terminateReason)
     // TODO(jmadill): Store Platform in Display and deinit here.
     ANGLEResetDisplayPlatform(this);
 
-#if defined(ANGLE_ENABLE_PERF_BENCHMARK)
-    // ReleaseBenchmark: print the summary when ANGLE is terminated instead of relying only on
+#if defined(ANGLE_ENABLE_PERF_TRACK)
+    // PerfTrack: print the summary when ANGLE is terminated instead of relying only on
     // process exit (Android apps may be killed without running atexit handlers). Report() is
     // idempotent.
     angle::perf::Report();

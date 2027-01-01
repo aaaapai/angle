@@ -3,7 +3,8 @@
 # ANGLE 本地/交叉构建（交互式）
 # 平台：android / ios / linux
 # 架构：arm64 / arm32 / x86 / x86_64
-# 模式：release / debug / fastdebug / release-benchmark
+# 模式：release / debug / fastdebug
+# 可选：设置 PERF_TRACK=true 或附带 --perf-track 启用性能追踪库 (perfetto + renderdoc)
 #
 # 与旧版 local_build.bash 的区别：
 #   * 不再使用 gclient / depot_tools / GN；
@@ -107,16 +108,25 @@ if [ $# -ge 1 ]; then
 else
   echo ""
   echo "选择构建模式:"
-  echo "  1) release   2) debug   3) fastdebug   4) release-benchmark"
-  echo "     (release-benchmark = release + 轻量性能追踪器，退出时输出汇总报告)"
+  echo "  1) release   2) debug   3) fastdebug"
   read -rp "输入编号 [1]: " _n
   MODE="${_n:-1}"
   case "$MODE" in
     1) MODE=release ;; 2) MODE=debug ;; 3) MODE=fastdebug ;;
-    4) MODE=release-benchmark ;;
-    release|debug|fastdebug|release-benchmark) ;;
+    release|debug|fastdebug) ;;
     *) echo "无效选项"; exit 1 ;;
   esac
+fi
+
+PERF_TRACK_FLAG=()
+while [ $# -ge 1 ]; do
+  case "$1" in
+    --perf-track) PERF_TRACK_FLAG=(--perf-track); shift ;;
+    *) echo "未知参数: $1"; exit 1 ;;
+  esac
+done
+if [ "${PERF_TRACK:-}" = "true" ] || [ "${PERF_TRACK:-}" = "1" ]; then
+  PERF_TRACK_FLAG=(--perf-track)
 fi
 
 OUT_DIR="${OUTPUT_ROOT}/${PLATFORM}-${ARCH}"
@@ -135,8 +145,15 @@ if [[ "$CONFIRM" =~ ^[Nn] ]]; then
   exit 0
 fi
 
-# ---------- 环境 ----------
-export PATH="$SCRIPT_DIR/depot_tools:$PATH"
+# ---------- 生成 CMakeLists（内部按需拉取依赖） ----------
+echo ">>> 生成 CMakeLists.txt..."
+mkdir -p "$OUT_DIR"
+SKIP_DEPS="$SKIP_DEPS" NDK_ROOT="$NDK_ROOT" ANGLE_LIBCXX_UNSTABLE="$ANGLE_LIBCXX_UNSTABLE" \
+  python3 scripts/gen_cmake.py \
+  --platform "$PLATFORM" --arch "$ARCH" --mode "$MODE" \
+  --libcxx-unstable "$ANGLE_LIBCXX_UNSTABLE" \
+  "${PERF_TRACK_FLAG[@]}" \
+  --out "$OUT_DIR/CMakeLists.txt"
 
 # ---------- 配置 ----------
 echo ">>> CMake 配置..."
@@ -149,9 +166,61 @@ if [ "$MODE" = "debug" ] || [ "$MODE" = "fastdebug" ]; then
   CMAKE_BUILD_TYPE=Debug
 fi
 
-if [ ! -f "$SCRIPT_DIR/.gclient" ]; then
-  echo ">>> 初始化 gclient..."
-  python3 scripts/bootstrap.py
+if [ "$PLATFORM" = "android" ]; then
+  ANDROID_STL="c++_static"
+  if grep -q '^# ANGLE_USE_CUSTOM_LIBCXX=1$' "$OUT_DIR/CMakeLists.txt"; then
+    ANDROID_STL="none"
+  fi
+  case "$ARCH" in
+    arm64)  ABI=arm64-v8a ;;
+    arm32)  ABI=armeabi-v7a ;;
+    x86)    ABI=x86 ;;
+    x86_64) ABI=x86_64 ;;
+  esac
+  cmake \
+    -DCMAKE_TOOLCHAIN_FILE="$NDK_ROOT/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI="$ABI" \
+    -DANDROID_PLATFORM=android-26 \
+    -DANDROID_STL="$ANDROID_STL" \
+    -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
+    -DANGLE_SRC_DIR="$SCRIPT_DIR" \
+    -DPERF_TRACK="$([ ${#PERF_TRACK_FLAG[@]} -gt 0 ] && echo ON || echo OFF)" \
+    -G Ninja ..
+elif [ "$PLATFORM" = "ios" ]; then
+  if [ "$ARCH" = "x86_64" ]; then
+    SDK_NAME=iphonesimulator
+  else
+    SDK_NAME=iphoneos
+  fi
+  SYSROOT="$(xcrun --sdk "$SDK_NAME" --show-sdk-path)"
+  cmake \
+    -DCMAKE_SYSTEM_NAME=iOS \
+    -DCMAKE_OSX_SYSROOT="$SYSROOT" \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+    -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
+    -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO \
+    -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
+    -DANGLE_SRC_DIR="$SCRIPT_DIR" \
+    -DPERF_TRACK="$([ ${#PERF_TRACK_FLAG[@]} -gt 0 ] && echo ON || echo OFF)" \
+    -G Ninja ..
+else
+  if [ "$PLATFORM" = "linux" ]; then
+    CLANG_BIN="${ANGLE_CLANG:-clang}"
+    CLANGXX_BIN="${ANGLE_CLANGXX:-clang++}"
+    if ! command -v "$CLANG_BIN" >/dev/null || ! command -v "$CLANGXX_BIN" >/dev/null; then
+      echo "Linux 构建仅支持 Clang/LLVM + llvm libc++，未找到 $CLANG_BIN / $CLANGXX_BIN"
+      exit 1
+    fi
+    COMPILER_ARGS=(-DCMAKE_C_COMPILER="$CLANG_BIN" -DCMAKE_CXX_COMPILER="$CLANGXX_BIN")
+  else
+    COMPILER_ARGS=()
+  fi
+  cmake \
+    -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
+    "${COMPILER_ARGS[@]}" \
+    -DANGLE_SRC_DIR="$SCRIPT_DIR" \
+    -DPERF_TRACK="$([ ${#PERF_TRACK_FLAG[@]} -gt 0 ] && echo ON || echo OFF)" \
+    -G Ninja ..
 fi
 
 echo ">>> gclient sync ..."
