@@ -11,6 +11,7 @@
 #    pragma allow_unsafe_libc_calls
 #endif
 
+#include <iostream>
 #include "gpu_info_util/SystemInfo_vulkan.h"
 
 #include <vulkan/vulkan.h>

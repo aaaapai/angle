@@ -7,6 +7,7 @@
 //    Implements the class methods for ShaderVk.
 //
 
+#include <iostream>
 #include "libANGLE/renderer/vulkan/ShaderVk.h"
 
 #include "common/debug.h"

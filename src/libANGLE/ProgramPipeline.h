@@ -11,6 +11,7 @@
 #ifndef LIBANGLE_PROGRAMPIPELINE_H_
 #define LIBANGLE_PROGRAMPIPELINE_H_
 
+#include <iostream>
 #include <memory>
 
 #include "common/angleutils.h"

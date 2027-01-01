@@ -10,6 +10,7 @@
 #    pragma allow_unsafe_buffers
 #endif
 
+#include <iostream>
 #include "libANGLE/renderer/vulkan/vk_helpers.h"
 
 #include "common/aligned_memory.h"

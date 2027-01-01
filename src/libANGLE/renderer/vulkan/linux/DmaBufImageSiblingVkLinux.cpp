@@ -10,6 +10,7 @@
 #    pragma allow_unsafe_buffers
 #endif
 
+#include <iostream>
 #include "libANGLE/renderer/vulkan/linux/DmaBufImageSiblingVkLinux.h"
 
 #include "common/linux/dma_buf_utils.h"

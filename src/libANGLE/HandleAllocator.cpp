@@ -7,6 +7,7 @@
 // HandleAllocator.cpp: Implements the gl::HandleAllocator class, which is used
 // to allocate GL handles.
 
+#include <iostream>
 #include "libANGLE/HandleAllocator.h"
 
 #include <algorithm>

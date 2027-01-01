@@ -11,6 +11,7 @@
 #    pragma allow_unsafe_buffers
 #endif
 
+#include <iostream>
 #include "libANGLE/renderer/renderer_utils.h"
 
 #include "common/base/anglebase/numerics/checked_math.h"

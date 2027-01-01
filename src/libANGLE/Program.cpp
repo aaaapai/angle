@@ -11,6 +11,7 @@
 #    pragma allow_unsafe_buffers
 #endif
 
+#include <iostream>
 #include "libANGLE/Program.h"
 
 #include <algorithm>

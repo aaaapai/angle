@@ -12,6 +12,7 @@
 #    pragma allow_unsafe_buffers
 #endif
 
+#include <iostream>
 #include "libANGLE/Shader.h"
 
 #include <functional>

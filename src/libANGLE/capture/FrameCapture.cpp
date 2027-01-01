@@ -11,6 +11,7 @@
 #    pragma allow_unsafe_buffers
 #endif
 
+#include <iostream>
 #include "libANGLE/capture/FrameCapture.h"
 
 #include <cerrno>

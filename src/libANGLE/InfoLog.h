@@ -9,6 +9,7 @@
 #ifndef LIBANGLE_INFOLOG_H_
 #define LIBANGLE_INFOLOG_H_
 
+#include <iostream>
 #include <string>
 
 namespace gl

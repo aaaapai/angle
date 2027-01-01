@@ -7,6 +7,7 @@
 //    Manages reference count of VkEvent and its associated functions.
 //
 
+#include <iostream>
 #include "libANGLE/renderer/vulkan/vk_ref_counted_event.h"
 #include "libANGLE/renderer/vulkan/vk_helpers.h"
 #include "libANGLE/renderer/vulkan/vk_renderer.h"

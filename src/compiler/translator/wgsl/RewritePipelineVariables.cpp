@@ -4,6 +4,7 @@
 // found in the LICENSE file.
 //
 
+#include <iostream>
 #include "compiler/translator/wgsl/RewritePipelineVariables.h"
 
 #include <string>

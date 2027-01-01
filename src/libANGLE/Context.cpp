@@ -7,6 +7,7 @@
 // Context.cpp: Implements the gl::Context class, managing all GL state and performing
 // rendering operations. It is the GLES2 specific implementation of EGLContext.
 
+#include <iostream>
 #include "common/entry_points_enum_autogen.h"
 #include "common/perf_tracker.h"
 #ifdef UNSAFE_BUFFERS_BUILD

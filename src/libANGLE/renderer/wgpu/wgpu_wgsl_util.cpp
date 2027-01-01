@@ -8,6 +8,7 @@
 #    pragma allow_unsafe_buffers
 #endif
 
+#include <iostream>
 #include "libANGLE/renderer/wgpu/wgpu_wgsl_util.h"
 
 #include <sstream>

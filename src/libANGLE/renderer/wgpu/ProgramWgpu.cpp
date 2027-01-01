@@ -11,6 +11,7 @@
 #    pragma allow_unsafe_buffers
 #endif
 
+#include <iostream>
 #include "libANGLE/renderer/wgpu/ProgramWgpu.h"
 
 #include "GLES2/gl2.h"

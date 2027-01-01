@@ -149,9 +149,14 @@ std::string DefaultReportPath()
 
 bool PerfettoDisabled()
 {
+    // Perfetto is opt-in.  Its in-process backend can crash or log noisy Android property
+    // failures during startup; the pure text report does not depend on it.
     const char *pf = getenv("ANGLE_PERF_PERFETTO");
-    return pf != nullptr &&
-           (strcmp(pf, "0") == 0 || strcmp(pf, "off") == 0 || strcmp(pf, "false") == 0);
+    if (pf == nullptr)
+    {
+        return true;
+    }
+    return !(strcmp(pf, "1") == 0 || strcmp(pf, "on") == 0 || strcmp(pf, "true") == 0);
 }
 
 struct ReportPaths

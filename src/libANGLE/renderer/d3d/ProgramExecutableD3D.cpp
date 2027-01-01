@@ -10,6 +10,7 @@
 #    pragma allow_unsafe_buffers
 #endif
 
+#include <iostream>
 #include "libANGLE/renderer/d3d/ProgramExecutableD3D.h"
 
 #include "common/bitset_utils.h"

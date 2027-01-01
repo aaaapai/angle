@@ -9,6 +9,7 @@
 #    pragma allow_unsafe_buffers
 #endif
 
+#include <iostream>
 #include <gmock/gmock.h>
 #include <vector>
 #include "common/debug.h"
