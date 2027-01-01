@@ -125,7 +125,7 @@ runs:
             fi
             [ -f "$NDK_ROOT/build/cmake/android.toolchain.cmake" ] || { echo "找不到 NDK: $NDK_ROOT" >&2; exit 1; }
             ANDROID_STL="c++_static"
-            if grep -q '^# ANGLE_USE_CUSTOM_LIBCXX=1$' "../CMakeLists.txt"; then
+            if grep -q '^# ANGLE_USE_CUSTOM_LIBCXX=1$' "$OUT/CMakeLists.txt"; then
               ANDROID_STL="none"
             fi
             cmake \
