@@ -164,7 +164,7 @@ ReportPaths ResolveReportPaths()
     if (explicitRep && (strcmp(env, "1") == 0 || strcmp(env, "stderr") == 0))
     {
         paths.textToStderr = true;
-        if (getenv("ANGLE_PERF_PERFETTO") != nullptr && !PerfettoDisabled())
+        if (!PerfettoDisabled())
         {
             paths.perfetto = "angle_perfetto_trace.pftrace";
         }
@@ -182,7 +182,7 @@ ReportPaths ResolveReportPaths()
         if (raw.empty())
         {
             paths.textToStderr = true;
-            if (getenv("ANGLE_PERF_PERFETTO") != nullptr && !PerfettoDisabled())
+            if (!PerfettoDisabled())
             {
                 paths.perfetto = "angle_perfetto_trace.pftrace";
             }
@@ -212,12 +212,7 @@ ReportPaths ResolveReportPaths()
         paths.perfetto = raw + ".pftrace";
     }
 
-    // An explicit ANGLE_PERF_REPORT keeps the old default (perfetto enabled); the implicit
-    // default report path only generates a perfetto trace when ANGLE_PERF_PERFETTO is requested.
-    const bool perfettoEnabled =
-        !PerfettoDisabled() &&
-        (explicitRep || getenv("ANGLE_PERF_PERFETTO") != nullptr);
-    if (!perfettoEnabled)
+    if (PerfettoDisabled())
     {
         paths.perfetto.clear();
     }
