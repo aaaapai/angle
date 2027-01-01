@@ -142,14 +142,34 @@ bool Pipeline::uses(const TVariable &var) const
                     return false;
             }
 
-        case Type::UniformBuffer:
+        case Type::InvocationComputeGlobals:
             switch (qualifier)
             {
-                case TQualifier::EvqBuffer:
+                case TQualifier::EvqNumWorkGroups:
+                case TQualifier::EvqWorkGroupID:
+                case TQualifier::EvqLocalInvocationID:
+                case TQualifier::EvqGlobalInvocationID:
+                case TQualifier::EvqLocalInvocationIndex:
                     return true;
                 default:
                     return false;
             }
+
+        case Type::UniformBuffer:
+            switch (qualifier)
+            {
+                case TQualifier::EvqBuffer:
+                    // Shader storage blocks are still interface blocks here and are lowered to
+                    // separate device buffer parameters by the ShaderStorageBlock pipeline.
+                    return nodeType.getBasicType() != TBasicType::EbtInterfaceBlock;
+                default:
+                    return false;
+            }
+        case Type::ShaderStorageBlock:
+            return qualifier == TQualifier::EvqBuffer &&
+                   nodeType.getBasicType() == TBasicType::EbtInterfaceBlock;
+        case Type::ComputeShared:
+            return qualifier == TQualifier::EvqShared;
         case Type::AngleUniforms:
             UNREACHABLE();  // globalInstanceVar should be non-null and thus never reach here.
             return false;
@@ -197,6 +217,12 @@ Name Pipeline::getStructTypeName(Variant variant) const
         case Type::InvocationFragmentGlobals:
             name = VARIANT_NAME(variant, "InvocationFragmentGlobals");
             break;
+        case Type::InvocationComputeGlobals:
+            name = VARIANT_NAME(variant, "InvocationComputeGlobals");
+            break;
+        case Type::ComputeShared:
+            name = VARIANT_NAME(variant, "ComputeShared");
+            break;
         case Type::Texture:
             name = VARIANT_NAME(variant, "TextureEnvs");
             break;
@@ -208,6 +234,10 @@ Name Pipeline::getStructTypeName(Variant variant) const
             break;
         case Type::UniformBuffer:
             name = VARIANT_NAME(variant, "UniformBuffer");
+            break;
+        case Type::ShaderStorageBlock:
+            name = VARIANT_NAME(variant, "ShaderStorageBlocks");
+            break;
     }
     return Name(name);
 }
@@ -247,6 +277,12 @@ Name Pipeline::getStructInstanceName(Variant variant) const
         case Type::InvocationFragmentGlobals:
             name = VARIANT_NAME(variant, "invocationFragmentGlobals");
             break;
+        case Type::InvocationComputeGlobals:
+            name = VARIANT_NAME(variant, "invocationComputeGlobals");
+            break;
+        case Type::ComputeShared:
+            name = VARIANT_NAME(variant, "computeShared");
+            break;
         case Type::Texture:
             name = VARIANT_NAME(variant, "textureEnvs");
             break;
@@ -258,6 +294,10 @@ Name Pipeline::getStructInstanceName(Variant variant) const
             break;
         case Type::UniformBuffer:
             name = VARIANT_NAME(variant, "uniformBuffer");
+            break;
+        case Type::ShaderStorageBlock:
+            name = VARIANT_NAME(variant, "shaderStorageBlocks");
+            break;
     }
     return Name(name);
 }
@@ -281,6 +321,7 @@ static bool AllowPadding(Pipeline::Type type)
         case Type::NonConstantGlobals:
         case Type::InvocationVertexGlobals:
         case Type::InvocationFragmentGlobals:
+        case Type::InvocationComputeGlobals:
             return true;
 
         case Type::UserUniforms:
@@ -288,6 +329,8 @@ static bool AllowPadding(Pipeline::Type type)
         case Type::Image:
         case Type::InstanceId:
         case Type::UniformBuffer:
+        case Type::ShaderStorageBlock:
+        case Type::ComputeShared:
             return false;
     }
 }
@@ -416,9 +459,12 @@ ModifyStructConfig Pipeline::externalStructModifyConfig() const
             break;
         case Type::InvocationVertexGlobals:
         case Type::InvocationFragmentGlobals:
+        case Type::InvocationComputeGlobals:
         case Type::Texture:
         case Type::Image:
         case Type::InstanceId:
+        case Type::ShaderStorageBlock:
+        case Type::ComputeShared:
             break;
     }
 
@@ -442,6 +488,9 @@ bool Pipeline::alwaysRequiresLocalVariableDeclarationInMain() const
         case Type::NonConstantGlobals:
         case Type::InvocationVertexGlobals:
         case Type::InvocationFragmentGlobals:
+        case Type::InvocationComputeGlobals:
+        case Type::ShaderStorageBlock:
+        case Type::ComputeShared:
         case Type::Texture:
         case Type::InstanceId:
             return true;
@@ -459,6 +508,9 @@ bool Pipeline::isPipelineOut() const
         case Type::NonConstantGlobals:
         case Type::InvocationVertexGlobals:
         case Type::InvocationFragmentGlobals:
+        case Type::InvocationComputeGlobals:
+        case Type::ShaderStorageBlock:
+        case Type::ComputeShared:
         case Type::Texture:
         case Type::Image:
         case Type::InstanceId:
@@ -480,12 +532,17 @@ AddressSpace Pipeline::externalAddressSpace() const
         case Type::NonConstantGlobals:
         case Type::InvocationVertexGlobals:
         case Type::InvocationFragmentGlobals:
+        case Type::InvocationComputeGlobals:
+        case Type::ShaderStorageBlock:
         case Type::Texture:
         case Type::Image:
         case Type::InstanceId:
         case Type::FragmentOut:
         case Type::VertexOut:
             return AddressSpace::Thread;
+
+        case Type::ComputeShared:
+            return AddressSpace::Threadgroup;
 
         case Type::UserUniforms:
         case Type::AngleUniforms:
@@ -506,7 +563,10 @@ bool PipelineStructs::matches(const TStructure &s, bool internal, bool external)
         nonConstantGlobals,
         invocationVertexGlobals,
         invocationFragmentGlobals,
+        invocationComputeGlobals,
         uniformBuffers,
+        shaderStorageBlocks,
+        computeShared,
         texture,
         instanceId,
     };

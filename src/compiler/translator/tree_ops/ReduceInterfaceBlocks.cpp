@@ -5,7 +5,6 @@
 //
 
 #include <algorithm>
-#include <unordered_map>
 
 #include <iostream>
 
@@ -15,6 +14,7 @@
 #include "compiler/translator/tree_ops/ReduceInterfaceBlocks.h"
 #include "compiler/translator/tree_ops/SeparateDeclarations.h"
 #include "compiler/translator/tree_util/IntermNode_util.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 
@@ -25,13 +25,19 @@ namespace
 
 class Reducer : public TIntermRebuild
 {
-    std::unordered_map<const TInterfaceBlock *, const TVariable *> mLiftedMap;
-    std::unordered_map<const TVariable *, const TVariable *> mInstanceMap;
+    angle::HashMap<const TInterfaceBlock *, const TVariable *> mLiftedMap;
+    angle::HashMap<const TInterfaceBlock *, const TVariable *> mStorageBlockMap;
+    angle::HashMap<const TVariable *, const TVariable *> mInstanceMap;
     InterfaceBlockInstanceVarNameGen &mInstanceVarNameGen;
+    const bool mReduceShaderStorageBlocks;
 
   public:
-    Reducer(TCompiler &compiler, InterfaceBlockInstanceVarNameGen &instanceVarNameGen)
-        : TIntermRebuild(compiler, true, false), mInstanceVarNameGen(instanceVarNameGen)
+    Reducer(TCompiler &compiler,
+            InterfaceBlockInstanceVarNameGen &instanceVarNameGen,
+            bool reduceShaderStorageBlocks)
+        : TIntermRebuild(compiler, true, false),
+          mInstanceVarNameGen(instanceVarNameGen),
+          mReduceShaderStorageBlocks(reduceShaderStorageBlocks)
     {}
 
     PreResult visitDeclarationPre(TIntermDeclaration &declNode) override
@@ -46,6 +52,33 @@ class Reducer : public TIntermRebuild
             const SymbolType symbolType = var.symbolType();
             if (const TInterfaceBlock *interfaceBlock = type.getInterfaceBlock())
             {
+                // Shader storage blocks are lowered directly by the MSL emitter
+                // (GenMetalTraverser::emitFunctionParameter emits `device T *p [[buffer(N)]]`).
+                // Leave their declarations untouched so they keep the EbtInterfaceBlock type the
+                // emitter looks for; reducing them would turn them into ordinary structs.
+                if (!mReduceShaderStorageBlocks && type.getQualifier() == TQualifier::EvqBuffer)
+                {
+                    if (symbolType != SymbolType::Empty)
+                    {
+                        return {declNode, VisitBits::Neither};
+                    }
+
+                    // An unnamed storage block still needs a named instance variable so member
+                    // references can be rewritten to EOpIndexDirectInterfaceBlock nodes.
+                    Name newInstanceVarName(mInstanceVarNameGen(), SymbolType::AngleInternal);
+                    TType *blockType =
+                        new TType(interfaceBlock, TQualifier::EvqBuffer, type.getLayoutQualifier());
+                    blockType->setMemoryQualifier(type.getMemoryQualifier());
+                    if (type.isArray())
+                    {
+                        blockType->makeArrays(type.getArraySizes());
+                    }
+                    auto *instanceVar = new TVariable(&mSymbolTable, newInstanceVarName.rawName(),
+                                                      blockType, newInstanceVarName.symbolType());
+                    mStorageBlockMap[interfaceBlock] = instanceVar;
+                    return {new TIntermDeclaration{new TIntermSymbol(instanceVar)},
+                            VisitBits::Neither};
+                }
                 const bool isEmptySymbol = symbolType == SymbolType::Empty;
                 Name newInstanceVarName =
                     isEmptySymbol ? Name(mInstanceVarNameGen(), SymbolType::AngleInternal)
@@ -92,6 +125,13 @@ class Reducer : public TIntermRebuild
         }
         if (const TInterfaceBlock *ib = var.getType().getInterfaceBlock())
         {
+            auto storageIt = mStorageBlockMap.find(ib);
+            if (storageIt != mStorageBlockMap.end())
+            {
+                return *AccessFieldOfNamedInterfaceBlock(
+                    storageIt->second,
+                    static_cast<int>(var.getType().getInterfaceBlockFieldIndex()));
+            }
             auto it = mLiftedMap.find(ib);
             if (it != mLiftedMap.end())
             {
@@ -108,13 +148,18 @@ class Reducer : public TIntermRebuild
 
 bool sh::ReduceInterfaceBlocks(TCompiler &compiler,
                                TIntermBlock &root,
-                               InterfaceBlockInstanceVarNameGen nameGen)
+                               InterfaceBlockInstanceVarNameGen nameGen,
+                               bool reduceShaderStorageBlocks)
 {
-    Reducer reducer(compiler, nameGen);
+    Reducer reducer(compiler, nameGen, reduceShaderStorageBlocks);
     if (!reducer.rebuildRoot(root))
     {
         return false;
     }
+
+    // Shader storage blocks are intentionally left unreduced (see visitDeclarationPre) so they
+    // keep their EbtInterfaceBlock type.  GenMetalTraverser::emitFunctionParameter lowers them
+    // directly to `device T *p [[buffer(N)]]`.  Do not fail here.
 
     if (!SeparateDeclarations(compiler, root, false))
     {

@@ -26,7 +26,7 @@
 
 // Version number for shader translation API.
 // It is incremented every time the API changes.
-#define ANGLE_SH_VERSION 447
+#define ANGLE_SH_VERSION 449
 
 enum ShShaderSpec
 {
@@ -91,6 +91,10 @@ struct ShCompileOptionsMetal
     int UBOArgumentBufferBindingIndex = 0;
     // First buffer binding index available for compute shader SSBOs:
     int ssboBindingIndexStart = 0;
+    // Dedicated buffer binding index used for the emulated atomic counter block:
+    int atomicCounterBindingIndex = 0;
+    // Dedicated buffer binding index used for the SSBO length array backing array.length():
+    int ssboLengthBindingIndex = 0;
 
     // Emulate sample_compare with gradients in shadow textureGrad functions by converting the
     // gradients to an explicit level of detail.
@@ -132,6 +136,8 @@ enum class ShPixelLocalStorageFormat : uint8_t
     R32F,
     R32I,
     R32UI,
+    RG16F,
+    RG32UI,
 };
 
 // For ANGLE_shader_pixel_local_storage.
@@ -338,6 +344,10 @@ struct ShCompileOptions
     // implemented for the Vulkan backend.
     uint64_t addAdvancedBlendEquationsEmulation : 1;
 
+    // This flag indicates whether GL_EXT_blend_func_extended dual-source blending should be
+    // emulated.  Currently only implemented for the Vulkan backend.
+    uint64_t addDualSourceBlendingEmulation : 1;
+
     // Don't use loops to initialize uninitialized variables. Only has an effect if some kind of
     // variable initialization is turned on.
     uint64_t dontUseLoopsToInitializeVariables : 1;
@@ -448,6 +458,10 @@ struct ShCompileOptions
     // Use an integer uniform to pass a bitset of enabled clip distances.
     uint64_t emulateClipDistanceState : 1;
 
+    // Emulate gl_ClipDistance/gl_CullDistance with regular varyings and fragment shader discard.
+    // Used by the Vulkan backend when the physical device does not support clip/cull distances.
+    uint64_t emulateClipCullDistance : 1;
+
     // Use a uniform to emulate GL_CLIP_ORIGIN_EXT state.
     uint64_t emulateClipOrigin : 1;
 
@@ -478,6 +492,10 @@ struct ShCompileOptions
 
     // Emulate r32f image with an r32ui image
     uint64_t emulateR32fImageAtomicExchange : 1;
+
+    // Emulate linear-filtered depth compare sampling (shadow PCF) in the shader when the
+    // hardware/driver corrupts Vulkan linear filtering on D32 depth compare samplers.
+    uint64_t emulateDepthCompareLinear : 1;
 
     // Rewrite for and while loops to loop normal form.
     uint64_t simplifyLoopConditions : 1;
@@ -623,10 +641,7 @@ struct ShBuiltInResources
     int ANDROID_extension_pack_es31a;
     int KHR_blend_equation_advanced;
 
-    // Set to 1 to enable replacing GL_EXT_draw_buffers #extension directives
-    // with GL_NV_draw_buffers in ESSL output. This flag can be used to emulate
-    // EXT_draw_buffers by using it in combination with GLES3.0 glDrawBuffers
-    // function. This applies to Tegra K1 devices.
+    // Unused, kept temporarily while Chromium's gles2_cmd_decoder still sets it.
     int NV_draw_buffers;
 
     // Unused, highp support is always assumed.
@@ -1131,6 +1146,7 @@ enum ReservedIds
     kIdIVec2,
     kIdIVec4,
     kIdUint,
+    kIdBool,
 
     // Common constants
     kIdIntZero,
@@ -1214,6 +1230,11 @@ enum ReservedIds
     kIdFloat16Mat3,
     kIdFloat16Mat4,
 
+    // Varyings used to emulate gl_ClipDistance/gl_CullDistance when the device lacks support for
+    // them.  Each is a vec4[2] (8 distances packed in two vectors).
+    kIdEmulatedClipDistance,
+    kIdEmulatedCullDistance,
+
     kIdFirstUnreserved,
 };
 }  // namespace spirv
@@ -1227,7 +1248,8 @@ enum ReservedIds
 // - 1 bit for whether alpha to coverage is enabled
 // - 1 bit for whether the framebuffer is layered
 // - 2 bits for the last pre-rasterization shader stage
-// - 7 bits unused
+// - 1 bit for whether shadow compare sampling should emulate linear filtering in the shader
+// - 6 bits unused
 constexpr uint32_t kDriverUniformsMiscSwapXYMask                  = 0x1;
 constexpr uint32_t kDriverUniformsMiscAdvancedBlendEquationOffset = 1;
 constexpr uint32_t kDriverUniformsMiscAdvancedBlendEquationMask   = 0x1F;
@@ -1243,6 +1265,38 @@ constexpr uint32_t kDriverUniformsMiscLayeredFramebufferOffset    = 22;
 constexpr uint32_t kDriverUniformsMiscLayeredFramebufferMask      = 0x1;
 constexpr uint32_t kDriverUniformsMiscLastPreRasterizationStageOffset = 23;
 constexpr uint32_t kDriverUniformsMiscLastPreRasterizationStageMask   = 0x3;
+constexpr uint32_t kDriverUniformsMiscShadowCompareLinearOffset      = 25;
+constexpr uint32_t kDriverUniformsMiscShadowCompareLinearMask        = 0x1;
+
+// Packing information for the driver uniform's dual-source blending field.  The field is used to
+// emulate GL_EXT_blend_func_extended dual-source blending when the backend does not support the
+// Vulkan dualSrcBlend feature:
+// - 5 bits for the source RGB blend factor
+// - 5 bits for the destination RGB blend factor
+// - 5 bits for the source alpha blend factor
+// - 5 bits for the destination alpha blend factor
+// - 3 bits for the RGB blend equation
+// - 3 bits for the alpha blend equation
+// - 1 bit for whether dual-source blending is enabled
+//
+// The blend factors are encoded with the values of gl::BlendFactorType and the blend equations
+// with the values of gl::BlendEquationType.
+constexpr uint32_t kDriverUniformsDualSourceSrcColorFactorOffset  = 0;
+constexpr uint32_t kDriverUniformsDualSourceSrcColorFactorMask    = 0x1F;
+constexpr uint32_t kDriverUniformsDualSourceDstColorFactorOffset  = 5;
+constexpr uint32_t kDriverUniformsDualSourceDstColorFactorMask    = 0x1F;
+constexpr uint32_t kDriverUniformsDualSourceSrcAlphaFactorOffset  = 10;
+constexpr uint32_t kDriverUniformsDualSourceSrcAlphaFactorMask    = 0x1F;
+constexpr uint32_t kDriverUniformsDualSourceDstAlphaFactorOffset  = 15;
+constexpr uint32_t kDriverUniformsDualSourceDstAlphaFactorMask    = 0x1F;
+constexpr uint32_t kDriverUniformsDualSourceColorEquationOffset   = 20;
+constexpr uint32_t kDriverUniformsDualSourceColorEquationMask     = 0x7;
+constexpr uint32_t kDriverUniformsDualSourceAlphaEquationOffset   = 23;
+constexpr uint32_t kDriverUniformsDualSourceAlphaEquationMask     = 0x7;
+constexpr uint32_t kDriverUniformsDualSourceEnabledOffset         = 26;
+constexpr uint32_t kDriverUniformsDualSourceEnabledMask           = 0x1;
+constexpr uint32_t kDriverUniformsDualSourceEnabledBit =
+    0x1u << kDriverUniformsDualSourceEnabledOffset;
 
 // Values of the last pre-rasterization stage field of the driver uniform's misc field.  Only the
 // gl_ClipDistance output of the last pre-rasterization stage is clipped against; the values written

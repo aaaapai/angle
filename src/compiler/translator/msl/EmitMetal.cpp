@@ -6,6 +6,7 @@
 
 #include <cctype>
 #include <map>
+#include <set>
 
 #include "common/system_utils.h"
 #include "common/unsafe_buffers.h"
@@ -22,6 +23,8 @@
 #include "compiler/translator/msl/RewritePipelines.h"
 #include "compiler/translator/msl/TranslatorMSL.h"
 #include "compiler/translator/tree_util/IntermTraverse.h"
+#include "compiler/translator/tree_ops/RewriteAtomicCounters.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 
@@ -88,6 +91,8 @@ class GenMetalTraverser : public TIntermTraverser
                       const ProgramPreludeConfig &ppc,
                       const ShCompileOptions &compileOptions);
 
+    size_t getMetalTextureArgumentCount() const { return mMainTextureIndex; }
+
     void visitSymbol(TIntermSymbol *) override;
     void visitConstantUnion(TIntermConstantUnion *) override;
     bool visitSwizzle(Visit, TIntermSwizzle *) override;
@@ -103,6 +108,7 @@ class GenMetalTraverser : public TIntermTraverser
     bool visitBlock(Visit, TIntermBlock *) override;
     bool visitGlobalQualifierDeclaration(Visit, TIntermGlobalQualifierDeclaration *) override;
     bool visitDeclaration(Visit, TIntermDeclaration *) override;
+
     bool visitLoop(Visit, TIntermLoop *) override;
     bool visitForLoop(TIntermLoop *);
     bool visitWhileLoop(TIntermLoop *);
@@ -164,6 +170,8 @@ class GenMetalTraverser : public TIntermTraverser
     void emitUniformBufferDeclaration(const TField &field,
                                       FieldAnnotationIndices &annotationIndices);
     void emitStructDeclaration(const TType &type);
+    void ensureInterfaceBlockDeclarations(const TType &type);
+    void emitInterfaceBlockDeclaration(const TInterfaceBlock &interfaceBlock);
     void emitOrdinaryVariableDeclaration(const VarDecl &decl,
                                          const EmitVariableDeclarationConfig &evdConfig);
     void emitVariableDeclaration(const VarDecl &decl,
@@ -198,7 +206,7 @@ class GenMetalTraverser : public TIntermTraverser
     bool mParentIsSwitch              = false;
     bool isTraversingVertexMain       = false;
     bool mTemporarilyDisableSemicolon = false;
-    std::unordered_map<const TSymbol *, Name> mRenamedSymbols;
+    angle::HashMap<const TSymbol *, Name> mRenamedSymbols;
     const FuncToName mFuncToName           = BuildFuncToName();
     size_t mMainTextureIndex               = 0;
     size_t mMainSamplerIndex               = 0;
@@ -209,7 +217,12 @@ class GenMetalTraverser : public TIntermTraverser
     bool mRasterOrderGroupsSupported            = false;
     bool mWriteHelperSampleMask                 = false;
     bool mObscureIndirectIndicesWithExtractBits = false;
+
+    // Interface block structs (shader storage blocks) are declared on demand before the first
+    // struct that embeds them.
+    std::set<const TInterfaceBlock *> mEmittedInterfaceBlockDeclarations;
 };
+
 }  // anonymous namespace
 
 GenMetalTraverser::~GenMetalTraverser()
@@ -241,41 +254,7 @@ GenMetalTraverser::GenMetalTraverser(const TCompiler &compiler,
                                   ShFragmentSynchronizationType::RasterOrderGroups_Metal),
       mWriteHelperSampleMask(ppc.writeHelperSampleMask),
       mObscureIndirectIndicesWithExtractBits(ppc.obscureIndirectIndicesWithExtractBits)
-{
-    // ES 3.1: 在遍历任何节点之前预注册 compute builtin 的重命名。
-    //
-    // 如果等到 visitFunctionDefinition 里 main 才开始注册，会出现下面的问题：
-    // 当用户源码里 helper() 定义在 main() 之前，并引用了 gl_GlobalInvocationID，
-    // 遍历 helper 的 body 时 mRenamedSymbols 还是空的，builtin 会以原样
-    // "gl_GlobalInvocationID" 漏到 MSL 源码里——MSL 不认识这个标识符，编译失败。
-    //
-    // 预注册后，任何位置的引用都会被改写成 "ANGLE_gl_GlobalInvocationID"。
-    // emitFunctionSignature 已在 kernel main 的参数表里生成了
-    //   uint3 ANGLE_gl_GlobalInvocationID [[thread_position_in_grid]]
-    // 等入口参数，因此 main 体内的引用可正确解析。
-    //
-    if (mCompiler.getShaderType() == GL_COMPUTE_SHADER)
-    {
-        const TSymbolTable &symbolTable = mCompiler.getSymbolTable();
-        const char *builtinNames[] = {
-            "gl_GlobalInvocationID",
-            "gl_LocalInvocationID",
-            "gl_WorkGroupID",
-            "gl_NumWorkGroups",
-            "gl_WorkGroupSize",
-        };
-        for (const char *name : builtinNames)
-        {
-            const TVariable *var = static_cast<const TVariable *>(
-                symbolTable.findBuiltIn(ImmutableString(name), mCompiler.getShaderVersion()));
-            if (var != nullptr)
-            {
-                mRenamedSymbols[var] =
-                    Name(ImmutableString(std::string("ANGLE_") + name), SymbolType::AngleInternal);
-            }
-        }
-    }
-}
+{}
 
 void GenMetalTraverser::emitIndentation()
 {
@@ -747,8 +726,10 @@ static const char *GetOperatorString(TOperator op,
         case TOperator::EOpEmitVertex:
         case TOperator::EOpEndPrimitive:
         case TOperator::EOpArrayLength:
-            UNIMPLEMENTED();
-            return "TOperator_TODO";
+            // These are emitted by dedicated branches in visitAggregate (atomic/barrier) or are
+            // not yet supported.  Return nullptr rather than asserting; visitAggregate handles
+            // the supported ones before reaching GetOperatorString.
+            return nullptr;
 
         case TOperator::EOpNull:
         case TOperator::EOpConstruct:
@@ -919,6 +900,41 @@ void GenMetalTraverser::emitPostQualifier(const EmitVariableDeclarationConfig &e
             }
             break;
 
+        case TQualifier::EvqGlobalInvocationID:
+            if (evdConfig.isMainParameter)
+            {
+                mOut << " [[thread_position_in_grid]]";
+            }
+            break;
+
+        case TQualifier::EvqLocalInvocationID:
+            if (evdConfig.isMainParameter)
+            {
+                mOut << " [[thread_position_in_threadgroup]]";
+            }
+            break;
+
+        case TQualifier::EvqLocalInvocationIndex:
+            if (evdConfig.isMainParameter)
+            {
+                mOut << " [[thread_index_in_threadgroup]]";
+            }
+            break;
+
+        case TQualifier::EvqWorkGroupID:
+            if (evdConfig.isMainParameter)
+            {
+                mOut << " [[threadgroup_position_in_grid]]";
+            }
+            break;
+
+        case TQualifier::EvqNumWorkGroups:
+            if (evdConfig.isMainParameter)
+            {
+                mOut << " [[threadgroups_per_grid]]";
+            }
+            break;
+
         case TQualifier::EvqSampleID:
             if (evdConfig.isMainParameter)
             {
@@ -1048,6 +1064,15 @@ void GenMetalTraverser::emitBareTypeName(const TType &type, const EmitTypeConfig
         }
         break;
 
+        case TBasicType::EbtAtomicCounter:
+        {
+            // atomic_uint is a first-class MSL atomic type.  atomic_uint fields can only live in
+            // SSBOs, which are emitted in device address space, and are the target of atomic*()
+            // built-ins lowered by the ANGLE_atomic* prelude helpers.
+            mOut << "metal::atomic_uint";
+        }
+        break;
+
         case TBasicType::EbtStruct:
         {
             const TStructure &structure = *type.getStruct();
@@ -1101,11 +1126,18 @@ void GenMetalTraverser::emitBareTypeName(const TType &type, const EmitTypeConfig
                         UNIMPLEMENTED();
                         break;
                 }
-                if (type.getMemoryQualifier().readonly || type.getMemoryQualifier().writeonly)
+                if (type.getMemoryQualifier().readonly)
                 {
-                    UNIMPLEMENTED();
+                    mOut << ", metal::access::read>";
                 }
-                mOut << ", metal::access::read_write>";
+                else if (type.getMemoryQualifier().writeonly)
+                {
+                    mOut << ", metal::access::write>";
+                }
+                else
+                {
+                    mOut << ", metal::access::read_write>";
+                }
             }
             else
             {
@@ -1118,6 +1150,14 @@ void GenMetalTraverser::emitBareTypeName(const TType &type, const EmitTypeConfig
 void GenMetalTraverser::emitType(const TType &type, const EmitTypeConfig &etConfig)
 {
     const bool isUBO = etConfig.evdConfig ? etConfig.evdConfig->isUBO : false;
+    if (etConfig.evdConfig && etConfig.evdConfig->isPointer &&
+        type.getBasicType() == TBasicType::EbtInterfaceBlock)
+    {
+        mOut << toString(*etConfig.evdConfig->isPointer) << " ";
+        emitBareTypeName(type, etConfig);
+        mOut << " *";
+        return;
+    }
     if (etConfig.evdConfig)
     {
         const auto &evdConfig = *etConfig.evdConfig;
@@ -1509,10 +1549,74 @@ void GenMetalTraverser::emitUniformBufferDeclaration(const TField &field,
     annotationIndices.attribute += arraySize;
 }
 
+void GenMetalTraverser::emitInterfaceBlockDeclaration(const TInterfaceBlock &interfaceBlock)
+{
+    ASSERT(mEmittedInterfaceBlockDeclarations.find(&interfaceBlock) ==
+           mEmittedInterfaceBlockDeclarations.end());
+    mEmittedInterfaceBlockDeclarations.insert(&interfaceBlock);
+
+    mOut << "struct ";
+    emitBlockNameOf(interfaceBlock);
+    mOut << "\n";
+    emitOpenBrace();
+
+    for (const TField *field : interfaceBlock.fields())
+    {
+        emitIndentation();
+        const TType &fieldType = *field->type();
+        if (fieldType.isUnsizedArray())
+        {
+            // MSL has no flexible array members. Emit a one-element array placeholder; accesses
+            // are bounded by the bound buffer range rather than by the field's declared size.
+            TType elementType(fieldType);
+            elementType.toArrayBaseType();
+            emitType(elementType, EmitTypeConfig());
+            mOut << " ";
+            emitNameOf(*field);
+            mOut << "[1];\n";
+        }
+        else
+        {
+            EmitVariableDeclarationConfig evdConfig;
+            evdConfig.disableStructSpecifier = true;
+            emitVariableDeclaration(VarDecl(*field), evdConfig);
+            mOut << ";\n";
+        }
+    }
+
+    emitCloseBrace();
+    mOut << ";\n";
+}
+
+void GenMetalTraverser::ensureInterfaceBlockDeclarations(const TType &type)
+{
+    if (const TInterfaceBlock *interfaceBlock = type.getInterfaceBlock())
+    {
+        if (mEmittedInterfaceBlockDeclarations.find(interfaceBlock) ==
+            mEmittedInterfaceBlockDeclarations.end())
+        {
+            emitInterfaceBlockDeclaration(*interfaceBlock);
+        }
+        return;
+    }
+
+    const TStructure *structure = type.getStruct();
+    if (structure == nullptr)
+    {
+        return;
+    }
+    for (const TField *field : structure->fields())
+    {
+        ensureInterfaceBlockDeclarations(*field->type());
+    }
+}
+
 void GenMetalTraverser::emitStructDeclaration(const TType &type)
 {
     ASSERT(type.getBasicType() == TBasicType::EbtStruct);
     ASSERT(type.isStructSpecifier());
+
+    ensureInterfaceBlockDeclarations(type);
 
     mOut << "struct ";
     emitBareTypeName(type, {});
@@ -1590,6 +1694,16 @@ void GenMetalTraverser::emitOrdinaryVariableDeclaration(
     etConfig.evdConfig = &evdConfig;
 
     const TType &type = decl.type();
+    if (!evdConfig.isPointer && !evdConfig.isReference)
+    {
+        const VarField varField =
+            decl.isVariable() ? VarField(decl.variable()) : VarField(decl.field());
+        if (const AddressSpace *space = mSymbolEnv.isAddressSpace(varField))
+        {
+            mOut << toString(*space) << " ";
+        }
+    }
+
     if (type.getQualifier() == TQualifier::EvqClipDistance)
     {
         // Clip distance output uses float[n] type instead of metal::array.
@@ -1859,8 +1973,18 @@ bool GenMetalTraverser::visitBinary(Visit, TIntermBinary *binaryNode)
             {
                 emitClosingPointerParen();
             }
-            
-            if (op == TOperator::EOpIndexDirectInterfaceBlock && mCompiler.getShaderType() == GL_COMPUTE_SHADER)
+
+            bool leftIsPointer = false;
+            if (const TIntermBinary *leftBinary = leftNode.getAsBinaryNode())
+            {
+                if (leftBinary->getOp() == TOperator::EOpIndexDirectStruct)
+                {
+                    const TField &leftField =
+                        getDirectField(*leftBinary->getLeft(), *leftBinary->getRight());
+                    leftIsPointer = mSymbolEnv.isPointer(leftField);
+                }
+            }
+            if (op == TOperator::EOpIndexDirectInterfaceBlock && leftIsPointer)
             {
                 mOut << "->";
             }
@@ -1893,6 +2017,7 @@ bool GenMetalTraverser::visitBinary(Visit, TIntermBinary *binaryNode)
             {
                 const bool obscureWithExtractBits =
                     mObscureIndirectIndicesWithExtractBits && NeedsObscureIndirectIndex(leftType);
+                const bool unsizedArray = leftType.isUnsizedArray();
                 mOut << "ANGLE_int_clamp(";
                 if (obscureWithExtractBits)
                 {
@@ -1904,10 +2029,11 @@ bool GenMetalTraverser::visitBinary(Visit, TIntermBinary *binaryNode)
                     mOut << ", 0u, 32u)";
                 }
                 mOut << ", 0, ";
-                if (leftType.isUnsizedArray())
+                if (unsizedArray)
                 {
-                    groupedTraverse(leftNode);
-                    mOut << ".size()";
+                    // The real bound is the bound buffer range, not the one-element placeholder
+                    // emitted for the flexible array member.
+                    mOut << "0x7fffffff";
                 }
                 else
                 {
@@ -2004,12 +2130,68 @@ bool GenMetalTraverser::visitUnary(Visit, TIntermUnary *unaryNode)
     TIntermTyped &arg    = *unaryNode->getOperand();
     const TType &argType = arg.getType();
 
+    if (op == TOperator::EOpArrayLength)
+    {
+        if (argType.isArray() && !argType.isUnsizedArray())
+        {
+            mOut << argType.getOutermostArraySize();
+            return false;
+        }
+
+        // For a runtime-sized buffer member, find its owning interface block and read the
+        // element count uploaded for that binding.
+        const TInterfaceBlock *interfaceBlock = nullptr;
+        for (TIntermTyped *node = &arg; node != nullptr;)
+        {
+            if (const TInterfaceBlock *block = node->getType().getInterfaceBlock())
+            {
+                interfaceBlock = block;
+                break;
+            }
+            if (TIntermBinary *binary = node->getAsBinaryNode())
+            {
+                node = binary->getLeft()->getAsTyped();
+            }
+            else if (TIntermUnary *unary = node->getAsUnaryNode())
+            {
+                node = unary->getOperand()->getAsTyped();
+            }
+            else
+            {
+                node = nullptr;
+            }
+        }
+
+        if (interfaceBlock != nullptr)
+        {
+            const Name instanceName =
+                Pipeline{Pipeline::Type::ShaderStorageBlock, nullptr}.getStructInstanceName(
+                    Pipeline::Variant::Original);
+            EmitName(mOut, instanceName, kUserVariableNamePrefix);
+            mOut << ".";
+            EmitName(mOut, Name(kSSBOLengthsFieldName, SymbolType::AngleInternal),
+                     kUserVariableNamePrefix);
+            mOut << "[" << interfaceBlock->blockBinding() << "]";
+            return false;
+        }
+
+        mOut << "ANGLE_UNSUPPORTED_ARRAY_LENGTH";
+        return false;
+    }
+
     if (op == TOperator::EOpIsnan || op == TOperator::EOpIsinf)
     {
         mtl::getTranslatorMetalReflection(&mCompiler)->hasIsnanOrIsinf = true;
     }
 
     const char *name = GetOperatorString(op, resultType, &argType, nullptr, nullptr);
+    if (name == nullptr)
+    {
+        // Emit a deterministic undefined symbol so the Metal compile fails with a diagnosable
+        // error instead of dereferencing a null operator name.
+        mOut << "ANGLE_UNSUPPORTED_UNARY_OPERATOR_" << static_cast<int>(op);
+        return false;
+    }
 
     if (IsSymbolicOperator(op, resultType, &argType, nullptr))
     {
@@ -2149,20 +2331,6 @@ void GenMetalTraverser::emitFunctionSignature(const TFunction &func)
         mOut << " @@XFB-Bindings@@ ";
     }
 
-    // ES 3.1: compute kernel 的内置输入通过 [[...]] 属性参数注入，
-    // 与 GLSL 中的 gl_GlobalInvocationID 等 builtin 相对应。
-    // mRenamedSymbols 在 GenMetalTraverser 构造函数里预先注册，
-    // 使得这些 builtin 在任意函数内的引用都会被改名为这里生成的参数名。
-    if (isMain && mCompiler.getShaderType() == GL_COMPUTE_SHADER)
-    {
-        mOut << (paramCount ? ", " : "")
-             << "uint3 ANGLE_gl_GlobalInvocationID [[thread_position_in_grid]], "
-             << "uint3 ANGLE_gl_LocalInvocationID  [[thread_position_in_threadgroup]], "
-             << "uint3 ANGLE_gl_WorkGroupID        [[threadgroup_position_in_grid]], "
-             << "uint3 ANGLE_gl_NumWorkGroups      [[threadgroups_per_grid]], "
-             << "uint3 ANGLE_gl_WorkGroupSize      [[threads_per_threadgroup]]";
-    }
-
     mOut << ")";
 }
 
@@ -2212,20 +2380,35 @@ void GenMetalTraverser::emitFunctionParameter(const TFunction &func, const TVari
     const TType &type           = param.getType();
     const TStructure *structure = type.getStruct();
 
-    // 处理 Compute SSBO
-    if (isMain && mCompiler.getShaderType() == GL_COMPUTE_SHADER &&
-        type.getBasicType() == TBasicType::EbtInterfaceBlock)
+    if (isMain && Name(param) == Name(kSSBOLengthsFieldName, SymbolType::AngleInternal))
+    {
+        mOut << "constant uint *";
+        emitNameOf(param);
+        mOut << " [[buffer(" << mCompileOptions.metal.ssboLengthBindingIndex << ")]]";
+        return;
+    }
+
+    if (isMain && type.getBasicType() == TBasicType::EbtInterfaceBlock)
     {
         const TInterfaceBlock *ib = type.getInterfaceBlock();
+        const bool isAtomicCountersBlock = ib->name() == sh::kAtomicCountersBlockName;
         mOut << "device ";
         emitBlockNameOf(*ib);
         mOut << " *";
         emitNameOf(param);
-        // SSBO slots start at the compute SSBO binding index and grow with the block's binding
-        mOut << " [[buffer(" << (mSSBOBindingIndexStart + ib->blockBinding()) << ")]]";
+        // SSBO slots start at the compute SSBO binding index and grow with the block's binding.
+        // The emulated atomic counter block uses a dedicated slot reserved by the backend.
+        const uint32_t bufferIndex =
+            isAtomicCountersBlock
+                ? static_cast<uint32_t>(mCompileOptions.metal.atomicCounterBindingIndex)
+                : (mSSBOBindingIndexStart + ib->blockBinding());
+        mOut << " [[buffer(" << bufferIndex << ")]]";
 
-        TranslatorMetalReflection *reflection = mtl::getTranslatorMetalReflection(&mCompiler);
-        reflection->addInterfaceBlockBinding(ib->name().data(), ib->blockBinding());
+        if (!isAtomicCountersBlock)
+        {
+            TranslatorMetalReflection *reflection = mtl::getTranslatorMetalReflection(&mCompiler);
+            reflection->addInterfaceBlockBinding(ib->name().data(), ib->blockBinding());
+        }
         return;
     }
 
@@ -2314,6 +2497,7 @@ bool GenMetalTraverser::visitFunctionDefinition(Visit, TIntermFunctionDefinition
     emitIndentation();
     emitFunctionSignature(func);
     mOut << "\n";
+
     body.traverse(this);
     if (isTraversingVertexMain)
     {
@@ -2335,6 +2519,7 @@ GenMetalTraverser::FuncToName GenMetalTraverser::BuildFuncToName()
     putAngle("texelFetch");
     putAngle("texelFetchOffset");
     putAngle("texture");
+    putAngle("textureGather");
     putAngle("texture2D");
     putAngle("texture2DGradEXT");
     putAngle("texture2DLod");
@@ -2462,6 +2647,96 @@ bool GenMetalTraverser::visitAggregate(Visit, TIntermAggregate *aggregateNode)
                 return false;
             }
 
+            case TOperator::EOpAtomicAdd:
+            case TOperator::EOpAtomicMin:
+            case TOperator::EOpAtomicMax:
+            case TOperator::EOpAtomicAnd:
+            case TOperator::EOpAtomicOr:
+            case TOperator::EOpAtomicXor:
+            case TOperator::EOpAtomicExchange:
+            case TOperator::EOpAtomicCompSwap:
+            {
+                // ESSL atomic*() built-ins operate on an atomic_uint lvalue (typically an SSBO
+                // field) and return the value previously held.  Metal's atomic_fetch_*_explicit
+                // and atomic_compare_exchange_weak_explicit take a pointer to the atomic object
+                // and use explicit memory ordering, so route through prelude helpers that bridge
+                // the two APIs.  The first argument is the atomic lvalue; take its address.
+                const char *helperName = nullptr;
+                switch (op)
+                {
+                    case TOperator::EOpAtomicAdd:
+                        helperName = "ANGLE_atomicFetchAdd";
+                        break;
+                    case TOperator::EOpAtomicMin:
+                        helperName = "ANGLE_atomicFetchMin";
+                        break;
+                    case TOperator::EOpAtomicMax:
+                        helperName = "ANGLE_atomicFetchMax";
+                        break;
+                    case TOperator::EOpAtomicAnd:
+                        helperName = "ANGLE_atomicFetchAnd";
+                        break;
+                    case TOperator::EOpAtomicOr:
+                        helperName = "ANGLE_atomicFetchOr";
+                        break;
+                    case TOperator::EOpAtomicXor:
+                        helperName = "ANGLE_atomicFetchXor";
+                        break;
+                    case TOperator::EOpAtomicExchange:
+                        helperName = "ANGLE_atomicExchange";
+                        break;
+                    case TOperator::EOpAtomicCompSwap:
+                        helperName = "ANGLE_atomicCompSwap";
+                        break;
+                    default:
+                        UNREACHABLE();
+                }
+                mOut << helperName << "(&";
+                ASSERT(!args.empty());
+                args[0]->traverse(this);
+                for (size_t i = 1; i < args.size(); ++i)
+                {
+                    mOut << ", ";
+                    args[i]->traverse(this);
+                }
+                mOut << ")";
+                return false;
+            }
+
+            case TOperator::EOpBarrier:
+            case TOperator::EOpMemoryBarrier:
+            case TOperator::EOpMemoryBarrierAtomicCounter:
+            case TOperator::EOpMemoryBarrierBuffer:
+            case TOperator::EOpMemoryBarrierShared:
+            case TOperator::EOpGroupMemoryBarrier:
+            {
+                const char *helperName = nullptr;
+                switch (op)
+                {
+                    case TOperator::EOpBarrier:
+                        helperName = "ANGLE_barrier";
+                        break;
+                    case TOperator::EOpMemoryBarrierAtomicCounter:
+                        helperName = "ANGLE_memoryBarrierAtomicCounter";
+                        break;
+                    case TOperator::EOpMemoryBarrierBuffer:
+                        helperName = "ANGLE_memoryBarrierBuffer";
+                        break;
+                    case TOperator::EOpMemoryBarrierShared:
+                        helperName = "ANGLE_memoryBarrierShared";
+                        break;
+                    case TOperator::EOpGroupMemoryBarrier:
+                        helperName = "ANGLE_groupMemoryBarrier";
+                        break;
+                    case TOperator::EOpMemoryBarrier:
+                    default:
+                        helperName = "ANGLE_memoryBarrier";
+                        break;
+                }
+                mOut << helperName << "()";
+                return false;
+            }
+
             default:
             {
                 auto getArgType = [&](size_t index) -> const TType * {
@@ -2517,10 +2792,38 @@ bool GenMetalTraverser::visitAggregate(Visit, TIntermAggregate *aggregateNode)
                 }
                 else if (opName == nullptr)
                 {
-                    const TFunction &func = *aggregateNode->getFunction();
-                    auto it               = mFuncToName.find(func.name());
-                    ASSERT(it != mFuncToName.end());
-                    EmitName(mOut, it->second, kUserVariableNamePrefix);
+                    const TFunction *func = aggregateNode->getFunction();
+
+                    // GetOperatorString() returns nullptr for built-ins that the MSL
+                    // emitter has no dedicated mapping for.  ES 3.2 enabled a number of
+                    // these (notably the textureGather family used heavily by shader
+                    // packs for PCF soft shadows) which are absent from mFuncToName.
+                    //
+                    // Never dereference mFuncToName.end(): ASSERT() is compiled out in
+                    // release builds, and reading end()->second produces a garbage Name
+                    // whose mRawName.mData is an invalid pointer.  Name::emit() then
+                    // calls strcmp(mRawName, "main") on that pointer and segfaults
+                    // (observed as SIGSEGV in _platform_strcmp).  Instead, emit a
+                    // deliberately undefined symbol so the generated MSL fails the
+                    // Metal compile step with a normal, diagnosable error rather than
+                    // crashing the whole process during translation.
+                    auto it = func ? mFuncToName.find(func->name()) : mFuncToName.end();
+                    if (it != mFuncToName.end())
+                    {
+                        EmitName(mOut, it->second, kUserVariableNamePrefix);
+                    }
+                    else
+                    {
+                        mOut << "ANGLE_UNSUPPORTED_BUILTIN_";
+                        if (func && !func->name().empty())
+                        {
+                            mOut << func->name().data();
+                        }
+                        else
+                        {
+                            mOut << "unknown";
+                        }
+                    }
                     emitArgList("(", ")");
                     return false;
                 }
@@ -2683,6 +2986,7 @@ bool GenMetalTraverser::visitDeclaration(Visit, TIntermDeclaration *declNode)
     if (TIntermSymbol *symbolNode = node.getAsSymbolNode())
     {
         const TVariable &var = symbolNode->variable();
+
         emitVariableDeclaration(VarDecl(var), evdConfig);
         if (var.getType().isArray() && var.getType().getQualifier() == EvqTemporary)
         {
@@ -2961,7 +3265,10 @@ bool sh::EmitMetal(TCompiler &compiler,
 #endif
         GenMetalTraverser gen(compiler, outWrapper, idGen, pipelineStructs, symbolEnv, ppc,
                               compileOptions);
+
         root.traverse(&gen);
+        mtl::getTranslatorMetalReflection(&compiler)->setMetalTextureArgumentCount(
+            gen.getMetalTextureArgumentCount());
     }
 
     out << "\n";

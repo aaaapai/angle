@@ -247,8 +247,9 @@ void ProgramMtl::setBinaryRetrievableHint(bool retrievable) {}
 
 void ProgramMtl::setSeparable(bool separable)
 {
+    // Metal builds one monolithic pipeline at link time; the separable flag does not require
+    // backend state. Accept it so separable link requests don't fail.
     (void)separable;
-    UNIMPLEMENTED();
 }
 
 void ProgramMtl::prepareForLink(const gl::ShaderMap<ShaderImpl *> &shaders)
@@ -289,6 +290,25 @@ angle::Result ProgramMtl::linkJobImpl(mtl::Context *context,
     gl::ShaderMap<std::string> shaderSources;
     mtl::MSLGetShaderSource(mState, resources, &shaderSources);
 
+    for (gl::ShaderType shaderType : gl::AllShaderTypes())
+    {
+        const SharedCompiledShaderStateMtl &shader = mAttachedShaders[shaderType];
+        if (!shader)
+        {
+            continue;
+        }
+        const size_t textureArgumentCount =
+            shader->translatorMetalReflection.getMetalTextureArgumentCount();
+        if (textureArgumentCount > mtl::kMaxShaderTextures)
+        {
+            mState.getExecutable().getInfoLog()
+                << gl::GetShaderTypeString(shaderType) << " shader uses " << textureArgumentCount
+                << " texture/image arguments, exceeding the Metal limit of "
+                << mtl::kMaxShaderTextures << ".\n";
+            return angle::Result::Stop;
+        }
+    }
+
     ANGLE_TRY(mtl::MTLGetMSL(context->getDisplay()->getFeatures(), mState.getExecutable(),
                              shaderSources, mAttachedShaders,
                              &executableMtl->mMslShaderTranslateInfo));
@@ -310,10 +330,14 @@ angle::Result ProgramMtl::compileMslShaderLibs(
     bool asyncCompile = displayMtl->getFeatures().enableParallelMtlLibraryCompilation.enabled;
     mtl::LibraryCache &libraryCache = displayMtl->getLibraryCache();
 
-    for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+    for (gl::ShaderType shaderType : gl::AllShaderTypes())
     {
         mtl::TranslatedShaderInfo *translateInfo =
             &executableMtl->mMslShaderTranslateInfo[shaderType];
+        if (!translateInfo->metalShaderSource || translateInfo->metalShaderSource->empty())
+        {
+            continue;
+        }
         std::map<std::string, std::string> macros = GetDefaultSubstitutionDictionary();
         const bool disableFastMath                = translateInfo->hasIsnanOrIsinf;
         const bool usesInvariance = translateInfo->hasInvariant;

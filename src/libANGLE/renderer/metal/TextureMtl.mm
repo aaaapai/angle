@@ -249,12 +249,13 @@ void ConvertDepthStencilData(const MTLSize &regionSize,
     }
     else
     {
+        rx::PixelReadFunction pixelReadFunction   = srcAngleFormat.pixelReadFunction();
         rx::PixelWriteFunction pixelWriteFunction = pixelWriteFunctionOverride
                                                         ? pixelWriteFunctionOverride
-                                                        : dstAngleFormat.pixelWriteFunction;
+                                                        : dstAngleFormat.pixelWriteFunction();
         // This is only for depth & stencil case.
         ASSERT(srcAngleFormat.depthBits || srcAngleFormat.stencilBits);
-        ASSERT(srcAngleFormat.pixelReadFunction && pixelWriteFunction);
+        ASSERT(pixelReadFunction && pixelWriteFunction);
 
         // cache to store read result of source pixel
         angle::DepthStencil depthStencilData;
@@ -275,7 +276,7 @@ void ConvertDepthStencilData(const MTLSize &regionSize,
                         ANGLE_UNSAFE_TODO(pdst + d * dest2DImageSize + r * destRowPitch +
                                           c * dstAngleFormat.pixelBytes);
 
-                    srcAngleFormat.pixelReadFunction(sourcePixelData, sourcePixelReadData);
+                    pixelReadFunction(sourcePixelData, sourcePixelReadData);
                     pixelWriteFunction(sourcePixelReadData, destPixelData);
                 }
             }
@@ -446,7 +447,7 @@ angle::Result UploadDepthStencilTextureContentsWithStagingBuffer(
     size_t stagingBuffer2DImageSize;
     mtl::BufferRef stagingBuffer;
     ANGLE_TRY(CopyDepthStencilTextureContentsToStagingBuffer(
-        contextMtl, textureAngleFormat, textureAngleFormat, textureAngleFormat.pixelWriteFunction,
+        contextMtl, textureAngleFormat, textureAngleFormat, textureAngleFormat.pixelWriteFunction(),
         region.size, data, bytesPerRow, bytesPer2DImage, &stagingBufferRowPitch,
         &stagingBuffer2DImageSize, &stagingBuffer));
 
@@ -1080,10 +1081,11 @@ angle::Result TextureMtl::createNativeStorage(const gl::Context *context,
 
     // Create actual texture object:
     mSlices              = 1;
-    bool allowFormatView =
+    const bool allowFormatView =
         format.hasDepthAndStencilBits() ||
         needsFormatViewForPixelLocalStorage(
-            contextMtl->getDisplay()->getNativePixelLocalStorageOptions(), format);
+            contextMtl->getDisplay()->getNativePixelLocalStorageOptions(), format) ||
+        (type != gl::TextureType::_2DMultisample && format.getCaps().writable);
     mtl::TextureRef nativeTextureStorage;
     switch (type)
     {
@@ -1652,8 +1654,9 @@ angle::Result TextureMtl::copySubTexture(const gl::Context *context,
 angle::Result TextureMtl::copyCompressedTexture(const gl::Context *context,
                                                 const gl::Texture *source)
 {
-    UNIMPLEMENTED();
-
+    // Copying between compressed textures is done through the generic sub-texture copy path;
+    // direct compressed-to-compressed blits are not available on Metal.
+    WARN() << "TextureMtl::copyCompressedTexture is not supported on Metal";
     return angle::Result::Stop;
 }
 
@@ -1683,8 +1686,7 @@ angle::Result TextureMtl::setStorageExternalMemory(const gl::Context *context,
                                                    GLbitfield usageFlags,
                                                    const void *imageCreateInfoPNext)
 {
-    UNIMPLEMENTED();
-
+    WARN() << "TextureMtl::setStorageExternalMemory is not supported on Metal";
     return angle::Result::Stop;
 }
 
@@ -1741,7 +1743,7 @@ angle::Result TextureMtl::setImageExternal(const gl::Context *context,
                                            egl::Stream *stream,
                                            const egl::Stream::GLTextureDescription &desc)
 {
-    UNIMPLEMENTED();
+    WARN() << "TextureMtl::setImageExternal is not supported on Metal";
     return angle::Result::Stop;
 }
 
@@ -1909,9 +1911,9 @@ angle::Result TextureMtl::generateMipmapCPU(const gl::Context *context)
 
     ContextMtl *contextMtl           = mtl::GetImpl(context);
     const angle::Format &angleFormat = mViewFromBaseToMaxLevel->getFormat().actualAngleFormat();
+    rx::MipGenerationFunction mipGenerationFunction = angleFormat.mipGenerationFunction();
     // This format must have mip generation function.
-    ANGLE_CHECK(contextMtl, angleFormat.mipGenerationFunction, gl::err::kInternalError,
-                GL_INVALID_OPERATION);
+    ANGLE_CHECK(contextMtl, mipGenerationFunction, gl::err::kInternalError, GL_INVALID_OPERATION);
 
     for (uint32_t slice = 0; slice < mSlices; ++slice)
     {
@@ -1946,10 +1948,9 @@ angle::Result TextureMtl::generateMipmapCPU(const gl::Context *context)
             ANGLE_CHECK_GL_ALLOC(contextMtl, dstLevelData.resize(dstDataSize));
 
             // Generate mip level
-            angleFormat.mipGenerationFunction(prevLevelWidth, prevLevelHeight, prevLevelDepth,
-                                              prevLevelData.data(), prevLevelRowPitch,
-                                              prevLevelDepthPitch, dstLevelData.data(), dstRowPitch,
-                                              dstDepthPitch);
+            mipGenerationFunction(prevLevelWidth, prevLevelHeight, prevLevelDepth,
+                                  prevLevelData.data(), prevLevelRowPitch, prevLevelDepthPitch,
+                                  dstLevelData.data(), dstRowPitch, dstDepthPitch);
 
             mtl::MipmapNativeLevel nativeLevel = mViewFromBaseToMaxLevel->getNativeLevel(glLevel);
 
@@ -2078,6 +2079,7 @@ angle::Result TextureMtl::syncState(const gl::Context *context,
             case gl::Texture::DIRTY_BIT_MIN_LOD:
             case gl::Texture::DIRTY_BIT_MAX_LOD:
             case gl::Texture::DIRTY_BIT_SRGB_DECODE:
+            case gl::Texture::DIRTY_BIT_REDUCTION_MODE:
             case gl::Texture::DIRTY_BIT_BORDER_COLOR:
                 // Buffer texture 也用这个标记，但下面 bindToShader 的 buffer 分支不读它。
                 mMetalSamplerState = nil;
@@ -2131,10 +2133,66 @@ angle::Result TextureMtl::bindToShader(const gl::Context *context,
                                        int textureSlotIndex,
                                        int samplerSlotIndex)
 {
-    ASSERT(mNativeTextureStorage);
-    ASSERT(mViewFromBaseToMaxLevel);
+    return bindToShaderImpl(context, cmdEncoder, nullptr, shaderType, sampler, textureSlotIndex,
+                            samplerSlotIndex);
+}
+
+angle::Result TextureMtl::bindToShaderForCompute(const gl::Context *context,
+                                                 mtl::ComputeCommandEncoder *cmdEncoder,
+                                                 gl::Sampler *sampler,
+                                                 int textureSlotIndex,
+                                                 int samplerSlotIndex)
+{
+    return bindToShaderImpl(context, nullptr, cmdEncoder, gl::ShaderType::Compute, sampler,
+                            textureSlotIndex, samplerSlotIndex);
+}
+
+angle::Result TextureMtl::bindToShaderImpl(const gl::Context *context,
+                                           mtl::RenderCommandEncoder *renderCmdEncoder,
+                                           mtl::ComputeCommandEncoder *computeCmdEncoder,
+                                           gl::ShaderType shaderType,
+                                           gl::Sampler *sampler,
+                                           int textureSlotIndex,
+                                           int samplerSlotIndex)
+{
+    ASSERT(renderCmdEncoder != nullptr || computeCmdEncoder != nullptr);
+    auto setTexture = [&](const mtl::TextureRef &texture, int slot) {
+        if (renderCmdEncoder)
+        {
+            renderCmdEncoder->setTexture(shaderType, texture, static_cast<uint32_t>(slot));
+        }
+        else
+        {
+            computeCmdEncoder->setTexture(texture, static_cast<uint32_t>(slot));
+        }
+    };
+    auto setSamplerState = [&](id<MTLSamplerState> state, float minLod, float maxLod, int slot) {
+        if (renderCmdEncoder)
+        {
+            renderCmdEncoder->setSamplerState(shaderType, state, minLod, maxLod,
+                                              static_cast<uint32_t>(slot));
+        }
+        else
+        {
+            computeCmdEncoder->setSamplerState(state, minLod, maxLod,
+                                               static_cast<uint32_t>(slot));
+        }
+    };
 
     ContextMtl *contextMtl = mtl::GetImpl(context);
+
+    if (!mNativeTextureStorage || !mViewFromBaseToMaxLevel)
+    {
+        if (mState.getType() == gl::TextureType::Buffer)
+        {
+            // An incomplete buffer texture samples as zero, not as the previously bound texture.
+            setTexture(mtl::TextureRef(), textureSlotIndex);
+            setSamplerState(nil, 0.0f, 0.0f, samplerSlotIndex);
+            return angle::Result::Continue;
+        }
+        ANGLE_CHECK(contextMtl, false, "Texture has no native storage.", GL_INVALID_OPERATION);
+        return angle::Result::Stop;
+    }
 
     // ---- Buffer texture 独立路径 ----
     // MSL 的 texture_buffer::read() 不使用 sampler，也没有 swizzle / stencil-view /
@@ -2160,10 +2218,9 @@ angle::Result TextureMtl::bindToShader(const gl::Context *context,
         }
         ASSERT(samplerState != nil);
 
-        cmdEncoder->setTexture(shaderType, mViewFromBaseToMaxLevel->getNativeTexture(),
-                               textureSlotIndex);
+        setTexture(mViewFromBaseToMaxLevel->getNativeTexture(), textureSlotIndex);
         // Buffer texture 没有 LOD，minLodClamp / maxLodClamp 填 0。
-        cmdEncoder->setSamplerState(shaderType, samplerState, 0.f, 0.f, samplerSlotIndex);
+        setSamplerState(samplerState, 0.f, 0.f, samplerSlotIndex);
 
         return angle::Result::Continue;
     }
@@ -2242,15 +2299,15 @@ angle::Result TextureMtl::bindToShader(const gl::Context *context,
 
     minLodClamp = std::max(minLodClamp, 0.f);
 
-    cmdEncoder->setTexture(shaderType, mSwizzleStencilSamplingView, textureSlotIndex);
-    cmdEncoder->setSamplerState(shaderType, samplerState, minLodClamp, maxLodClamp,
-                                samplerSlotIndex);
+    setTexture(mSwizzleStencilSamplingView, textureSlotIndex);
+    setSamplerState(samplerState, minLodClamp, maxLodClamp, samplerSlotIndex);
 
     return angle::Result::Continue;
 }
 
 angle::Result TextureMtl::bindToShaderImage(const gl::Context *context,
-                                            mtl::RenderCommandEncoder *cmdEncoder,
+                                            mtl::RenderCommandEncoder *renderCmdEncoder,
+                                            mtl::ComputeCommandEncoder *computeCmdEncoder,
                                             gl::ShaderType shaderType,
                                             int textureSlotIndex,
                                             int level,
@@ -2258,25 +2315,55 @@ angle::Result TextureMtl::bindToShaderImage(const gl::Context *context,
                                             GLenum format)
 {
     ASSERT(mNativeTextureStorage);
-    ASSERT(mState.getImmutableFormat());
-    ASSERT(0 <= level && static_cast<uint32_t>(level) < mState.getImmutableLevels());
-    ASSERT(0 <= layer && static_cast<uint32_t>(layer) < mSlices);
+    ContextMtl *contextMtl = mtl::GetImpl(context);
+    // The MSL prelude implements image load/store with 2D texture views, and Metal can only
+    // create such views from 2D, 2D array and cube textures.  Reject the remaining types with a
+    // GL error instead of asserting in the resource layer.
+    const gl::TextureType imageTextureType = mState.getType();
+    ANGLE_CHECK(contextMtl,
+                imageTextureType == gl::TextureType::_2D ||
+                    imageTextureType == gl::TextureType::_2DArray ||
+                    imageTextureType == gl::TextureType::CubeMap,
+                "Shader images are only supported for 2D, 2D array and cube textures.",
+                GL_INVALID_OPERATION);
+    ANGLE_CHECK(contextMtl, mNativeTextureStorage->getNativeTexture()->isShaderWritable(),
+                "Shader image texture is not shader writable.", GL_INVALID_OPERATION);
+    // Image units may reference either immutable (glTexStorage*) or mutable (glTexImage2D)
+    // textures.  Only immutable textures know their level count up front; for mutable ones use
+    // the number of levels that actually have an image defined.
+    const GLuint levelCount = mState.getImmutableFormat() ? mState.getImmutableLevels()
+                                                          : mState.getEnabledLevelCount();
+    ANGLE_CHECK(contextMtl, level >= 0 && static_cast<GLuint>(level) < levelCount,
+                "Image level is not defined.", GL_INVALID_OPERATION);
+    ANGLE_CHECK(contextMtl, layer >= 0 && static_cast<uint32_t>(layer) < mSlices,
+                "Image layer is not defined.", GL_INVALID_OPERATION);
 
-    ContextMtl *contextMtl        = mtl::GetImpl(context);
     angle::FormatID angleFormatId = angle::Format::InternalFormatToID(format);
     mtl::Format imageAccessFormat = contextMtl->getPixelFormat(angleFormatId);
+    ANGLE_CHECK(contextMtl, imageAccessFormat.metalFormat != MTLPixelFormatInvalid,
+                "Shader image format is not supported on Metal.", GL_INVALID_OPERATION);
     LayerLevelTextureViewVector &textureViewVector =
         mShaderImageViews[imageAccessFormat.metalFormat];
     mtl::TextureRef &textureRef = GetLayerLevelTextureView(&textureViewVector, layer, level,
-                                                           mSlices, mState.getImmutableLevels());
+                                                           mSlices, levelCount);
 
     if (textureRef == nullptr)
     {
         textureRef = mNativeTextureStorage->createShaderImageView2D(level, layer,
                                                                     imageAccessFormat.metalFormat);
+        ANGLE_CHECK(contextMtl, textureRef && textureRef->valid(),
+                    "Failed to create shader image texture view.", GL_INVALID_OPERATION);
     }
 
-    cmdEncoder->setRWTexture(shaderType, textureRef, textureSlotIndex);
+    if (renderCmdEncoder)
+    {
+        renderCmdEncoder->setRWTexture(shaderType, textureRef, textureSlotIndex);
+    }
+    else
+    {
+        ASSERT(computeCmdEncoder != nullptr);
+        computeCmdEncoder->setTextureForWrite(textureRef, textureSlotIndex);
+    }
     return angle::Result::Continue;
 }
 
@@ -2799,9 +2886,9 @@ angle::Result TextureMtl::convertAndSetPerSliceSubImage(const gl::Context *conte
                     else
                     {
                         CopyImageCHROMIUM(psrc, pixelsRowPitch, pixelsAngleFormat.pixelBytes, 0,
-                                          pixelsAngleFormat.pixelReadFunction, conversionRow.data(),
-                                          dstRowPitch, dstFormat.pixelBytes, 0,
-                                          dstFormat.pixelWriteFunction, internalFormat.format,
+                                          pixelsAngleFormat.pixelReadFunction(),
+                                          conversionRow.data(), dstRowPitch, dstFormat.pixelBytes,
+                                          0, dstFormat.pixelWriteFunction(), internalFormat.format,
                                           dstFormat.componentType, mtlRow.size.width, 1, 1, false,
                                           false, false);
                     }
@@ -3187,8 +3274,8 @@ angle::Result TextureMtl::copySubTextureCPU(const gl::Context *context,
 
     // Convert to destination format
     CopyImageCHROMIUM(conversionSrc.data(), srcRowPitch, sourceAngleFormat.pixelBytes, 0,
-                      sourceAngleFormat.pixelReadFunction, conversionDst.data(), convRowPitch,
-                      dstAngleFormat.pixelBytes, 0, dstAngleFormat.pixelWriteFunction,
+                      sourceAngleFormat.pixelReadFunction(), conversionDst.data(), convRowPitch,
+                      dstAngleFormat.pixelBytes, 0, dstAngleFormat.pixelWriteFunction(),
                       internalFormat.format, internalFormat.componentType, sourceBox.width,
                       sourceBox.height, 1, unpackFlipY, unpackPremultiplyAlpha,
                       unpackUnmultiplyAlpha);

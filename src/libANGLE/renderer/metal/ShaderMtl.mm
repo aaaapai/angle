@@ -93,6 +93,8 @@ std::shared_ptr<ShaderTranslateTask> ShaderMtl::compile(const gl::Context *conte
     options->metal.defaultUniformsBindingIndex   = mtl::kDefaultUniformsBindingIndex;
     options->metal.UBOArgumentBufferBindingIndex = mtl::kUBOArgumentBufferBindingIndex;
     options->metal.ssboBindingIndexStart         = mtl::kSSBOBindingIndexStart;
+    options->metal.atomicCounterBindingIndex     = mtl::kAtomicCounterBindingIndex;
+    options->metal.ssboLengthBindingIndex        = mtl::kSSBOLengthBindingIndex;
 
     options->metal.emulateSamplerCompareGradient =
         displayMtl->getFeatures().emulateSamplerCompareGradient.enabled;

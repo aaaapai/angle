@@ -5,12 +5,11 @@
 //
 
 #include <cstring>
-#include <unordered_map>
-#include <unordered_set>
 
 #include "compiler/translator/msl/DiscoverDependentFunctions.h"
 #include "compiler/translator/msl/DiscoverEnclosingFunctionTraverser.h"
 #include "compiler/translator/msl/MapFunctionsToDefinitions.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 
@@ -24,10 +23,10 @@ class Discoverer : public DiscoverEnclosingFunctionTraverser
   private:
     const std::function<bool(const TVariable &)> &mVars;
     const FunctionToDefinition &mFuncToDef;
-    std::unordered_set<const TFunction *> mNonDepFunctions;
+    angle::HashSet<const TFunction *> mNonDepFunctions;
 
   public:
-    std::unordered_set<const TFunction *> mDepFunctions;
+    angle::HashSet<const TFunction *> mDepFunctions;
 
   public:
     Discoverer(const std::function<bool(const TVariable &)> &vars,
@@ -122,7 +121,7 @@ class Discoverer : public DiscoverEnclosingFunctionTraverser
 
 }  // namespace
 
-std::unordered_set<const TFunction *> sh::DiscoverDependentFunctions(
+angle::HashSet<const TFunction *> sh::DiscoverDependentFunctions(
     TIntermBlock &root,
     const std::function<bool(const TVariable &)> &vars)
 {

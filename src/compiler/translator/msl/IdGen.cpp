@@ -7,11 +7,10 @@
 #include <cctype>
 #include <cstring>
 #include <limits>
-#include <unordered_map>
-#include <unordered_set>
 
 #include "common/unsafe_buffers.h"
 #include "compiler/translator/msl/IdGen.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 

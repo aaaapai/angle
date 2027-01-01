@@ -15,6 +15,7 @@
 #include <stdio.h>
 
 #include "common/MemoryBuffer.h"
+#include "common/log_utils.h"
 #include "common/string_utils.h"
 #include "common/system_utils.h"
 #include "common/unsafe_buffers.h"
@@ -522,8 +523,8 @@ angle::Result InitializeTextureContents(const gl::Context *context,
             ANGLE_UNSAFE_TODO(memset(srcRow.data(), fillValue, srcRowPitch));
 
             CopyImageCHROMIUM(srcRow.data(), srcRowPitch, srcFormat.pixelBytes, 0,
-                              srcFormat.pixelReadFunction, conversionRow.data(), dstRowPitch,
-                              dstFormat.pixelBytes, 0, dstFormat.pixelWriteFunction,
+                              srcFormat.pixelReadFunction(), conversionRow.data(), dstRowPitch,
+                              dstFormat.pixelBytes, 0, dstFormat.pixelWriteFunction(),
                               intendedInternalFormat.format, dstFormat.componentType, size.width, 1,
                               1, false, false, false);
         }
@@ -1023,7 +1024,7 @@ MTLSamplerMinMagFilter GetFilter(GLenum filter)
         case GL_NEAREST:
             return MTLSamplerMinMagFilterNearest;
         default:
-            UNIMPLEMENTED();
+            WARN() << "GetFilter: invalid filter enum " << filter;
             return MTLSamplerMinMagFilterNearest;
     }
 }
@@ -1042,7 +1043,7 @@ MTLSamplerMipFilter GetMipmapFilter(GLenum filter)
         case GL_LINEAR_MIPMAP_NEAREST:
             return MTLSamplerMipFilterNearest;
         default:
-            UNIMPLEMENTED();
+            WARN() << "GetMipmapFilter: invalid filter enum " << filter;
             return MTLSamplerMipFilterNotMipmapped;
     }
 }
@@ -1059,8 +1060,23 @@ MTLSamplerAddressMode GetSamplerAddressMode(GLenum wrap)
             return MTLSamplerAddressModeRepeat;
         case GL_MIRRORED_REPEAT:
             return MTLSamplerAddressModeMirrorRepeat;
+        case GL_CLAMP_TO_BORDER_EXT:
+            // clang-format off
+            if (@available(iOS 14.0, tvOS 14.0, macOS 10.12, *))
+            {
+                return MTLSamplerAddressModeClampToBorderColor;
+            }
+            // clang-format on
+            // Older OS versions (e.g. iOS 11-13) have no clamp-to-border sampler mode.  Fall back
+            // to clamp-to-edge rather than aborting, and report the fallback once.
+            ALWAYS_WARN_ONCE(
+                "GL_CLAMP_TO_BORDER is not available on this OS version; falling back to "
+                "GL_CLAMP_TO_EDGE.");
+            return MTLSamplerAddressModeClampToEdge;
         default:
-            UNIMPLEMENTED();
+            ALWAYS_WARN_ONCE("Unsupported texture wrap mode " << wrap
+                                                              << "; falling back to "
+                                                                 "GL_CLAMP_TO_EDGE.");
             return MTLSamplerAddressModeClampToEdge;
     }
 }
@@ -1124,11 +1140,39 @@ MTLBlendOperation GetBlendOp(gl::BlendEquationType op)
         case gl::BlendEquationType::ReverseSubtract:
             return MTLBlendOperationReverseSubtract;
         case gl::BlendEquationType::Min:
+        // Darken is per-channel min(src, dst).
+        case gl::BlendEquationType::Darken:
             return MTLBlendOperationMin;
         case gl::BlendEquationType::Max:
+        // Lighten is per-channel max(src, dst).
+        case gl::BlendEquationType::Lighten:
             return MTLBlendOperationMax;
+        case gl::BlendEquationType::Multiply:
+        case gl::BlendEquationType::Screen:
+        case gl::BlendEquationType::Overlay:
+        case gl::BlendEquationType::Colordodge:
+        case gl::BlendEquationType::Colorburn:
+        case gl::BlendEquationType::Hardlight:
+        case gl::BlendEquationType::Softlight:
+        case gl::BlendEquationType::Difference:
+        case gl::BlendEquationType::Exclusion:
+        case gl::BlendEquationType::HslHue:
+        case gl::BlendEquationType::HslSaturation:
+        case gl::BlendEquationType::HslColor:
+        case gl::BlendEquationType::HslLuminosity:
+            // Metal has no fixed-function support for the KHR_blend_equation_advanced equations
+            // (it would require shader-based programmable blending).  Keep the application
+            // running with a deterministic fallback instead of hitting UNREACHABLE(), and report
+            // the fallback once.
+            ALWAYS_WARN_ONCE(
+                "Metal backend does not support advanced blend equation "
+                << static_cast<int>(op)
+                << "; falling back to MTLBlendOperationAdd. Use GL_KHR_blend_equation_advanced "
+                   "with a framebuffer-fetch path if exact results are required.");
+            return MTLBlendOperationAdd;
         default:
-            UNREACHABLE();
+            ALWAYS_WARN_ONCE("Unknown blend equation " << static_cast<int>(op)
+                                                       << "; falling back to MTLBlendOperationAdd.");
             return MTLBlendOperationAdd;
     }
 }
@@ -1399,7 +1443,10 @@ bool DeviceHasTextureBufferSupport(id<MTLDevice> device)
     }
     return false;
 #elif TARGET_OS_IOS || TARGET_OS_TV
-    if (@available(iOS 14.0, tvOS 14.0, *))
+    // minimumTextureBufferAlignmentForPixelFormat: is available since iOS/tvOS 12.0, the same
+    // OS version that introduced MTLTextureTypeTextureBuffer.  Do not require iOS 14 here:
+    // Metal reports a zero MAX_TEXTURE_BUFFER_SIZE to apps otherwise.
+    if (@available(iOS 12.0, tvOS 12.0, *))
     {
         return [device respondsToSelector:@selector(minimumTextureBufferAlignmentForPixelFormat:)];
     }

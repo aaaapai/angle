@@ -5,11 +5,11 @@
 //
 
 #include <algorithm>
-#include <unordered_map>
 
 #include "compiler/translator/IntermRebuild.h"
 #include "compiler/translator/msl/AstHelpers.h"
 #include "compiler/translator/tree_ops/msl/TransposeRowMajorMatrices.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 

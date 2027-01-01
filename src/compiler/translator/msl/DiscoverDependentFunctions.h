@@ -8,16 +8,16 @@
 #define COMPILER_TRANSLATOR_MSL_DISCOVERDEPENDENTFUNCTIONS_H_
 
 #include <functional>
-#include <unordered_set>
 
 #include "common/angleutils.h"
 #include "compiler/translator/Compiler.h"
+#include "common/hash_containers.h"
 
 namespace sh
 {
 
 // Finds and returns all functions that contain the provided variables.
-[[nodiscard]] std::unordered_set<const TFunction *> DiscoverDependentFunctions(
+[[nodiscard]] angle::HashSet<const TFunction *> DiscoverDependentFunctions(
     TIntermBlock &root,
     const std::function<bool(const TVariable &)> &vars);
 

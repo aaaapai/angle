@@ -59,7 +59,10 @@ class Pipeline
         NonConstantGlobals,
         InvocationVertexGlobals,
         InvocationFragmentGlobals,
+        InvocationComputeGlobals,
+        ComputeShared,
         UniformBuffer,
+        ShaderStorageBlock,
         Texture,
         Image,
         InstanceId,
@@ -118,7 +121,10 @@ struct PipelineStructs : angle::NonCopyable
     PipelineScoped<TStructure> nonConstantGlobals;
     PipelineScoped<TStructure> invocationVertexGlobals;
     PipelineScoped<TStructure> invocationFragmentGlobals;
+    PipelineScoped<TStructure> invocationComputeGlobals;
+    PipelineScoped<TStructure> computeShared;
     PipelineScoped<TStructure> uniformBuffers;
+    PipelineScoped<TStructure> shaderStorageBlocks;
     PipelineScoped<TStructure> texture;
     PipelineScoped<TStructure> image;
     PipelineScoped<TStructure> instanceId;

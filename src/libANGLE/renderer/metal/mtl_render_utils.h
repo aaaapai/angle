@@ -12,8 +12,6 @@
 #define LIBANGLE_RENDERER_METAL_MTL_RENDER_UTILS_H_
 
 #import <Metal/Metal.h>
-#include <unordered_map>
-#include <unordered_set>
 
 #include "common/SimpleMutex.h"
 #include "libANGLE/angletypes.h"
@@ -22,6 +20,7 @@
 #include "libANGLE/renderer/metal/mtl_context_device.h"
 #include "libANGLE/renderer/metal/mtl_state_cache.h"
 #include "libANGLE/renderer/metal/shaders/constants.h"
+#include "common/hash_containers.h"
 
 namespace rx
 {
@@ -303,7 +302,7 @@ class ColorBlitUtils final : angle::NonCopyable
     angle::ObjCPtr<id<MTLFunction>> mVertexShader;
 
     // Blit fragment shaders.
-    std::unordered_map<ShaderKey, angle::ObjCPtr<id<MTLFunction>>, ShaderKey::Hash>
+    angle::HashMap<ShaderKey, angle::ObjCPtr<id<MTLFunction>>, ShaderKey::Hash>
         mBlitFragmentShaders;
 };
 
@@ -799,7 +798,7 @@ class RenderUtils : angle::NonCopyable
     BlockLinearizationUtils mBlockLinearizationUtils;
     DepthSaturationUtils mDepthSaturationUtils;
 
-    const std::unordered_set<angle::FormatID> mPixelUnpackSupportedFormats;
+    const angle::HashSet<angle::FormatID> mPixelUnpackSupportedFormats;
 };
 
 }  // namespace mtl

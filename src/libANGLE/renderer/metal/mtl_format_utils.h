@@ -13,7 +13,6 @@
 
 #import <Metal/Metal.h>
 
-#include <unordered_map>
 
 #include "common/angleutils.h"
 #include "libANGLE/Caps.h"

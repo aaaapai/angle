@@ -8,13 +8,12 @@
 #define COMPILER_TRANSLATOR_MSL_ASTHELPERS_H_
 
 #include <cstring>
-#include <unordered_map>
-#include <unordered_set>
 
 #include "common/span.h"
 #include "compiler/translator/Name.h"
 #include "compiler/translator/msl/IdGen.h"
 #include "compiler/translator/msl/SymbolEnv.h"
+#include "common/hash_containers.h"
 
 namespace sh
 {

@@ -4,13 +4,13 @@
 // found in the LICENSE file.
 //
 
-#include <unordered_map>
 
 #include "common/system_utils.h"
 #include "compiler/translator/IntermRebuild.h"
 #include "compiler/translator/tree_ops/msl/SeparateCompoundExpressions.h"
 #include "compiler/translator/tree_util/IntermNode_util.h"
 #include "compiler/translator/util.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 
@@ -150,9 +150,9 @@ class Separator : public TIntermRebuild
 {
     IdGen &mIdGen;
     std::vector<std::vector<TIntermNode *>> mStmtsStack;
-    std::vector<std::unordered_map<const TVariable *, TIntermDeclaration *>> mBindingMapStack;
-    std::unordered_map<TIntermTyped *, TIntermTyped *> mExprMap;
-    std::unordered_set<TIntermDeclaration *> mMaskedDecls;
+    std::vector<angle::HashMap<const TVariable *, TIntermDeclaration *>> mBindingMapStack;
+    angle::HashMap<TIntermTyped *, TIntermTyped *> mExprMap;
+    angle::HashSet<TIntermDeclaration *> mMaskedDecls;
 
   public:
     Separator(TCompiler &compiler, SymbolEnv &symbolEnv, IdGen &idGen)
@@ -179,7 +179,7 @@ class Separator : public TIntermRebuild
         return std::find(currStmts.begin(), currStmts.end(), node) != currStmts.end();
     }
 
-    std::unordered_map<const TVariable *, TIntermDeclaration *> &getCurrBindingMap()
+    angle::HashMap<const TVariable *, TIntermDeclaration *> &getCurrBindingMap()
     {
         ASSERT(!mBindingMapStack.empty());
         return mBindingMapStack.back();

@@ -14,6 +14,8 @@
 
 #include "GLSLANG/ShaderLang.h"
 #include "common/debug.h"
+#include "common/log_utils.h"
+#include "common/system_utils.h"
 #include "common/unsafe_buffers.h"
 #include "image_util/loadimage.h"
 #include "libANGLE/Display.h"
@@ -25,6 +27,7 @@
 #include "libANGLE/renderer/metal/FrameBufferMtl.h"
 #include "libANGLE/renderer/metal/ProgramExecutableMtl.h"
 #include "libANGLE/renderer/metal/ProgramMtl.h"
+#include "libANGLE/renderer/metal/ProgramPipelineMtl.h"
 #include "libANGLE/renderer/metal/QueryMtl.h"
 #include "libANGLE/renderer/metal/RenderBufferMtl.h"
 #include "libANGLE/renderer/metal/RenderTargetMtl.h"
@@ -34,6 +37,8 @@
 #include "libANGLE/renderer/metal/TextureMtl.h"
 #include "libANGLE/renderer/metal/TransformFeedbackMtl.h"
 #include "libANGLE/renderer/metal/VertexArrayMtl.h"
+#include "libANGLE/renderer/MemoryObjectImpl.h"
+#include "libANGLE/renderer/SemaphoreImpl.h"
 #include "libANGLE/renderer/metal/mtl_command_buffer.h"
 #include "libANGLE/renderer/metal/mtl_common.h"
 #include "libANGLE/renderer/metal/mtl_context_device.h"
@@ -43,6 +48,73 @@
 
 namespace rx
 {
+
+// Metal has no external memory / semaphore import API.  These objects act as compatibility
+// stubs: creation and imports succeed as no-ops while barrier waits/signals are trivially
+// satisfied (Metal command buffers are submitted in order on the same queue).
+class MemoryObjectMtlStub final : public MemoryObjectImpl
+{
+  public:
+    void onDestroy(const gl::Context *context) override {}
+
+    angle::Result setDedicatedMemory(const gl::Context *context, bool dedicatedMemory) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result setProtectedMemory(const gl::Context *context, bool protectedMemory) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result importFd(gl::Context *context,
+                           GLuint64 size,
+                           gl::HandleType handleType,
+                           GLint fd) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result importZirconHandle(gl::Context *context,
+                                     GLuint64 size,
+                                     gl::HandleType handleType,
+                                     GLuint handle) override
+    {
+        return angle::Result::Continue;
+    }
+};
+
+class SemaphoreMtlStub final : public SemaphoreImpl
+{
+  public:
+    void onDestroy(const gl::Context *context) override {}
+
+    angle::Result importFd(gl::Context *context, gl::HandleType handleType, GLint fd) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result importZirconHandle(gl::Context *context,
+                                     gl::HandleType handleType,
+                                     GLuint handle) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result wait(gl::Context *context,
+                       const gl::BufferBarrierVector &bufferBarriers,
+                       const gl::TextureBarrierVector &textureBarriers) override
+    {
+        return angle::Result::Continue;
+    }
+
+    angle::Result signal(gl::Context *context,
+                         const gl::BufferBarrierVector &bufferBarriers,
+                         const gl::TextureBarrierVector &textureBarriers) override
+    {
+        return angle::Result::Continue;
+    }
+};
 
 namespace
 {
@@ -1170,7 +1242,7 @@ angle::Result ContextMtl::multiDrawElementsInstancedBaseVertexBaseInstance(
 // Device loss
 gl::GraphicsResetStatus ContextMtl::getResetStatus()
 {
-    if (mContextLost)
+    if (getDisplay()->checkDeviceLost())
     {
         return gl::GraphicsResetStatus::UnknownContextReset;
     }
@@ -1487,7 +1559,19 @@ angle::Result ContextMtl::syncState(const gl::Context *context,
                 updateExtendedState(glState, extendedDirtyBits);
                 break;
             case gl::state::DIRTY_BIT_SAMPLE_SHADING:
-                // Nothing to do until OES_sample_shading is implemented.
+                // Metal has no API to control the fragment shading rate (min sample shading
+                // fraction).  The fragment shader is executed per fragment (or per sample when
+                // it reads gl_SampleID/gl_SamplePosition), so only warn when the application
+                // requests partial sample shading.
+                if (glState.isSampleShadingEnabled() && glState.getMinSampleShading() < 1.0f)
+                {
+                    ALWAYS_WARN_ONCE(
+                        "Metal backend cannot control min sample shading fraction; ignoring "
+                        "glMinSampleShading("
+                        << glState.getMinSampleShading()
+                        << "). Fragment shaders still run once per covered fragment unless they "
+                           "read gl_SampleID or gl_SamplePosition.");
+                }
                 break;
             case gl::state::DIRTY_BIT_PATCH_VERTICES:
                 // Nothing to do until EXT_tessellation_shader is implemented.
@@ -1536,10 +1620,9 @@ GLint ContextMtl::getGPUDisjoint()
 
 GLint64 ContextMtl::getTimestamp()
 {
-    // Timestamps are currently unsupported. An implementation
-    // strategy is written up in anglebug.com/42266300 if they're needed
-    // in the future.
-    return 0;
+    // Match the uptime timebase used by MTLCommandBuffer's GPUStartTime/GPUEndTime so that
+    // glGetInteger64v(GL_TIMESTAMP_EXT) is comparable with timestamp query results.
+    return static_cast<GLint64>(angle::GetCurrentSystemTimeNs());
 }
 
 // Context switching
@@ -1567,7 +1650,10 @@ angle::Result ContextMtl::onUnMakeCurrent(const gl::Context *context)
     {
         GetImplAs<QueryMtl>(query)->onContextUnMakeCurrent(context);
     }
-    return checkCommandBufferError();
+    angle::Result result = checkCommandBufferError();
+    // A lost context is still released, so that it can be destroyed. It reports the loss through
+    // GL_CONTEXT_LOST and its reset status.
+    return cmdQueue().isDeviceLost() ? angle::Result::Continue : result;
 }
 
 // Native capabilities, unmodified by gl::Context.
@@ -1672,23 +1758,19 @@ SamplerImpl *ContextMtl::createSampler(const gl::SamplerState &state)
 // Program Pipeline object creation
 ProgramPipelineImpl *ContextMtl::createProgramPipeline(const gl::ProgramPipelineState &data)
 {
-    // NOTE(hqle): ES 3.0
-    UNIMPLEMENTED();
-    return nullptr;
+    return new ProgramPipelineMtl(data);
 }
 
 // Memory object creation.
 MemoryObjectImpl *ContextMtl::createMemoryObject()
 {
-    UNIMPLEMENTED();
-    return nullptr;
+    return new MemoryObjectMtlStub();
 }
 
 // Semaphore creation.
 SemaphoreImpl *ContextMtl::createSemaphore()
 {
-    UNIMPLEMENTED();
-    return nullptr;
+    return new SemaphoreMtlStub();
 }
 
 angle::Result ContextMtl::dispatchCompute(const gl::Context *context,
@@ -1698,7 +1780,7 @@ angle::Result ContextMtl::dispatchCompute(const gl::Context *context,
 {
     ASSERT(mExecutable);
     mtl::ComputeCommandEncoder *enc = getComputeCommandEncoder();
-    ANGLE_TRY(mExecutable->setupDispatch(this, enc, numGroupsX, numGroupsY, numGroupsZ));
+    ANGLE_TRY(mExecutable->setupDispatch(context, enc, numGroupsX, numGroupsY, numGroupsZ));
     return checkCommandBufferError();
 }
 
@@ -1706,19 +1788,25 @@ angle::Result ContextMtl::dispatchComputeIndirect(const gl::Context *context, GL
 {
     ASSERT(mExecutable);
 
-    const gl::State &glState = context->getState();
+    const gl::State &glState   = context->getState();
     gl::Buffer *indirectBuffer = glState.getTargetBuffer(gl::BufferBinding::DispatchIndirect);
-    if (!indirectBuffer)
-    {
-        return angle::Result::Continue;
-    }
+    ANGLE_CHECK(this, indirectBuffer != nullptr, "No dispatch indirect buffer is bound.",
+                GL_INVALID_OPERATION);
 
-    BufferMtl *indirectBufferMtl = mtl::GetImpl(indirectBuffer);
-    const mtl::BufferRef &bufferRef = indirectBufferMtl->getCurrentBuffer();
-    size_t offset = static_cast<size_t>(indirect);
+    const mtl::BufferRef &bufferRef = mtl::GetImpl(indirectBuffer)->getCurrentBuffer();
+    ANGLE_CHECK(this, bufferRef != nullptr, "Dispatch indirect buffer has no native storage.",
+                GL_INVALID_OPERATION);
+
+    const size_t offset                   = static_cast<size_t>(indirect);
+    constexpr size_t kIndirectCommandSize = 3 * sizeof(uint32_t);
+    ANGLE_CHECK(this, (offset % 4) == 0, "Dispatch indirect offset must be a multiple of 4.",
+                GL_INVALID_VALUE);
+    ANGLE_CHECK(this,
+                offset <= bufferRef->size() && kIndirectCommandSize <= bufferRef->size() - offset,
+                "Dispatch indirect arguments are out of buffer bounds.", GL_INVALID_VALUE);
 
     mtl::ComputeCommandEncoder *enc = getComputeCommandEncoder();
-    ANGLE_TRY(mExecutable->setupDispatchIndirect(this, enc, bufferRef, offset));
+    ANGLE_TRY(mExecutable->setupDispatchIndirect(context, enc, bufferRef, offset));
 
     return checkCommandBufferError();
 }
@@ -1809,8 +1897,15 @@ angle::Result ContextMtl::memoryBarrier(const gl::Context *context, GLbitfield b
 #endif
             break;
         default:
-            UNIMPLEMENTED();
-            return angle::Result::Stop;
+            // Be conservative: any other barrier bit combination widens to a full barrier.
+            scope = MTLBarrierScopeTextures | MTLBarrierScopeBuffers;
+#if TARGET_OS_OSX || TARGET_OS_MACCATALYST
+            if (getDisplay()->hasFragmentMemoryBarriers())
+            {
+                scope |= MTLBarrierScopeRenderTargets;
+            }
+#endif
+            break;
     }
     MTLRenderStages stages = MTLRenderStageVertex;
     if (getDisplay()->hasFragmentMemoryBarriers())
@@ -2006,6 +2101,12 @@ void ContextMtl::flushCommandBuffer(mtl::CommandBufferFinishOperation operation)
     {
         mCmdBuffer.wait(operation);
     }
+}
+
+void ContextMtl::commitEmptyCommandBuffer()
+{
+    ensureCommandBufferReady();
+    flushCommandBuffer(mtl::NoWait);
 }
 
 void ContextMtl::flushCommandBufferIfNeeded()
@@ -3120,19 +3221,13 @@ angle::Result ContextMtl::checkIfPipelineChanged(const gl::Context *context,
 
 angle::Result ContextMtl::checkCommandBufferError()
 {
-    switch (mCmdBuffer.cmdQueue().popCmdBufferError())
-    {
-        case MTLCommandBufferErrorNone:
-            return angle::Result::Continue;
-        case MTLCommandBufferErrorOutOfMemory:
-            ANGLE_CHECK_GL_ALLOC(this, false);
-            return angle::Result::Stop;
-        default:
-            mContextLost = true;
-            ANGLE_CHECK(this, false, "Metal command buffer execution failed.",
-                        GL_INVALID_OPERATION);
-            return angle::Result::Stop;
-    }
+    // A command buffer failed, so the device is lost. This marks the display and all its contexts
+    // lost at once, as on a reset, and the call reports GL_CONTEXT_LOST rather than an internal
+    // error.
+    ANGLE_CHECK(this, !getDisplay()->checkDeviceLost(), "Metal command buffer execution failed.",
+                GL_CONTEXT_LOST);
+    ANGLE_CHECK_GL_ALLOC(this, !cmdQueue().popOutOfMemoryError());
+    return angle::Result::Continue;
 }
 
 }  // namespace rx

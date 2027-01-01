@@ -13,6 +13,7 @@
 #include <assert.h>
 #include <stdio.h>
 
+#include <atomic>
 #include <iomanip>
 #include <ios>
 #include <mutex>
@@ -38,6 +39,9 @@ constexpr LogSeverity LOG_FATAL          = 4;
 constexpr LogSeverity LOG_NUM_SEVERITIES = 5;
 
 void Trace(LogSeverity severity, const char *message);
+// Writes a warning through the platform logging path even in release builds where WARN() is
+// compiled out. Use sparingly for compatibility fallbacks.
+void AlwaysWarn(const char *message);
 
 // This class more or less represents a particular log message.  You
 // create an instance of LogMessage and then stream stuff to it.
@@ -212,6 +216,20 @@ std::ostream &FmtHex(std::ostream &os, T value)
 
 #define INFO() ANGLE_LOG(INFO)
 #define WARN() ANGLE_LOG(WARN)
+
+// Release-visible, once-per-site warning for compatibility fallbacks. Never put this in a per-draw
+// path without an outer one-time guard.
+#define ALWAYS_WARN_ONCE(...)                                                    \
+    do                                                                           \
+    {                                                                            \
+        static std::atomic<bool> s_alwaysWarnOnce{false};                        \
+        if (!s_alwaysWarnOnce.exchange(true, std::memory_order_relaxed))         \
+        {                                                                        \
+            std::ostringstream s_alwaysWarnStream;                               \
+            s_alwaysWarnStream << __VA_ARGS__;                                   \
+            ::gl::AlwaysWarn(s_alwaysWarnStream.str().c_str());                  \
+        }                                                                        \
+    } while (0)
 #define ERR() ANGLE_LOG(ERR)
 #define FATAL() ANGLE_LOG(FATAL)
 

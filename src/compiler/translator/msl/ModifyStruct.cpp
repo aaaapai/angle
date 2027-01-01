@@ -8,8 +8,6 @@
 #include <cstring>
 #include <functional>
 #include <numeric>
-#include <unordered_map>
-#include <unordered_set>
 
 #include "compiler/translator/Compiler.h"
 #include "compiler/translator/ImmutableStringBuilder.h"
@@ -17,6 +15,7 @@
 #include "compiler/translator/msl/ModifyStruct.h"
 #include "compiler/translator/msl/TranslatorMSL.h"
 #include "compiler/translator/tree_util/IntermNode_util.h"
+#include "common/hash_containers.h"
 
 using namespace sh;
 

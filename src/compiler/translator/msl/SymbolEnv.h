@@ -7,12 +7,12 @@
 #ifndef COMPILER_TRANSLATOR_MSL_SYMBOLENV_H_
 #define COMPILER_TRANSLATOR_MSL_SYMBOLENV_H_
 
-#include <unordered_set>
 
 #include "compiler/translator/Compiler.h"
 #include "compiler/translator/Name.h"
 #include "compiler/translator/Types.h"
 #include "compiler/translator/msl/Reference.h"
+#include "common/hash_containers.h"
 
 namespace sh
 {
@@ -22,6 +22,10 @@ enum class AddressSpace
     Constant,
     Device,
     Thread,
+    // Metal threadgroup memory: shared across the threads of one compute workgroup.  Used when
+    // lowering ESSL `shared` variables in compute shaders (Metal `threadgroup` address space).
+    // Appended at the end so the numeric values of the existing spaces stay stable.
+    Threadgroup,
 };
 
 char const *toString(AddressSpace space);
@@ -187,6 +191,11 @@ class SymbolEnv
     void removeAsReference(VarField x);
     const AddressSpace *isReference(VarField x) const;
 
+    // Address space for non-pointer/non-reference declarations, such as the threadgroup instance
+    // holding compute shader `shared` variables.
+    void markAddressSpace(VarField x, AddressSpace space);
+    const AddressSpace *isAddressSpace(VarField x) const;
+
     void markAsPacked(const TField &field);
     bool isPacked(const TField &field) const;
 
@@ -196,10 +205,10 @@ class SymbolEnv
   private:
     const TFunction &getFunctionOverloadImpl();
 
-    void markSpace(VarField x, AddressSpace space, std::unordered_map<VarField, AddressSpace> &map);
-    void removeSpace(VarField x, std::unordered_map<VarField, AddressSpace> &map);
+    void markSpace(VarField x, AddressSpace space, angle::HashMap<VarField, AddressSpace> &map);
+    void removeSpace(VarField x, angle::HashMap<VarField, AddressSpace> &map);
     const AddressSpace *isSpace(VarField x,
-                                const std::unordered_map<VarField, AddressSpace> &map) const;
+                                const angle::HashMap<VarField, AddressSpace> &map) const;
 
   private:
     TSymbolTable &mSymbolTable;
@@ -211,13 +220,14 @@ class SymbolEnv
     std::string mReusableStringBuffer;
 
     AngleStructs mAngleStructs;
-    std::unordered_map<TBasicType, const TStructure *> mTextureEnvs;
+    angle::HashMap<TBasicType, const TStructure *> mTextureEnvs;
     const TStructure *mSampler = nullptr;
 
-    std::unordered_map<VarField, AddressSpace> mPointers;
-    std::unordered_map<VarField, AddressSpace> mReferences;
-    std::unordered_set<const TField *> mPackedFields;
-    std::unordered_set<VarField> mUboFields;
+    angle::HashMap<VarField, AddressSpace> mPointers;
+    angle::HashMap<VarField, AddressSpace> mReferences;
+    angle::HashMap<VarField, AddressSpace> mAddressSpaces;
+    angle::HashSet<const TField *> mPackedFields;
+    angle::HashSet<VarField> mUboFields;
 };
 
 Name GetTextureTypeName(TBasicType samplerType);

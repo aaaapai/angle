@@ -10,9 +10,12 @@
 
 #include "libANGLE/renderer/metal/mtl_state_cache.h"
 
+#include <algorithm>
+#include <cmath>
 #include <sstream>
 
 #include "common/debug.h"
+#include "common/log_utils.h"
 #include "common/span.h"
 #include "common/unsafe_buffers.h"
 #include "libANGLE/renderer/metal/ContextMtl.h"
@@ -61,6 +64,32 @@ inline angle::ObjCPtr<MTLSamplerDescriptor> ToObjC(const SamplerDesc &desc)
     objCDesc.get().mipFilter       = desc.getMipFilter();
     objCDesc.get().maxAnisotropy   = desc.getMaxAnisotropy();
     objCDesc.get().compareFunction = desc.getCompareFunction();
+
+    // Clamp-to-border-color and its borderColor property are only available on macOS 10.12+ and
+    // iOS/tvOS 14.0+.  On older OS versions (iOS 11-13) GetSamplerAddressMode falls back to
+    // clamp-to-edge instead, so the descriptor never carries the border address mode there.
+    if (@available(iOS 14.0, tvOS 14.0, macOS 10.12, *))
+    {
+        const bool usesClampToBorder =
+            desc.getRAddressMode() == MTLSamplerAddressModeClampToBorderColor ||
+            desc.getSAddressMode() == MTLSamplerAddressModeClampToBorderColor ||
+            desc.getTAddressMode() == MTLSamplerAddressModeClampToBorderColor;
+        if (usesClampToBorder)
+        {
+            switch (desc.getBorderColor())
+            {
+                case 1:
+                    objCDesc.get().borderColor = MTLSamplerBorderColorOpaqueBlack;
+                    break;
+                case 2:
+                    objCDesc.get().borderColor = MTLSamplerBorderColorOpaqueWhite;
+                    break;
+                default:
+                    objCDesc.get().borderColor = MTLSamplerBorderColorTransparentBlack;
+                    break;
+            }
+        }
+    }
     return objCDesc;
 }
 
@@ -336,6 +365,98 @@ void DepthStencilDesc::updateStencilBackWriteMask(const gl::DepthStencilState &d
     backFaceStencil.writeMask = dsState.stencilBackWritemask & mtl::kStencilMaskAll;
 }
 
+namespace
+{
+constexpr uint32_t kReductionModeWeightedAverage = 0;
+constexpr uint32_t kReductionModeMin             = 1;
+constexpr uint32_t kReductionModeMax             = 2;
+
+uint32_t GetMetalReductionMode(GLenum reductionMode)
+{
+    switch (reductionMode)
+    {
+        case GL_MIN_EXT:
+            return kReductionModeMin;
+        case GL_MAX_EXT:
+            return kReductionModeMax;
+        case GL_WEIGHTED_AVERAGE_EXT:
+        default:
+            return kReductionModeWeightedAverage;
+    }
+}
+
+void BorderColorToFloats(const angle::ColorGeneric &color, float *r, float *g, float *b, float *a)
+{
+    switch (color.type)
+    {
+        case angle::ColorGeneric::Type::Float:
+            *r = color.colorF.red;
+            *g = color.colorF.green;
+            *b = color.colorF.blue;
+            *a = color.colorF.alpha;
+            break;
+        case angle::ColorGeneric::Type::Int:
+            *r = std::max(0.0f, static_cast<float>(color.colorI.red) / 2147483647.0f);
+            *g = std::max(0.0f, static_cast<float>(color.colorI.green) / 2147483647.0f);
+            *b = std::max(0.0f, static_cast<float>(color.colorI.blue) / 2147483647.0f);
+            *a = std::max(0.0f, static_cast<float>(color.colorI.alpha) / 2147483647.0f);
+            break;
+        case angle::ColorGeneric::Type::UInt:
+        default:
+            *r = static_cast<float>(color.colorUI.red) / 4294967295.0f;
+            *g = static_cast<float>(color.colorUI.green) / 4294967295.0f;
+            *b = static_cast<float>(color.colorUI.blue) / 4294967295.0f;
+            *a = static_cast<float>(color.colorUI.alpha) / 4294967295.0f;
+            break;
+    }
+}
+
+// Metal samplers only support three fixed border colors:
+// 0 = transparent black, 1 = opaque black, 2 = opaque white.
+uint32_t GetMetalBorderColor(const angle::ColorGeneric &color)
+{
+    float r = 0.0f;
+    float g = 0.0f;
+    float b = 0.0f;
+    float a = 0.0f;
+    BorderColorToFloats(color, &r, &g, &b, &a);
+
+    constexpr float kEpsilon = 1.0f / 255.0f;
+    const bool rZero        = std::abs(r) <= kEpsilon;
+    const bool gZero        = std::abs(g) <= kEpsilon;
+    const bool bZero        = std::abs(b) <= kEpsilon;
+    const bool rOne         = std::abs(r - 1.0f) <= kEpsilon;
+    const bool gOne         = std::abs(g - 1.0f) <= kEpsilon;
+    const bool bOne         = std::abs(b - 1.0f) <= kEpsilon;
+    const bool aZero        = std::abs(a) <= kEpsilon;
+    const bool aOne         = std::abs(a - 1.0f) <= kEpsilon;
+
+    if (rZero && gZero && bZero)
+    {
+        if (aZero)
+        {
+            return 0;  // Transparent black.
+        }
+        if (aOne)
+        {
+            return 1;  // Opaque black.
+        }
+    }
+    if (rOne && gOne && bOne && aOne)
+    {
+        return 2;  // Opaque white.
+    }
+
+    ALWAYS_WARN_ONCE("Metal only supports transparent black, opaque black, and opaque white as "
+                     "GL_TEXTURE_BORDER_COLOR; approximating to the nearest supported color.");
+    if (aOne)
+    {
+        return (r + g + b > 1.5f) ? 2 : 1;
+    }
+    return 0;
+}
+}  // namespace
+
 SamplerDesc::SamplerDesc(const gl::SamplerState &glState)
     : mRAddressMode(static_cast<uint32_t>(GetSamplerAddressMode(glState.getWrapR()))),
       mSAddressMode(static_cast<uint32_t>(GetSamplerAddressMode(glState.getWrapS()))),
@@ -344,8 +465,16 @@ SamplerDesc::SamplerDesc(const gl::SamplerState &glState)
       mMagFilter(static_cast<uint32_t>(GetFilter(glState.getMagFilter()))),
       mMipFilter(static_cast<uint32_t>(GetMipmapFilter(glState.getMinFilter()))),
       mMaxAnisotropy(static_cast<uint32_t>(glState.getMaxAnisotropy())),
-      mCompareFunction(static_cast<uint32_t>(GetCompareFunc(glState.getCompareFunc())))
+      mCompareFunction(static_cast<uint32_t>(GetCompareFunc(glState.getCompareFunc()))),
+      mReductionMode(GetMetalReductionMode(glState.getReductionMode())),
+      mBorderColor(GetMetalBorderColor(glState.getBorderColor())),
+      mPadding(0)
 {
+    if (mReductionMode != kReductionModeWeightedAverage)
+    {
+        ALWAYS_WARN_ONCE("Metal has no sampler min/max reduction mode; EXT_texture_filter_minmax "
+                         "falls back to weighted average filtering.");
+    }
 }
 
 void BlendDesc::updateWriteMask(uint8_t angleMask)
