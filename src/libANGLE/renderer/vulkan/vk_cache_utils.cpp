@@ -6157,7 +6157,24 @@ angle::Result GetTextureSamplerHelper(ContextVk *contextVk,
     // formats generally do not support linear/mipmap filtering, and relaxing completeness in
     // TextureState::computeSamplerCompleteness must not make Vulkan request unsupported filtering,
     // so substitute a nearest-filtered sampler for any non-point depth/stencil sampler.
-    if (isDepthStencil && samplerState.getCompareMode() == GL_NONE &&
+    //
+    // Shadow sampling uses hardware comparison (GL_COMPARE_REF_TO_TEXTURE) with linear filtering
+    // on single-mip D32_FLOAT shadow maps.  Vulkan only permits linear filtering when the image
+    // format has VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT; the proprietary Qualcomm driver
+    // on Adreno 619 does not advertise it for D32_SFLOAT.  Turnip does advertise it on Adreno 619
+    // but still corrupts that path.  Do not assume only device ID 0x6010901 is affected: use the
+    // Qualcomm vendor as the quirk boundary for drivers that falsely advertise linear support, and
+    // rely on the format feature check for all other devices.  Copying samplerState preserves
+    // compare mode and compare function.
+    const angle::FormatID intendedFormatID = textureVk->getImage().getIntendedFormatID();
+    const VkPhysicalDeviceProperties &deviceProps =
+        contextVk->getRenderer()->getPhysicalDeviceProperties();
+    const bool isQualcommAdreno = deviceProps.vendorID == 0x5143;
+    const bool supportsLinearFilter =
+        contextVk->getRenderer()->hasImageFormatFeatureBits(
+            intendedFormatID, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+    if (isDepthStencil &&
+        (samplerState.getCompareMode() == GL_NONE || !supportsLinearFilter || isQualcommAdreno) &&
         (samplerState.getMagFilter() != GL_NEAREST ||
          samplerState.getMinFilter() != GL_NEAREST))
     {
