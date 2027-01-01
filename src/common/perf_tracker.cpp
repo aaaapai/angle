@@ -47,16 +47,19 @@
 #    include <sys/resource.h>
 #endif
 
-#if defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX) || \
-    defined(ANGLE_PLATFORM_WINDOWS)
+#if defined(ANGLE_PERF_USE_RENDERDOC) && \
+    (defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX) || \
+     defined(ANGLE_PLATFORM_WINDOWS))
 #    include "renderdoc_app.h"
 #endif
 
-#include "perfetto.h"
+#if defined(ANGLE_PERF_USE_PERFETTO)
+#    include "perfetto.h"
 
 PERFETTO_DEFINE_CATEGORIES(perfetto::Category("angle.perf"),
                            perfetto::Category("angle.frame"));
 PERFETTO_TRACK_EVENT_STATIC_STORAGE();
+#endif
 
 #if defined(ANGLE_PLATFORM_ANDROID)
 #    include <android/log.h>
@@ -220,6 +223,7 @@ ReportPaths ResolveReportPaths()
 }
 
 // ---- Perfetto SDK session (in-process backend, output into ANGLE_PERF_REPORT) ----
+#if defined(ANGLE_PERF_USE_PERFETTO)
 std::unique_ptr<perfetto::TracingSession> gTracingSession;
 int gPerfettoFd = -1;
 std::once_flag gPerfettoInitFlag;
@@ -267,9 +271,15 @@ void StopPerfetto()
     }
 }
 
+#else
+void StartPerfettoIfConfigured() {}
+void StopPerfetto() {}
+#endif
+
 // ---- RenderDoc in-app API (optional, only attached on request) ----
-#if defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX) || \
-    defined(ANGLE_PLATFORM_WINDOWS)
+#if defined(ANGLE_PERF_USE_RENDERDOC) && \
+    (defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX) || \
+     defined(ANGLE_PLATFORM_WINDOWS))
 RENDERDOC_API_1_1_2 *gRenderDocApi = nullptr;
 #    if defined(ANGLE_PLATFORM_ANDROID)
 const char *const kRenderDocLibraries[] = {"libVkLayer_GLES_RenderDoc.so", "librenderdoc.so",
@@ -279,9 +289,6 @@ const char *const kRenderDocLibraries[] = {"renderdoc.dll", "librenderdoc.dll", 
 #    else
 const char *const kRenderDocLibraries[] = {"librenderdoc.so", "librenderdoc.so.1", nullptr};
 #    endif
-#else
-void *gRenderDocApi = nullptr;
-#endif
 bool gRenderDocEnabled = false;
 bool gRenderDocRequested = false;
 uint64_t gRenderDocInterval = 120;
@@ -308,8 +315,7 @@ void InitRenderDocIfConfigured()
                 gRenderDocInterval = static_cast<uint64_t>(parsed);
             }
         }
-#if (defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX) || \
-     defined(ANGLE_PLATFORM_WINDOWS)) && (defined(__linux__) || defined(__ANDROID__))
+#if defined(__linux__) || defined(__ANDROID__)
         for (int i = 0; kRenderDocLibraries[i] != nullptr; ++i)
         {
             // Prefer an already-injected layer (launched via renderdoc/qrenderdoc or
@@ -350,8 +356,6 @@ void InitRenderDocIfConfigured()
 
 void RenderDocFrameBegin()
 {
-#if defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX) || \
-    defined(ANGLE_PLATFORM_WINDOWS)
     if (!gRenderDocEnabled || gRenderDocApi == nullptr)
     {
         return;
@@ -360,8 +364,7 @@ void RenderDocFrameBegin()
     {
         const bool ok = gRenderDocApi->EndFrameCapture(nullptr, nullptr) != 0;
         gRenderDocCapturing = false;
-        if (ok && gRenderDocApi->GetNumCaptures != nullptr &&
-            gRenderDocApi->GetCapture != nullptr)
+        if (ok && gRenderDocApi->GetNumCaptures != nullptr && gRenderDocApi->GetCapture != nullptr)
         {
             const uint32_t count = gRenderDocApi->GetNumCaptures();
             if (count > 0)
@@ -387,20 +390,24 @@ void RenderDocFrameBegin()
         gRenderDocApi->StartFrameCapture(nullptr, nullptr);
         gRenderDocCapturing = true;
     }
-#endif
 }
 
 void RenderDocShutdown()
 {
-#if defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX) || \
-    defined(ANGLE_PLATFORM_WINDOWS)
     if (gRenderDocEnabled && gRenderDocApi != nullptr && gRenderDocCapturing)
     {
         gRenderDocApi->EndFrameCapture(nullptr, nullptr);
         gRenderDocCapturing = false;
     }
-#endif
 }
+#else
+bool gRenderDocEnabled = false;
+bool gRenderDocRequested = false;
+uint64_t gRenderDocInterval = 120;
+void InitRenderDocIfConfigured() {}
+void RenderDocFrameBegin() {}
+void RenderDocShutdown() {}
+#endif
 
 // ---- 1-second FPS detection, modeled after egl_bridge.c calculateFPS() ----
 struct FpsWindow
@@ -898,10 +905,12 @@ int ScopeBegin(Site *site)
     frame.childNs   = 0;
     frame.site      = site;
     ++tDepth;
+#if defined(ANGLE_PERF_USE_PERFETTO)
     if (gTracingSession)
     {
         TRACE_EVENT_BEGIN("angle.perf", perfetto::DynamicString(site->name));
     }
+#endif
     return token;
 }
 
@@ -930,10 +939,12 @@ void ScopeEnd(int token)
         tFrames[token - 1].childNs += inclNs;
     }
     tDepth = token;
+#if defined(ANGLE_PERF_USE_PERFETTO)
     if (gTracingSession)
     {
         TRACE_EVENT_END("angle.perf");
     }
+#endif
 }
 
 void FrameBegin(const char *backendTag)
@@ -946,10 +957,12 @@ void FrameBegin(const char *backendTag)
 
     RecordFpsFrame();
     RenderDocFrameBegin();
+#if defined(ANGLE_PERF_USE_PERFETTO)
     if (gTracingSession)
     {
         TRACE_EVENT_INSTANT("angle.frame", perfetto::DynamicString(backendTag ? backendTag : ""));
     }
+#endif
 
     if (tFrameRec == nullptr)
     {
@@ -1182,10 +1195,17 @@ void Report()
                         static_cast<unsigned long long>(gTotalFrames.load(std::memory_order_relaxed)));
         }
     }
+#if defined(ANGLE_PERF_USE_PERFETTO)
     if (!reportPaths.perfetto.empty())
     {
         ReportPrint(out, "Perfetto trace: %s\n", reportPaths.perfetto.c_str());
     }
+#else
+    ReportPrint(out, "Perfetto: not compiled in (text report only)\n");
+#endif
+#if defined(ANGLE_PERF_USE_RENDERDOC) && \
+    (defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX) || \
+     defined(ANGLE_PLATFORM_WINDOWS))
     if (gRenderDocEnabled)
     {
         ReportPrint(out, "RenderDoc: attached, capture every %llu frames\n",
@@ -1202,6 +1222,9 @@ void Report()
                     "RenderDoc: requested but layer not loaded (launch the app via "
                     "qrenderdoc/renderdoccmd or set debug.vulkan.layers)\n");
     }
+#else
+    ReportPrint(out, "RenderDoc: not compiled in (text report only)\n");
+#endif
     ReportPrint(out, "CPU time  : user %.3f ms, sys %.3f ms, total %.3f ms (%.1f%% of wall)\n",
             Ms(userNs), Ms(sysNs), Ms(cpuNs), pct(cpuNs, wallNs));
     char rssBuf[64], peakBuf[64], vmBuf[64];
