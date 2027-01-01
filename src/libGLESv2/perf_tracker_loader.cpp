@@ -46,10 +46,9 @@ __attribute__((constructor)) void LoadPerfTrackerLibrary()
     }
 
     angle::perf::SetTrackerApi(api);
-    if (api->init != nullptr)
-    {
-        api->init();
-    }
+    // Do not call api->init() here: this runs from a shared-library constructor while the
+    // dynamic loader is still initializing libraries.  The tracker initializes lazily on the
+    // first perf scope/counter/frame use instead.
 }
 
 }  // namespace
