@@ -5548,19 +5548,51 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
             "Vulkan: samplerAnisotropy unavailable; falling back to trilinear filtering");
     }
 
-    // Emulate missing sampler address-mode extensions with CLAMP_TO_EDGE on all Vulkan 1.1
-    // devices instead of asserting or creating an invalid sampler.
+    // Emulate missing sampler address-mode extensions on all Vulkan 1.1 devices.
     const bool supportsCustomBorderColor =
         contextVk->getFeatures().supportsCustomBorderColor.enabled;
     const bool supportsMirrorClampToEdge =
         contextVk->getFeatures().supportsSamplerMirrorClampToEdge.enabled;
+
+    // Core Vulkan supports CLAMP_TO_BORDER with the built-in opaque black/white border colors even
+    // without VK_EXT_custom_border_color.  GL's default border color is transparent black; its
+    // depth/stencil value and RGB components are 0, which is what opaque black yields for depth/
+    // stencil sampling and color RGB filtering (only the alpha component differs).  Therefore
+    // emulate border clamp with the core built-in border color instead of silently replacing the
+    // address mode with CLAMP_TO_EDGE, which changes shadow/depth results.  Only truly arbitrary
+    // border colors (or transparent black sampled as color alpha) still fall back to CLAMP_TO_EDGE.
+    const bool borderIsOpaqueBlack = mBorderColor.red == 0.0f && mBorderColor.green == 0.0f &&
+                                     mBorderColor.blue == 0.0f && mBorderColor.alpha == 1.0f;
+    const bool borderIsOpaqueWhite = mBorderColor.red == 1.0f && mBorderColor.green == 1.0f &&
+                                     mBorderColor.blue == 1.0f && mBorderColor.alpha == 1.0f;
+    const bool borderIsTransparentBlack = mBorderColor.red == 0.0f && mBorderColor.green == 0.0f &&
+                                          mBorderColor.blue == 0.0f && mBorderColor.alpha == 0.0f;
+    const bool borderIsFloat = mBorderColorType == 0;
+    VkBorderColor emulatedBorderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+    if (borderIsOpaqueWhite)
+    {
+        emulatedBorderColor =
+            borderIsFloat ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : VK_BORDER_COLOR_INT_OPAQUE_WHITE;
+    }
+    else
+    {
+        emulatedBorderColor =
+            borderIsFloat ? VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK : VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+    }
     auto fallbackAddressMode = [&](VkSamplerAddressMode mode) -> VkSamplerAddressMode
     {
         if (mode == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER && !supportsCustomBorderColor)
         {
+            if (borderIsOpaqueBlack || borderIsOpaqueWhite || borderIsTransparentBlack)
+            {
+                ALWAYS_WARN_ONCE(
+                    "Vulkan: customBorderColor unavailable; emulating CLAMP_TO_BORDER with the "
+                    "core built-in opaque border color");
+                return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+            }
             ALWAYS_WARN_ONCE(
-                "Vulkan: customBorderColor unavailable; emulating CLAMP_TO_BORDER with "
-                "CLAMP_TO_EDGE");
+                "Vulkan: customBorderColor unavailable; arbitrary border color cannot be "
+                "emulated, falling back to CLAMP_TO_EDGE");
             return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         }
         if (mode == VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE && !supportsMirrorClampToEdge)
@@ -5589,7 +5621,7 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
     createInfo.compareOp               = static_cast<VkCompareOp>(mCompareOp);
     createInfo.minLod                  = mMinLod;
     createInfo.maxLod                  = mMaxLod;
-    createInfo.borderColor             = VK_BORDER_COLOR_INT_TRANSPARENT_BLACK;
+    createInfo.borderColor             = emulatedBorderColor;
     createInfo.unnormalizedCoordinates = VK_FALSE;
 
     VkSamplerReductionModeCreateInfo samplerReductionModeInfo = {};
@@ -5629,11 +5661,14 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
     }
 
     VkSamplerCustomBorderColorCreateInfoEXT customBorderColorInfo = {};
-    if (createInfo.addressModeU == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
+    const bool usesBorderAddressMode =
+        createInfo.addressModeU == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
         createInfo.addressModeV == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
-        createInfo.addressModeW == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER)
+        createInfo.addressModeW == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+    // Only attach VK_EXT_custom_border_color when the extension is supported.  Otherwise the core
+    // built-in opaque border color chosen above performs the emulation.
+    if (usesBorderAddressMode && supportsCustomBorderColor)
     {
-        ASSERT(contextVk->getFeatures().supportsCustomBorderColor.enabled);
         customBorderColorInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT;
 
         // Currently it is not required to set the format in customBorderColorInfo, because the
