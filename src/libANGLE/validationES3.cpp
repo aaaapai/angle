@@ -10,6 +10,7 @@
 #include "libANGLE/validationES3_autogen.h"
 
 #include <array>
+#include <iostream>
 
 #include "anglebase/numerics/safe_conversions.h"
 #include "common/mathutil.h"
