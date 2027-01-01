@@ -1102,7 +1102,8 @@ def collect_sources():
     # Vulkan loader / ICD / SPIR-V 工具
     add_source("src/common/vulkan/libvulkan_loader.cpp")
     add_source("src/common/vulkan/vulkan_icd.cpp")
-    if PLATFORM == "android":
+    if PLATFORM == "android" and os.path.isfile(
+            os.path.join(REPO_ROOT, "src/common/driver_helper.cpp")):
         add_source("src/common/driver_helper.cpp")
     if EN_VULKAN == 1 or EN_CL == 1:
         add_source("src/common/spirv/angle_spirv_utils.cpp")
@@ -2407,7 +2408,8 @@ def gen_cmake(argv):
             w("add_compile_definitions(_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE)")
         w("")
         w("add_library(angle_libcxx STATIC")
-        for src in (
+        libcxx_src_root = os.path.join(REPO_ROOT, "third_party/libc++/src/src")
+        libcxx_sources = [
             "algorithm", "any", "atomic", "barrier", "bind", "call_once", "charconv", "chrono",
             "condition_variable", "condition_variable_destructor", "debugging", "error_category",
             "exception", "filesystem/directory_iterator", "filesystem/filesystem_clock",
@@ -2417,10 +2419,24 @@ def gen_cmake(argv):
             "random", "random_shuffle", "regex", "ryu/d2fixed", "ryu/d2s", "ryu/f2s",
             "shared_mutex", "stdexcept", "string", "strstream", "system_error", "thread",
             "typeinfo", "valarray", "variant", "vector", "verbose_abort",
-        ):
-            w("  ${ANGLE_ROOT}/third_party/libc++/src/src/%s.cpp" % src)
-        if PLATFORM == "linux":
-            w("  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/directory_entry.cpp")
+        ]
+        # 旧版 libc++（old_angle 分支）还没有 debugging.cpp，且其 CMake 源文件清单包含
+        # expected/memory_resource/print/fstream/ostream/directory_entry。按实际源码适配。
+        if not os.path.isfile(os.path.join(libcxx_src_root, "debugging.cpp")):
+            libcxx_sources = [s for s in libcxx_sources if s != "debugging"]
+            for src in (
+                "expected", "memory_resource", "print", "fstream", "ostream",
+                "filesystem/directory_entry",
+            ):
+                if src not in libcxx_sources:
+                    libcxx_sources.append(src)
+        elif PLATFORM == "linux":
+            libcxx_sources.append("filesystem/directory_entry")
+        for src in libcxx_sources:
+            if os.path.isfile(os.path.join(libcxx_src_root, src + ".cpp")):
+                w("  ${ANGLE_ROOT}/third_party/libc++/src/src/%s.cpp" % src)
+            else:
+                log("[gen_cmake] [warn] 跳过不存在的 libc++ 源文件: %s.cpp" % src, err=True)
         w(")")
         w("target_include_directories(angle_libcxx PRIVATE")
         w("  ${ANGLE_ROOT}/third_party/libc++/src/include")
