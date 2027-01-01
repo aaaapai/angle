@@ -14,6 +14,7 @@
 #include "libANGLE/renderer/vulkan/SurfaceVk.h"
 
 #include "common/debug.h"
+#include "common/perf_tracker.h"
 #include "libANGLE/Context.h"
 #include "libANGLE/Display.h"
 #include "libANGLE/Overlay.h"
@@ -2349,6 +2350,8 @@ egl::Error WindowSurfaceVk::swapWithDamage(const gl::Context *context,
                                            EGLint n_rects,
                                            SurfaceSwapFeedback *feedback)
 {
+    ANGLE_PERF_FRAME_BOUNDARY("Vulkan");
+    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::swapWithDamage");
     ContextVk *contextVk = vk::GetImpl(context);
     angle::Result result = swapImpl(contextVk, rects, n_rects, nullptr, feedback);
     if (result == angle::Result::Continue)
@@ -2361,6 +2364,8 @@ egl::Error WindowSurfaceVk::swapWithDamage(const gl::Context *context,
 
 egl::Error WindowSurfaceVk::swap(const gl::Context *context, SurfaceSwapFeedback *feedback)
 {
+    ANGLE_PERF_FRAME_BOUNDARY("Vulkan");
+    ANGLE_PERF_SCOPE("SurfaceSwap", "WindowSurfaceVk::swap");
     ContextVk *contextVk = vk::GetImpl(context);
 
     // When in shared present mode, eglSwapBuffers is unnecessary except for mode change.  When mode

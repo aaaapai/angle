@@ -9,6 +9,7 @@
 #include "libANGLE/renderer/gl/egl/SurfaceEGL.h"
 
 #include "common/debug.h"
+#include "common/perf_tracker.h"
 #include "libANGLE/Display.h"
 
 namespace rx
@@ -39,6 +40,8 @@ egl::Error SurfaceEGL::makeCurrent(const gl::Context *context)
 
 egl::Error SurfaceEGL::swap(const gl::Context *context, SurfaceSwapFeedback *feedback)
 {
+    ANGLE_PERF_FRAME_BOUNDARY("OpenGL");
+    ANGLE_PERF_SCOPE("SurfaceSwap", "SurfaceEGL::swap");
     egl::Display::GetCurrentThreadUnlockedTailCall()->add(
         [egl = mEGL, surface = mSurface](void *resultOut) {
             ANGLE_UNUSED_VARIABLE(resultOut);
@@ -52,6 +55,8 @@ egl::Error SurfaceEGL::swapWithDamage(const gl::Context *context,
                                       EGLint n_rects,
                                       SurfaceSwapFeedback *feedback)
 {
+    ANGLE_PERF_FRAME_BOUNDARY("OpenGL");
+    ANGLE_PERF_SCOPE("SurfaceSwap", "SurfaceEGL::swapWithDamage");
     if (mHasSwapBuffersWithDamage)
     {
         egl::Display::GetCurrentThreadUnlockedTailCall()->add(

@@ -7,6 +7,7 @@
 // Context.cpp: Implements the gl::Context class, managing all GL state and performing
 // rendering operations. It is the GLES2 specific implementation of EGLContext.
 
+#include "common/perf_tracker.h"
 #include "common/entry_points_enum_autogen.h"
 #ifdef UNSAFE_BUFFERS_BUILD
 #    pragma allow_unsafe_buffers
@@ -1646,6 +1647,7 @@ void Context::bindImageTexture(GLuint unit,
 
 void Context::useProgram(ShaderProgramID program)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::useProgram");
     Program *programObject = getProgramResolveLink(program);
     ANGLE_CONTEXT_TRY(mState.setProgram(this, programObject));
     mStateCache.onProgramExecutableChange(this);
@@ -2890,6 +2892,8 @@ void Context::drawArraysInstanced(PrimitiveMode mode,
                                   GLsizei count,
                                   GLsizei instanceCount)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::drawArraysInstanced");
+    ANGLE_PERF_COUNTER("gl.drawCalls");
     // No-op if count draws no primitives for given mode
     if (noopDrawInstanced(mode, count, instanceCount))
     {
