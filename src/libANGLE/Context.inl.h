@@ -12,7 +12,6 @@
 #define LIBANGLE_CONTEXT_INL_H_
 
 #include "libANGLE/Context.h"
-#include "common/perf_tracker.h"
 #include "libANGLE/GLES1Renderer.h"
 #include "libANGLE/renderer/ContextImpl.h"
 
@@ -155,7 +154,6 @@ ANGLE_INLINE angle::Result Context::syncDirtyObjects(const state::DirtyObjects &
 
 ANGLE_INLINE angle::Result Context::prepareForDraw(PrimitiveMode mode)
 {
-    ANGLE_PERF_SCOPE("Frontend", "Context::prepareForDraw");
     if (isGLES1()) [[unlikely]]
     {
         ANGLE_TRY(mGLES1Renderer->prepareForDraw(mode, this, &mState, getMutableGLES1State()));

@@ -11,7 +11,6 @@
 #include "common/unsafe_buffers.h"
 
 #include "common/bitset_utils.h"
-#include "common/perf_tracker.h"
 #include "common/debug.h"
 #include "common/system_utils.h"
 #include "common/utilities.h"
@@ -6298,7 +6297,6 @@ angle::Result ContextVk::syncState(const gl::Context *context,
         return angle::Result::Continue;
     }
 
-    ANGLE_PERF_SCOPE("BackendVk", "ContextVk::syncState");
     const gl::State &glState                       = context->getState();
     const gl::ProgramExecutable *programExecutable = glState.getProgramExecutable();
 

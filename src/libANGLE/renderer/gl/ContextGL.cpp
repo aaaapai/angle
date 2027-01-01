@@ -11,7 +11,6 @@
 #include "common/unsafe_buffers.h"
 
 #include "libANGLE/Context.h"
-#include "common/perf_tracker.h"
 #include "libANGLE/Context.inl.h"
 #include "libANGLE/Framebuffer.h"
 #include "libANGLE/PixelLocalStorage.h"
@@ -1131,7 +1130,6 @@ void ContextGL::validateState(StateTypes statesToValidate)
         return;
     }
 
-    ANGLE_PERF_SCOPE("BackendGLDetail", "ContextGL::validateState");
     if (statesToValidate[StateType::GlobalState])
     {
         StateManagerGL *stateManager = mRenderer->getStateManager();
