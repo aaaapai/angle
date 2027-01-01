@@ -1575,7 +1575,7 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     void updateBlendEquations(const gl::ProgramExecutable *executable);
     void updateAdvancedBlendEquations(const gl::ProgramExecutable *executable);
     void updateDualSourceBlending(const gl::ProgramExecutable *executable);
-    void updateShadowCompareLinear();
+    bool updateShadowCompareLinear();
 
     void updateDither();
 

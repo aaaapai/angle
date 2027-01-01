@@ -1939,7 +1939,10 @@ inline angle::Result ContextVk::setupDraw(const gl::Context *context,
 
     if (mRenderer->getFeatures().emulateDepthCompareLinear.enabled) [[unlikely]]
     {
-        updateShadowCompareLinear();
+        if (updateShadowCompareLinear())
+        {
+            mGraphicsDirtyBits.set(DIRTY_BIT_DRIVER_UNIFORMS);
+        }
     }
 
     VertexArrayVk *vertexArrayVk = getVertexArray();
@@ -6527,7 +6530,7 @@ void ContextVk::updateAdvancedBlendEquations(const gl::ProgramExecutable *execut
     }
 }
 
-void ContextVk::updateShadowCompareLinear()
+bool ContextVk::updateShadowCompareLinear()
 {
     bool linearShadow = false;
     const gl::ProgramExecutable *executable = mState.getProgramExecutable();
@@ -6553,7 +6556,7 @@ void ContextVk::updateShadowCompareLinear()
             }
         }
     }
-    mGraphicsDriverUniforms.updateShadowCompareLinear(linearShadow);
+    return mGraphicsDriverUniforms.updateShadowCompareLinear(linearShadow);
 }
 
 void ContextVk::updateDualSourceBlending(const gl::ProgramExecutable *executable)

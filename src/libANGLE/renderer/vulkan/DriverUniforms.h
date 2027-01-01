@@ -273,16 +273,16 @@ class GraphicsDriverUniforms
         return false;
     }
 
-    // Selects whether the shader-side linear depth compare emulation (2x2 PCF) or the plain
-    // hardware nearest compare result should be used.
-    void updateShadowCompareLinear(bool enabled)
+    bool updateShadowCompareLinear(bool enabled)
     {
         const uint32_t prev = mUniformData.uint32Misc;
         SetBitField(mUniformData.misc.shadowCompareLinear, enabled ? 1u : 0u);
         if (prev != mUniformData.uint32Misc)
         {
             mDirtyBits.set(DIRTY_BIT_MISC);
+            return true;
         }
+        return false;
     }
 
     // Updates the constant color used by the GL_CONSTANT_COLOR blend factors.
