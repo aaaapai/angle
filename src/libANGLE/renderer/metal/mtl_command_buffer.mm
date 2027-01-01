@@ -2948,6 +2948,7 @@ ComputeCommandEncoder &ComputeCommandEncoder::useResource(const BufferRef &resou
 {
     if (resource)
     {
+        cmdBuffer().setReadDependency(resource, /*isRenderCommand=*/false);
         [get() useResource:resource->get() usage:usage];
     }
     return *this;

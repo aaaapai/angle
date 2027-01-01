@@ -290,6 +290,25 @@ angle::Result ProgramMtl::linkJobImpl(mtl::Context *context,
     gl::ShaderMap<std::string> shaderSources;
     mtl::MSLGetShaderSource(mState, resources, &shaderSources);
 
+    for (gl::ShaderType shaderType : gl::AllShaderTypes())
+    {
+        const SharedCompiledShaderStateMtl &shader = mAttachedShaders[shaderType];
+        if (!shader)
+        {
+            continue;
+        }
+        const size_t textureArgumentCount =
+            shader->translatorMetalReflection.getMetalTextureArgumentCount();
+        if (textureArgumentCount > mtl::kMaxShaderTextures)
+        {
+            mState.getExecutable().getInfoLog()
+                << gl::GetShaderTypeString(shaderType) << " shader uses " << textureArgumentCount
+                << " texture/image arguments, exceeding the Metal limit of "
+                << mtl::kMaxShaderTextures << ".\n";
+            return angle::Result::Stop;
+        }
+    }
+
     ANGLE_TRY(mtl::MTLGetMSL(context->getDisplay()->getFeatures(), mState.getExecutable(),
                              shaderSources, mAttachedShaders,
                              &executableMtl->mMslShaderTranslateInfo));

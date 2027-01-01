@@ -91,6 +91,8 @@ class GenMetalTraverser : public TIntermTraverser
                       const ProgramPreludeConfig &ppc,
                       const ShCompileOptions &compileOptions);
 
+    size_t getMetalTextureArgumentCount() const { return mMainTextureIndex; }
+
     void visitSymbol(TIntermSymbol *) override;
     void visitConstantUnion(TIntermConstantUnion *) override;
     bool visitSwizzle(Visit, TIntermSwizzle *) override;
@@ -3265,6 +3267,8 @@ bool sh::EmitMetal(TCompiler &compiler,
                               compileOptions);
 
         root.traverse(&gen);
+        mtl::getTranslatorMetalReflection(&compiler)->setMetalTextureArgumentCount(
+            gen.getMetalTextureArgumentCount());
     }
 
     out << "\n";

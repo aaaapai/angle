@@ -15,6 +15,7 @@
 #include "GLSLANG/ShaderLang.h"
 #include "common/debug.h"
 #include "common/log_utils.h"
+#include "common/system_utils.h"
 #include "common/unsafe_buffers.h"
 #include "image_util/loadimage.h"
 #include "libANGLE/Display.h"
@@ -1619,10 +1620,9 @@ GLint ContextMtl::getGPUDisjoint()
 
 GLint64 ContextMtl::getTimestamp()
 {
-    // Timestamps are currently unsupported. An implementation
-    // strategy is written up in anglebug.com/42266300 if they're needed
-    // in the future.
-    return 0;
+    // Match the uptime timebase used by MTLCommandBuffer's GPUStartTime/GPUEndTime so that
+    // glGetInteger64v(GL_TIMESTAMP_EXT) is comparable with timestamp query results.
+    return static_cast<GLint64>(angle::GetCurrentSystemTimeNs());
 }
 
 // Context switching

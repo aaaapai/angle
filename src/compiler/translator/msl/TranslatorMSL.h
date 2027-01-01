@@ -157,15 +157,19 @@ class TranslatorMetalReflection
         return interfaceBlockBindings;
     }
 
+    void setMetalTextureArgumentCount(size_t count) { metalTextureArgumentCount = count; }
+    size_t getMetalTextureArgumentCount() const { return metalTextureArgumentCount; }
+
     angle::HashMap<std::string, uint32_t> interfaceBlockBindings;
 
-        void reset()
+    void reset()
     {
-        hasUBOs              = false;
-        hasFlatInput         = false;
-        hasInvariance        = false;
-        hasIsnanOrIsinf      = false;
-        hasAttributeAliasing = false;
+        hasUBOs                   = false;
+        hasFlatInput              = false;
+        hasInvariance             = false;
+        hasIsnanOrIsinf           = false;
+        hasAttributeAliasing      = false;
+        metalTextureArgumentCount = 0;
         originalNames.clear();
         samplerBindings.clear();
         textureBindings.clear();
@@ -182,6 +186,7 @@ class TranslatorMetalReflection
     bool hasAttributeAliasing = false;
 
   private:
+    size_t metalTextureArgumentCount = 0;
     originalNamesMap originalNames;
     samplerBindingMap samplerBindings;
     textureBindingMap textureBindings;
