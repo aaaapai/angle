@@ -378,13 +378,16 @@ def read_dir_structure():
     GN_FILES = sorted(gn_files)
 
     INCLUDE_DIRS = []
+    xxhash_include = ("src/common/third_party/xxhash/src"
+                      if os.path.isdir(os.path.join(REPO_ROOT, "src/common/third_party/xxhash/src"))
+                      else "src/common/third_party/xxhash")
     for d in ("include", "src", "src/common", "src/libANGLE", "src/libANGLE/renderer",
               "src/libANGLE/renderer/vulkan", "src/libANGLE/renderer/gl", "src/libANGLE/renderer/storage",
               "src/compiler", "src/compiler/translator", "src/compiler/translator/ir",
               "src/compiler/translator/essl", "src/compiler/translator/glsl", "src/compiler/translator/spirv",
               "src/libEGL", "src/libGLESv2", "src/gpu_info_util", "src/image_util",
               "src/common/base", "src/common/bit", "src/common/math", "src/common/system",
-              "src/common/third_party/xxhash/src", "src/third_party/ffx_spd", "src/third_party/libxnvctrl",
+              xxhash_include, "src/third_party/ffx_spd", "src/third_party/libxnvctrl",
               "src/third_party/volk/src", "src/third_party/volk",
               "src/third_party/etc_decoder"):
         if os.path.isdir(os.path.join(REPO_ROOT, d)):
