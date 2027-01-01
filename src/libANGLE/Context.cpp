@@ -1704,7 +1704,6 @@ void Context::bindTexture(TextureType target, TextureID handle)
 
 void Context::bindReadFramebuffer(FramebufferID framebufferHandle)
 {
-    ANGLE_PERF_SCOPE("Frontend", "Context::bindReadFramebuffer");
     Framebuffer *framebuffer = mState.mFramebufferManager->checkFramebufferAllocation(
         mImplementation.get(), this, framebufferHandle);
     mState.setReadFramebufferBinding(framebuffer);
@@ -1713,7 +1712,6 @@ void Context::bindReadFramebuffer(FramebufferID framebufferHandle)
 
 void Context::bindDrawFramebuffer(FramebufferID framebufferHandle)
 {
-    ANGLE_PERF_SCOPE("Frontend", "Context::bindDrawFramebuffer");
     endTilingImplicit();
     if (mState.getPixelLocalStorageActivePlanes() != 0)
     {
@@ -5020,7 +5018,6 @@ angle::Result Context::syncState(const state::DirtyBits bitMask,
                                  const state::DirtyObjects &objectMask,
                                  Command command)
 {
-    ANGLE_PERF_SCOPE("Frontend", "Context::syncState");
     ANGLE_TRY(syncDirtyObjects(objectMask, command));
     ANGLE_TRY(syncDirtyBits(bitMask, extendedBitMask, command));
     return angle::Result::Continue;
@@ -5747,7 +5744,6 @@ void Context::framebufferTexture(GLenum target, GLenum attachment, TextureID tex
 
 void Context::drawBuffers(GLsizei n, const GLenum *bufs)
 {
-    ANGLE_PERF_SCOPE("Frontend", "Context::drawBuffers");
     Framebuffer *framebuffer = mState.getDrawFramebuffer();
     ASSERT(framebuffer);
     framebuffer->setDrawBuffers(n, bufs);
@@ -6713,7 +6709,6 @@ void Context::bindBufferRange(BufferBinding target,
 
 void Context::bindFramebuffer(GLenum target, FramebufferID framebuffer)
 {
-    ANGLE_PERF_SCOPE("Frontend", "Context::bindFramebuffer");
     if (target == GL_READ_FRAMEBUFFER || target == GL_FRAMEBUFFER)
     {
         bindReadFramebuffer(framebuffer);
