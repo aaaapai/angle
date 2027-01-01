@@ -273,6 +273,18 @@ class GraphicsDriverUniforms
         return false;
     }
 
+    // Selects whether the shader-side linear depth compare emulation (2x2 PCF) or the plain
+    // hardware nearest compare result should be used.
+    void updateShadowCompareLinear(bool enabled)
+    {
+        const uint32_t prev = mUniformData.uint32Misc;
+        SetBitField(mUniformData.misc.shadowCompareLinear, enabled ? 1u : 0u);
+        if (prev != mUniformData.uint32Misc)
+        {
+            mDirtyBits.set(DIRTY_BIT_MISC);
+        }
+    }
+
     // Updates the constant color used by the GL_CONSTANT_COLOR blend factors.
     bool updateBlendColor(const std::array<float, 4> &blendColor)
     {
@@ -427,8 +439,14 @@ class GraphicsDriverUniforms
                                sh::vk::kDriverUniformsMiscLastPreRasterizationStageOffset) ==
                               sh::vk::kDriverUniformsMiscLastPreRasterizationStageMask);
 
-                // - 7 bits unused
-                uint32_t unused : 7;
+                // - 1 bit for whether shadow compare sampling uses linear filtering emulation
+                uint32_t shadowCompareLinear : 1;
+                static_assert(
+                    (0x02000000 >> sh::vk::kDriverUniformsMiscShadowCompareLinearOffset) ==
+                    sh::vk::kDriverUniformsMiscShadowCompareLinearMask);
+
+                // - 6 bits unused
+                uint32_t unused : 6;
             } misc;
             uint32_t uint32Misc;
         };

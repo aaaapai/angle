@@ -158,6 +158,7 @@ constexpr PackedEnumMap<Feature, const char *> kFeatureNames = {{
     {Feature::EmulateClipOrigin, "emulateClipOrigin"},
     {Feature::EmulateCopyTexImage2D, "emulateCopyTexImage2D"},
     {Feature::EmulateCopyTexImage2DFromRenderbuffers, "emulateCopyTexImage2DFromRenderbuffers"},
+    {Feature::EmulateDepthCompareLinear, "emulateDepthCompareLinear"},
     {Feature::EmulateDithering, "emulateDithering"},
     {Feature::EmulateDontCareLoadWithRandomClear, "emulateDontCareLoadWithRandomClear"},
     {Feature::EmulatedPrerotation180, "emulatedPrerotation180"},

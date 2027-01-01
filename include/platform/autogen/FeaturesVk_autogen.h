@@ -1928,6 +1928,12 @@ struct FeaturesVk : FeatureSetBase
         &members,
     };
 
+    FeatureInfo emulateDepthCompareLinear = {
+        "emulateDepthCompareLinear",
+        FeatureCategory::VulkanWorkarounds,
+        &members,
+    };
+
 };
 
 inline FeaturesVk::FeaturesVk()  = default;

@@ -141,6 +141,11 @@ std::shared_ptr<ShaderTranslateTask> ShaderVk::compile(const gl::Context *contex
         options->emulateR32fImageAtomicExchange = true;
     }
 
+    if (contextVk->getFeatures().emulateDepthCompareLinear.enabled)
+    {
+        options->emulateDepthCompareLinear = true;
+    }
+
     if (contextVk->getFeatures().supportsShaderDemoteToHelperInvocation.enabled)
     {
         options->useDemoteToHelperInvocation = true;

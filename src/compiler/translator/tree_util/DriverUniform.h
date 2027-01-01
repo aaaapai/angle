@@ -80,6 +80,7 @@ class DriverUniform
     TIntermTyped *getTransformDepth() const;
     TIntermTyped *getAlphaToCoverage() const;
     TIntermTyped *getLayeredFramebuffer() const;
+    TIntermTyped *getShadowCompareLinear() const;
     TIntermTyped *getTransformXY() const;
 
     virtual TIntermTyped *getViewport() const { return nullptr; }

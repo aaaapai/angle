@@ -493,6 +493,10 @@ struct ShCompileOptions
     // Emulate r32f image with an r32ui image
     uint64_t emulateR32fImageAtomicExchange : 1;
 
+    // Emulate linear-filtered depth compare sampling (shadow PCF) in the shader when the
+    // hardware/driver corrupts Vulkan linear filtering on D32 depth compare samplers.
+    uint64_t emulateDepthCompareLinear : 1;
+
     // Rewrite for and while loops to loop normal form.
     uint64_t simplifyLoopConditions : 1;
 
@@ -1244,7 +1248,8 @@ enum ReservedIds
 // - 1 bit for whether alpha to coverage is enabled
 // - 1 bit for whether the framebuffer is layered
 // - 2 bits for the last pre-rasterization shader stage
-// - 7 bits unused
+// - 1 bit for whether shadow compare sampling should emulate linear filtering in the shader
+// - 6 bits unused
 constexpr uint32_t kDriverUniformsMiscSwapXYMask                  = 0x1;
 constexpr uint32_t kDriverUniformsMiscAdvancedBlendEquationOffset = 1;
 constexpr uint32_t kDriverUniformsMiscAdvancedBlendEquationMask   = 0x1F;
@@ -1260,6 +1265,8 @@ constexpr uint32_t kDriverUniformsMiscLayeredFramebufferOffset    = 22;
 constexpr uint32_t kDriverUniformsMiscLayeredFramebufferMask      = 0x1;
 constexpr uint32_t kDriverUniformsMiscLastPreRasterizationStageOffset = 23;
 constexpr uint32_t kDriverUniformsMiscLastPreRasterizationStageMask   = 0x3;
+constexpr uint32_t kDriverUniformsMiscShadowCompareLinearOffset      = 25;
+constexpr uint32_t kDriverUniformsMiscShadowCompareLinearMask        = 0x1;
 
 // Packing information for the driver uniform's dual-source blending field.  The field is used to
 // emulate GL_EXT_blend_func_extended dual-source blending when the backend does not support the

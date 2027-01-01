@@ -5913,6 +5913,7 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
         IsQualcommOpenSource(mPhysicalDeviceProperties.vendorID, mDriverProperties.driverID,
                              mPhysicalDeviceProperties.deviceName);
     const bool isQualcommProprietary = isQualcomm && !isQualcommOpenSource;
+    bool isAdreno619 = isQualcomm && mPhysicalDeviceProperties.deviceID == angle::kDeviceID_Adreno619;
     bool isAdreno622 = mPhysicalDeviceProperties.deviceID == angle::kDeviceID_Adreno622;
     bool isAdreno702 = mPhysicalDeviceProperties.deviceID == angle::kDeviceID_Adreno702;
 
@@ -6383,6 +6384,12 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     mMaxBufferMemorySizeLimit = mMaxMemoryAllocationSize - mMaxVertexAttribStride;
 
     ANGLE_FEATURE_CONDITION(&mFeatures, forceD16TexFilter, IsAndroid() && isQualcommProprietary);
+
+    // Adreno 619 corrupts linear filtering of D32 depth compare samplers: the proprietary driver
+    // does not advertise linear filtering for D32_SFLOAT, and Turnip advertises it but still
+    // renders incorrectly.  Use nearest hardware compare samplers and emulate the linear 2x2 PCF
+    // in the shader instead of silently degrading to nearest.
+    ANGLE_FEATURE_CONDITION(&mFeatures, emulateDepthCompareLinear, isAdreno619);
 
     // Allocation sanitization disabled by default because of a heavyweight implementation
     // that can cause OOM and timeouts.

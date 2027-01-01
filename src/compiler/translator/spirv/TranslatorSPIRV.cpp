@@ -36,6 +36,7 @@
 #include "compiler/translator/tree_ops/spirv/EmulateYUVBuiltIns.h"
 #include "compiler/translator/tree_ops/spirv/ReswizzleYUVOps.h"
 #include "compiler/translator/tree_ops/spirv/RewriteInterpolateAtOffset.h"
+#include "compiler/translator/tree_ops/spirv/RewriteDepthCompareLinear.h"
 #include "compiler/translator/tree_ops/spirv/RewriteR32fImages.h"
 #include "compiler/translator/tree_ops/spirv/RewriteSamplerExternalTexelFetch.h"
 #include "compiler/translator/tree_util/BuiltIn.h"
@@ -815,6 +816,15 @@ bool TranslatorSPIRV::translateImpl(TIntermBlock *root,
         if (r32fImageCount > 0 && compileOptions.emulateR32fImageAtomicExchange)
         {
             if (!RewriteR32fImages(this, root, &getSymbolTable()))
+            {
+                return false;
+            }
+        }
+
+        if (compileOptions.emulateDepthCompareLinear &&
+            packedShaderType == gl::ShaderType::Fragment)
+        {
+            if (!RewriteDepthCompareLinear(this, root, &getSymbolTable(), driverUniforms))
             {
                 return false;
             }

@@ -506,6 +506,22 @@ TIntermTyped *DriverUniform::getLayeredFramebuffer() const
                                                &args);
 }
 
+TIntermTyped *DriverUniform::getShadowCompareLinear() const
+{
+    TIntermTyped *miscRef = createDriverUniformRef(kMisc);
+    TIntermTyped *flag    = new TIntermBinary(
+        EOpBitShiftRight, miscRef,
+        CreateUIntNode(vk::kDriverUniformsMiscShadowCompareLinearOffset));
+    flag = new TIntermBinary(EOpBitwiseAnd, flag,
+                             CreateUIntNode(vk::kDriverUniformsMiscShadowCompareLinearMask));
+
+    TIntermSequence args = {
+        flag,
+    };
+    return TIntermAggregate::CreateConstructor(*StaticType::GetBasic<EbtBool, EbpUndefined>(),
+                                               &args);
+}
+
 TIntermTyped *DriverUniform::getTransformXY() const
 {
     return createDriverUniformRef(kTransformXY);

@@ -5605,17 +5605,29 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
         return mode;
     };
 
+    // On devices where linear filtering of depth compare samplers is unsupported or corrupt, bind
+    // a nearest hardware compare sampler and emulate linear filtering (2x2 PCF) in the shader.
+    const bool forceNearestCompare =
+        contextVk->getFeatures().emulateDepthCompareLinear.enabled && mCompareEnabled;
+    const VkFilter magFilter =
+        forceNearestCompare ? VK_FILTER_NEAREST : static_cast<VkFilter>(mMagFilter);
+    const VkFilter minFilter =
+        forceNearestCompare ? VK_FILTER_NEAREST : static_cast<VkFilter>(mMinFilter);
+    const VkSamplerMipmapMode mipmapMode =
+        forceNearestCompare ? VK_SAMPLER_MIPMAP_MODE_NEAREST
+                            : static_cast<VkSamplerMipmapMode>(mMipmapMode);
+
     VkSamplerCreateInfo createInfo     = {};
     createInfo.sType                   = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     createInfo.flags                   = 0;
-    createInfo.magFilter               = static_cast<VkFilter>(mMagFilter);
-    createInfo.minFilter               = static_cast<VkFilter>(mMinFilter);
-    createInfo.mipmapMode              = static_cast<VkSamplerMipmapMode>(mMipmapMode);
+    createInfo.magFilter               = magFilter;
+    createInfo.minFilter               = minFilter;
+    createInfo.mipmapMode              = mipmapMode;
     createInfo.addressModeU = fallbackAddressMode(static_cast<VkSamplerAddressMode>(mAddressModeU));
     createInfo.addressModeV = fallbackAddressMode(static_cast<VkSamplerAddressMode>(mAddressModeV));
     createInfo.addressModeW = fallbackAddressMode(static_cast<VkSamplerAddressMode>(mAddressModeW));
     createInfo.mipLodBias              = mMipLodBias;
-    createInfo.anisotropyEnable        = anisotropyEnable;
+    createInfo.anisotropyEnable        = anisotropyEnable && !forceNearestCompare;
     createInfo.maxAnisotropy           = mMaxAnisotropy;
     createInfo.compareEnable           = mCompareEnabled ? VK_TRUE : VK_FALSE;
     createInfo.compareOp               = static_cast<VkCompareOp>(mCompareOp);

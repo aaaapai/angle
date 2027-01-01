@@ -158,6 +158,7 @@ enum class Feature
     EmulateClipOrigin,
     EmulateCopyTexImage2D,
     EmulateCopyTexImage2DFromRenderbuffers,
+    EmulateDepthCompareLinear,
     EmulateDithering,
     EmulateDontCareLoadWithRandomClear,
     EmulatedPrerotation180,

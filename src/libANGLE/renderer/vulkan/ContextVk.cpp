@@ -1937,6 +1937,11 @@ inline angle::Result ContextVk::setupDraw(const gl::Context *context,
         mGraphicsDirtyBits.set(DIRTY_BIT_DRIVER_UNIFORMS);
     }
 
+    if (mRenderer->getFeatures().emulateDepthCompareLinear.enabled) [[unlikely]]
+    {
+        updateShadowCompareLinear();
+    }
+
     VertexArrayVk *vertexArrayVk = getVertexArray();
 
     if (vertexArrayVk->getStreamingVertexAttribsMask().any()) [[unlikely]]
@@ -6520,6 +6525,35 @@ void ContextVk::updateAdvancedBlendEquations(const gl::ProgramExecutable *execut
             mDirtyColorBlendEnables.set();
         }
     }
+}
+
+void ContextVk::updateShadowCompareLinear()
+{
+    bool linearShadow = false;
+    const gl::ProgramExecutable *executable = mState.getProgramExecutable();
+    if (executable != nullptr)
+    {
+        const gl::ActiveTexturesCache &textures = mState.getActiveTexturesCache();
+        for (size_t textureUnit : executable->getActiveSamplersMask())
+        {
+            const gl::Texture *texture = textures[textureUnit];
+            if (texture == nullptr || !texture->isDepthOrStencil())
+            {
+                continue;
+            }
+            const gl::Sampler *sampler = mState.getSampler(static_cast<uint32_t>(textureUnit));
+            const gl::SamplerState &samplerState =
+                sampler != nullptr ? sampler->getSamplerState() : texture->getSamplerState();
+            if (samplerState.getCompareMode() != GL_NONE &&
+                (samplerState.getMagFilter() != GL_NEAREST ||
+                 samplerState.getMinFilter() != GL_NEAREST))
+            {
+                linearShadow = true;
+                break;
+            }
+        }
+    }
+    mGraphicsDriverUniforms.updateShadowCompareLinear(linearShadow);
 }
 
 void ContextVk::updateDualSourceBlending(const gl::ProgramExecutable *executable)

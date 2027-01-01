@@ -2543,6 +2543,13 @@
             "description": [
                 "Enable sampler min/max reduction modes via VK_EXT_sampler_filter_minmax"
             ]
+        },
+        {
+            "name": "emulate_depth_compare_linear",
+            "category": "Workarounds",
+            "description": [
+                "Emulate linear filtering for shadow depth compare samplers in the shader (2x2 PCF with nearest taps) and force nearest hardware compare samplers on devices where linear D32 depth compare filtering is unsupported or corrupt."
+            ]
         }
     ]
 }
