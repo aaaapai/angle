@@ -20,6 +20,8 @@
 //     ANGLE_PERF_PERFETTO=0|1     是否生成 perfetto trace（默认开启，0/off/false 关闭）
 //     ANGLE_PERF_RENDERDOC=0|1    是否尝试通过 RenderDoc in-app API 捕获帧（默认关闭）
 //     ANGLE_PERF_RENDERDOC_FRAME=<N> 每 N 帧触发一次 RenderDoc 捕获（默认 120）
+//     ANGLE_PERF_RENDERDOC_PATH=<template> RenderDoc 捕获文件路径模板（可选）
+//       Android 需通过 qrenderdoc/renderdoccmd 启动或已注入 libVkLayer_GLES_RenderDoc.so
 //
 
 #ifndef COMMON_PERF_TRACKER_H_

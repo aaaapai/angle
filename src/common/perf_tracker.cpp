@@ -285,9 +285,12 @@ const char *const kRenderDocLibraries[] = {"librenderdoc.so", "librenderdoc.so.1
 void *gRenderDocApi = nullptr;
 #endif
 bool gRenderDocEnabled = false;
+bool gRenderDocRequested = false;
 uint64_t gRenderDocInterval = 120;
 uint64_t gRenderDocFrameIndex = 0;
 bool gRenderDocCapturing = false;
+std::mutex gRenderDocReportMutex;
+std::string gRenderDocCapturePath;
 std::once_flag gRenderDocInitFlag;
 
 void InitRenderDocIfConfigured()
@@ -298,6 +301,7 @@ void InitRenderDocIfConfigured()
         {
             return;
         }
+        gRenderDocRequested = true;
         if (const char *interval = getenv("ANGLE_PERF_RENDERDOC_FRAME"))
         {
             const long parsed = strtol(interval, nullptr, 10);
@@ -310,7 +314,13 @@ void InitRenderDocIfConfigured()
      defined(ANGLE_PLATFORM_WINDOWS)) && (defined(__linux__) || defined(__ANDROID__))
         for (int i = 0; kRenderDocLibraries[i] != nullptr; ++i)
         {
-            void *handle = dlopen(kRenderDocLibraries[i], RTLD_NOW | RTLD_LOCAL);
+            // Prefer an already-injected layer (launched via renderdoc/qrenderdoc or
+            // debug.vulkan.layers); only fall back to loading it ourselves.
+            void *handle = dlopen(kRenderDocLibraries[i], RTLD_NOW | RTLD_NOLOAD);
+            if (handle == nullptr)
+            {
+                handle = dlopen(kRenderDocLibraries[i], RTLD_NOW | RTLD_LOCAL);
+            }
             if (handle == nullptr)
             {
                 continue;
@@ -326,6 +336,13 @@ void InitRenderDocIfConfigured()
             {
                 gRenderDocApi     = static_cast<RENDERDOC_API_1_1_2 *>(api);
                 gRenderDocEnabled = true;
+                if (const char *tmpl = getenv("ANGLE_PERF_RENDERDOC_PATH"))
+                {
+                    if (tmpl[0] != '\0' && gRenderDocApi->SetCaptureFilePathTemplate != nullptr)
+                    {
+                        gRenderDocApi->SetCaptureFilePathTemplate(tmpl);
+                    }
+                }
                 break;
             }
         }
@@ -343,8 +360,28 @@ void RenderDocFrameBegin()
     }
     if (gRenderDocCapturing)
     {
-        gRenderDocApi->EndFrameCapture(nullptr, nullptr);
+        const bool ok = gRenderDocApi->EndFrameCapture(nullptr, nullptr) != 0;
         gRenderDocCapturing = false;
+        if (ok && gRenderDocApi->GetNumCaptures != nullptr &&
+            gRenderDocApi->GetCapture != nullptr)
+        {
+            const uint32_t count = gRenderDocApi->GetNumCaptures();
+            if (count > 0)
+            {
+                uint32_t pathLen = 0;
+                if (gRenderDocApi->GetCapture(count - 1, nullptr, &pathLen, nullptr) != 0 &&
+                    pathLen > 0)
+                {
+                    std::string path(pathLen, '\0');
+                    if (gRenderDocApi->GetCapture(count - 1, path.data(), &pathLen, nullptr) != 0)
+                    {
+                        path.resize(strlen(path.c_str()));
+                        std::lock_guard<std::mutex> lock(gRenderDocReportMutex);
+                        gRenderDocCapturePath = path;
+                    }
+                }
+            }
+        }
     }
     ++gRenderDocFrameIndex;
     if (gRenderDocInterval > 0 && (gRenderDocFrameIndex % gRenderDocInterval) == 0)
@@ -1350,6 +1387,17 @@ void Report()
     {
         ReportPrint(out, "RenderDoc: attached, capture every %llu frames\n",
                     static_cast<unsigned long long>(gRenderDocInterval));
+        std::lock_guard<std::mutex> lock(gRenderDocReportMutex);
+        if (!gRenderDocCapturePath.empty())
+        {
+            ReportPrint(out, "RenderDoc last capture: %s\n", gRenderDocCapturePath.c_str());
+        }
+    }
+    else if (gRenderDocRequested)
+    {
+        ReportPrint(out,
+                    "RenderDoc: requested but layer not loaded (launch the app via "
+                    "qrenderdoc/renderdoccmd or set debug.vulkan.layers)\n");
     }
     ReportPrint(out, "CPU time  : user %.3f ms, sys %.3f ms, total %.3f ms (%.1f%% of wall)\n",
             Ms(userNs), Ms(sysNs), Ms(cpuNs), pct(cpuNs, wallNs));
