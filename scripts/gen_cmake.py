@@ -1915,6 +1915,18 @@ def add_flags():
         gn_default_cflags.append("-mbranch-protection=standard")
     if ARCH in ("arm64", "arm64e"):
         gn_default_cflags.append("-mno-outline")
+    # 对齐旧 GN out/Android-arm64/args.gn 的 cflags_cc：ARMv8.2 + LSE/dotprod/fp16、
+    # 帧指针、内部调用/虚调用优化与向量化。
+    if PLATFORM == "android" and ARCH == "arm64" and MODE == "release":
+        gn_default_cflags += [
+            "-march=armv8-a+simd+crc+fp16+dotprod+lse",
+            "-fomit-frame-pointer",
+            "-fno-semantic-interposition",
+            "-ftree-vectorize",
+            "-fvectorize",
+            "-fslp-vectorize",
+            "-fwhole-program-vtables",
+        ]
     if pbool("exclude_unwind_tables", False):
         gn_default_cflags += ["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"]
     if MODE == "release":
