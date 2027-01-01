@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cerrno>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -96,6 +97,58 @@ void MkdirP(const std::string &dir)
     }
 }
 
+void TrackerLog(const char *fmt, ...)
+{
+    char buffer[1024];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(buffer, sizeof(buffer), fmt, args);
+    va_end(args);
+#if defined(ANGLE_PLATFORM_ANDROID)
+    __android_log_print(ANDROID_LOG_INFO, "ANGLE_PERF", "%s", buffer);
+#else
+    fprintf(stderr, "[ANGLE_PERF] %s\n", buffer);
+#endif
+}
+
+std::string DefaultReportPath()
+{
+#if defined(ANGLE_PLATFORM_ANDROID)
+    // FCL sets HOME to its log directory (/storage/emulated/0/FCL/log).  Falling back to TMPDIR
+    // keeps the report inside the app sandbox when HOME is not available.
+    const char *home = getenv("HOME");
+    if (home != nullptr && home[0] != '\0')
+    {
+        std::string path(home);
+        if (!EndsWith(path, '/'))
+        {
+            path.push_back('/');
+        }
+        return path + "angle_perf_report.txt";
+    }
+    const char *tmpDir = getenv("TMPDIR");
+    if (tmpDir != nullptr && tmpDir[0] != '\0')
+    {
+        std::string path(tmpDir);
+        if (!EndsWith(path, '/'))
+        {
+            path.push_back('/');
+        }
+        return path + "angle_perf_report.txt";
+    }
+    return "/sdcard/angle_perf_report.txt";
+#else
+    return std::string();
+#endif
+}
+
+bool PerfettoDisabled()
+{
+    const char *pf = getenv("ANGLE_PERF_PERFETTO");
+    return pf != nullptr &&
+           (strcmp(pf, "0") == 0 || strcmp(pf, "off") == 0 || strcmp(pf, "false") == 0);
+}
+
 struct ReportPaths
 {
     std::string text;
@@ -106,19 +159,37 @@ struct ReportPaths
 ReportPaths ResolveReportPaths()
 {
     ReportPaths paths;
-    const char *env = getenv("ANGLE_PERF_REPORT");
-    if (env == nullptr || env[0] == '\0' || strcmp(env, "1") == 0 ||
-        strcmp(env, "stderr") == 0)
+    const char *env        = getenv("ANGLE_PERF_REPORT");
+    const bool explicitRep = env != nullptr && env[0] != '\0';
+    if (explicitRep && (strcmp(env, "1") == 0 || strcmp(env, "stderr") == 0))
     {
         paths.textToStderr = true;
-        if (getenv("ANGLE_PERF_PERFETTO") != nullptr)
+        if (getenv("ANGLE_PERF_PERFETTO") != nullptr && !PerfettoDisabled())
         {
             paths.perfetto = "angle_perfetto_trace.pftrace";
         }
         return paths;
     }
 
-    std::string raw(env);
+    std::string raw;
+    if (explicitRep)
+    {
+        raw = env;
+    }
+    else
+    {
+        raw = DefaultReportPath();
+        if (raw.empty())
+        {
+            paths.textToStderr = true;
+            if (getenv("ANGLE_PERF_PERFETTO") != nullptr && !PerfettoDisabled())
+            {
+                paths.perfetto = "angle_perfetto_trace.pftrace";
+            }
+            return paths;
+        }
+    }
+
     const bool asDir = PathIsDir(raw) || EndsWith(raw, '/');
     if (asDir)
     {
@@ -141,12 +212,14 @@ ReportPaths ResolveReportPaths()
         paths.perfetto = raw + ".pftrace";
     }
 
-    if (const char *pf = getenv("ANGLE_PERF_PERFETTO"))
+    // An explicit ANGLE_PERF_REPORT keeps the old default (perfetto enabled); the implicit
+    // default report path only generates a perfetto trace when ANGLE_PERF_PERFETTO is requested.
+    const bool perfettoEnabled =
+        !PerfettoDisabled() &&
+        (explicitRep || getenv("ANGLE_PERF_PERFETTO") != nullptr);
+    if (!perfettoEnabled)
     {
-        if (strcmp(pf, "0") == 0 || strcmp(pf, "off") == 0 || strcmp(pf, "false") == 0)
-        {
-            paths.perfetto.clear();
-        }
+        paths.perfetto.clear();
     }
     return paths;
 }
@@ -667,6 +740,12 @@ void EnsureInit()
         InitRenderDocIfConfigured();
 
         const uint64_t intervalMs = PeriodicIntervalMs();
+        const ReportPaths reportPaths = ResolveReportPaths();
+        TrackerLog("perfTracker %s: report=%s, perfetto=%s, interval=%llums",
+                   gEnabled.load(std::memory_order_relaxed) ? "enabled" : "disabled",
+                   reportPaths.textToStderr ? "<logcat/stderr>" : reportPaths.text.c_str(),
+                   reportPaths.perfetto.empty() ? "<off>" : reportPaths.perfetto.c_str(),
+                   static_cast<unsigned long long>(intervalMs));
         if (gEnabled.load(std::memory_order_relaxed) && intervalMs > 0)
         {
             std::thread(PeriodicReportLoop, intervalMs).detach();
@@ -1001,6 +1080,12 @@ void Report()
     if (!reportPaths.textToStderr && !reportPaths.text.empty())
     {
         out.file = fopen(reportPaths.text.c_str(), "w");
+        if (out.file == nullptr)
+        {
+            const int openError = errno;
+            TrackerLog("failed to open report file '%s': %s", reportPaths.text.c_str(),
+                       strerror(openError));
+        }
     }
 
     const double wallMs = Ms(wallNs);
@@ -1018,6 +1103,8 @@ void Report()
     }
 
     ReportPrint(out, "\n========== ANGLE PerfTrack summary (perfetto + renderdoc) ==========\n");
+    ReportPrint(out, "Report    : %s\n",
+                reportPaths.textToStderr ? "<logcat/stderr>" : reportPaths.text.c_str());
     ReportPrint(out, "Wall time : %.3f ms (%.3f s)\n", wallMs, wallMs / 1000.0);
     if (totalIntervals > 0)
     {

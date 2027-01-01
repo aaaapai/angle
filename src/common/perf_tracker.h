@@ -13,10 +13,11 @@
 //     ANGLE_PERF_ENABLE=0|1       是否启用追踪（默认启用）
 //     ANGLE_PERF_REPORT=<path>    报告输出路径（目录则写 angle_perf_report.txt 与
 //                                 angle_perfetto_trace.pftrace；文件则 perfetto 写同目录同名
-//                                 .pftrace；未设置时文本输出到 stderr）
+//                                 .pftrace；未设置时在 Android 默认写 $HOME/angle_perf_report.txt
+//                                 （FCL 下即 /storage/emulated/0/FCL/log/），其它平台输出到 stderr）
 //     ANGLE_PERF_TOP=<N>          按耗时排序输出的作用域条数（默认 40）
 //     ANGLE_PERF_INTERVAL=<N>     每隔 N 秒输出一次累计汇总（默认 5；<=0 关闭定时输出）
-//     ANGLE_PERF_PERFETTO=0|1     是否生成 perfetto trace（设置 ANGLE_PERF_REPORT 时默认开启）
+//     ANGLE_PERF_PERFETTO=0|1     是否生成 perfetto trace（显式设置 ANGLE_PERF_REPORT 时默认开启）
 //     ANGLE_PERF_RENDERDOC=0|1    是否尝试通过 RenderDoc in-app API 捕获帧（默认关闭）
 //     ANGLE_PERF_RENDERDOC_FRAME=<N> 每 N 帧触发一次 RenderDoc 捕获（默认 120）
 //
