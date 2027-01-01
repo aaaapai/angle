@@ -484,6 +484,28 @@ def finalize_libcxx():
         sys.exit(1)
 
 
+def libcxx_sources():
+    """动态扫描 libc++ 源码目录，避免上游版本变化导致硬编码清单漂移。"""
+    root = os.path.join(REPO_ROOT, "third_party/libc++/src/src")
+    if not os.path.isdir(root):
+        return []
+    # 平台专用/实验性目录不参与 ANGLE 构建；int128_builtins.cpp 由
+    # compiler-rt / libgcc 提供，重复编入可能导致符号冲突。
+    skip_dirs = {"support", "experimental", "pstl"}
+    skip_files = {"filesystem/int128_builtins.cpp"}
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs)
+        for name in sorted(filenames):
+            if not name.endswith((".cpp", ".c")):
+                continue
+            rel = os.path.relpath(os.path.join(dirpath, name), root).replace(
+                os.sep, "/")
+            if rel not in skip_files:
+                out.append(rel)
+    return sorted(out)
+
+
 # ============================================================
 # 4. 读取 .gni 源文件清单（GN 子集解释器）
 # ============================================================
@@ -2333,20 +2355,8 @@ def gen_cmake(argv):
             w("add_compile_definitions(_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE)")
         w("")
         w("add_library(angle_libcxx STATIC")
-        for src in (
-            "algorithm", "any", "atomic", "barrier", "bind", "call_once", "charconv", "chrono",
-            "condition_variable", "condition_variable_destructor", "error_category",
-            "exception", "filesystem/directory_iterator", "filesystem/filesystem_clock",
-            "filesystem/filesystem_error", "filesystem/operations", "filesystem/path",
-            "functional", "future", "hash", "ios", "ios.instantiations", "iostream", "locale",
-            "memory", "mutex", "mutex_destructor", "new", "new_handler", "new_helpers", "optional",
-            "random", "random_shuffle", "regex", "ryu/d2fixed", "ryu/d2s", "ryu/f2s",
-            "shared_mutex", "stdexcept", "string", "strstream", "system_error", "thread",
-            "typeinfo", "valarray", "variant", "vector", "verbose_abort",
-        ):
-            w("  ${ANGLE_ROOT}/third_party/libc++/src/src/%s.cpp" % src)
-        if PLATFORM == "linux":
-            w("  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/directory_entry.cpp")
+        for src in libcxx_sources():
+            w("  ${ANGLE_ROOT}/third_party/libc++/src/src/%s" % src)
         w(")")
         w("target_include_directories(angle_libcxx PRIVATE")
         w("  ${ANGLE_ROOT}/third_party/libc++/src/include")
