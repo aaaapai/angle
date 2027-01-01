@@ -256,6 +256,41 @@ find_ndk_polly() {
 
 # 查找当前编译工具链自带的 LLVMPolly.so（Android 用 NDK；Linux 用系统 clang）。
 # pass 插件与 clang 的 LLVM 版本强绑定，必须与真正编译 ANGLE 的 clang 匹配。
+find_ndk_clangxx() {
+  local -a roots=()
+  local r base d v
+  for r in \
+    "${ANGLE_NDK_ROOT:-}" \
+    "${ANDROID_NDK_ROOT:-}" \
+    "${ANDROID_NDK_HOME:-}" \
+    "${ANDROID_NDK:-}" \
+    "${ANDROID_NDK_LATEST_HOME:-}" \
+    "${NDK_ROOT:-}" \
+    "/opt/android-ndk"; do
+    [ -n "$r" ] && roots+=("$r")
+  done
+  for base in \
+    "${ANDROID_HOME:-}" \
+    "${ANDROID_SDK_ROOT:-}" \
+    "/opt/android-sdk" \
+    "${HOME:-}/Android/Sdk"; do
+    [ -n "$base" ] || continue
+    if [ -d "$base/ndk" ]; then
+      while IFS= read -r d; do
+        [ -n "$d" ] && roots+=("$d")
+      done < <(find "$base/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -r)
+    fi
+    [ -d "$base/ndk-bundle" ] && roots+=("$base/ndk-bundle")
+  done
+  for r in "${roots[@]}"; do
+    [ -d "$r" ] || continue
+    for v in "$r"/toolchains/llvm/prebuilt/*/bin/clang++; do
+      if [ -x "$v" ]; then printf '%s\n' "$v"; return 0; fi
+    done
+  done
+  return 1
+}
+
 find_clang_polly() {
   local -a roots=()
   local c r d v
@@ -307,9 +342,20 @@ if [ "$MODE_KEY" = "release" ] && [ "$PLATFORM" != "ios" ]; then
   # Chromium clang，导致 "Unknown command line argument '-polly'"。
   POLLY_BUILTIN=0
   _polly_cxx=""
-  for _c in \
-    "$REPO_ROOT/third_party/llvm-build/Release+Asserts/bin/clang++" \
-    "$(command -v clang++ 2>/dev/null || true)"; do
+  _polly_candidates=(
+    "$REPO_ROOT/third_party/llvm-build/Release+Asserts/bin/clang++"
+  )
+  if [ "$PLATFORM" = "android" ]; then
+    _ndk_polly_cxx="$(find_ndk_clangxx || true)"
+    if [ -n "$_ndk_polly_cxx" ]; then
+      _polly_candidates+=("$_ndk_polly_cxx")
+    fi
+  fi
+  _sys_polly_cxx="$(command -v clang++ 2>/dev/null || true)"
+  if [ -n "$_sys_polly_cxx" ]; then
+    _polly_candidates+=("$_sys_polly_cxx")
+  fi
+  for _c in "${_polly_candidates[@]}"; do
     if [ -n "$_c" ] && [ -x "$_c" ]; then _polly_cxx="$_c"; break; fi
   done
   if [ -n "$_polly_cxx" ] && "$_polly_cxx" -x c++ -c -mllvm=-polly -o /dev/null /dev/null >/dev/null 2>&1; then
@@ -324,6 +370,18 @@ if [ "$MODE_KEY" = "release" ] && [ "$PLATFORM" != "ios" ]; then
   "-polly",
   "-mllvm",
   "-polly-vectorizer=stripmine",
+  "-mllvm",
+  "-polly-invariant-load-hoisting",
+  "-mllvm",
+  "-polly-run-inliner",
+  "-mllvm",
+  "-polly-run-dce",
+  "-mllvm",
+  "-polly-detect-keep-going",
+  "-mllvm",
+  "-polly-ast-use-context",
+  "-mllvm",
+  "-polly-parallel",
 EOF
 )
   elif [ -n "$_polly_cxx" ] && [ -n "$POLLY_PLUGIN" ] && [ -f "$POLLY_PLUGIN" ] && \
@@ -343,6 +401,18 @@ EOF
   "-polly",
   "-mllvm",
   "-polly-vectorizer=stripmine",
+  "-mllvm",
+  "-polly-invariant-load-hoisting",
+  "-mllvm",
+  "-polly-run-inliner",
+  "-mllvm",
+  "-polly-run-dce",
+  "-mllvm",
+  "-polly-detect-keep-going",
+  "-mllvm",
+  "-polly-ast-use-context",
+  "-mllvm",
+  "-polly-parallel",
 EOF
 )
   else
