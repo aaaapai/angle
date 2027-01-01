@@ -13,7 +13,6 @@
 
 #include "common/unsafe_buffers.h"
 #include "common/debug.h"
-#include "common/system_utils.h"
 
 #include "common/span.h"
 
@@ -1506,20 +1505,7 @@ PipelineStage GetPipelineStage(gl::ShaderType stage)
            pipelineStage == PipelineStage::ComputeShader);
     return pipelineStage;
 }
-
 }  // namespace vk
-
-bool IsVkLegacyPerfEnabled()
-{
-    static const bool enabled = []() {
-        const std::string value = angle::GetEnvironmentVar("ANGLE_VK_LEGACY_PERF");
-        const bool result = value != "0" && value != "false" && value != "FALSE" && value != "off";
-        INFO() << "ANGLE_VK_LEGACY_PERF=" << (value.empty() ? "<default:1>" : value)
-               << ", Vulkan legacy perf workarounds " << (result ? "enabled" : "disabled");
-        return result;
-    }();
-    return enabled;
-}
 
 #if !defined(ANGLE_SHARED_LIBVULKAN)
 // VK_EXT_debug_utils

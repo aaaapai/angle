@@ -31,7 +31,7 @@ constexpr VkDeviceSize kMaxBufferSuballocationGarbageSize = 64 * 1024 * 1024;
 
 size_t GetInFlightCommandsLimit()
 {
-    return IsVkLegacyPerfEnabled() ? 50u : kDefaultInFlightCommandsLimit;
+    return kDefaultInFlightCommandsLimit;
 }
 
 size_t GetMaxFinishedCommandsLimit(size_t inFlightCommandsLimit)

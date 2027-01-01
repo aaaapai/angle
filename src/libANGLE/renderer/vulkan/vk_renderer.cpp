@@ -6402,8 +6402,7 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
                             isARMProprietary || isQualcommProprietary || isPowerVR || isMoltenVK);
 
     // Prefer GPU for glCopyBufferSubData dirty region buffer update on ARM devices.
-    ANGLE_FEATURE_CONDITION(&mFeatures, preferGPUForCopyBufferSubData,
-                            isARMProprietary && !IsVkLegacyPerfEnabled());
+    ANGLE_FEATURE_CONDITION(&mFeatures, preferGPUForCopyBufferSubData, isARMProprietary);
 
     // On android, we usually are GPU limited, we try to use CPU to do data copy when other
     // conditions are the same. Set to zero will use GPU to do copy. This is subject to further
@@ -7688,8 +7687,7 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
 
     // There are use cases where synchronization is not performed properly when texture is modified
     // between different contexts. To avoid rendering artifacts, force submit staged updates.
-    ANGLE_FEATURE_CONDITION(&mFeatures, forceSubmitImmutableTextureUpdates,
-                            IsVkLegacyPerfEnabled() ? isSamsung : true);
+    ANGLE_FEATURE_CONDITION(&mFeatures, forceSubmitImmutableTextureUpdates, true);
 
     // Don't expose these 2 extensions on Samsung devices -
     // 1. GL_ANGLE_shader_pixel_local_storage
