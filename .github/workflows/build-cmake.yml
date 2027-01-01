@@ -32,6 +32,11 @@ on:
         required: false
         default: true
         type: boolean
+      perf_track:
+        description: '启用性能追踪动态库 libANGLE_perfTracker.so (perfetto + renderdoc)'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   android:
@@ -53,6 +58,7 @@ jobs:
           out-dir: Android-${{ matrix.arch }}
           upload-path: '*.so'
           libcxx-unstable: ${{ inputs.libcxx_unstable }}
+          perf-track: ${{ inputs.perf_track }}
 
   linux:
     if: ${{ inputs.platform == 'linux' || inputs.platform == 'all' }}
@@ -73,6 +79,7 @@ jobs:
           out-dir: linux-${{ matrix.arch }}
           upload-path: '*.so'
           libcxx-unstable: ${{ inputs.libcxx_unstable }}
+          perf-track: ${{ inputs.perf_track }}
 
   ios:
     if: ${{ inputs.platform == 'ios' || inputs.platform == 'all' }}
@@ -93,3 +100,4 @@ jobs:
           out-dir: ios-${{ matrix.arch }}
           upload-path: '*.dylib'
           libcxx-unstable: false
+          perf-track: ${{ inputs.perf_track }}
