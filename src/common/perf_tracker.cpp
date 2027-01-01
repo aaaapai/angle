@@ -965,14 +965,9 @@ void EnsureInit()
     });
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-// Run at library load time; constructor attribute is used instead of a static object so that
-// --gc-sections cannot drop the initializer.
-__attribute__((constructor)) void PerfTrackerInitOnLoad()
-{
-    EnsureInit();
-}
-#endif
+// Initialization is intentionally lazy (on first perf scope/counter/frame use) instead of
+// running from a shared-library constructor.  Starting Perfetto/threads/atexit during dlopen
+// can run before C++ static initialization completes and crash during library load.
 
 double Ms(uint64_t ns)
 {
@@ -1122,6 +1117,7 @@ void ScopeEnd(int token)
 
 void FrameBegin(const char *backendTag)
 {
+    EnsureInit();
     const uint64_t startNs = NowNs();
     if (!gEnabled.load(std::memory_order_relaxed))
     {
@@ -1244,6 +1240,7 @@ uint64_t SnapshotSignature()
 
 void Report()
 {
+    EnsureInit();
     std::lock_guard<std::mutex> lock(ReportMutex());
     if (!gEnabled.load(std::memory_order_relaxed))
     {
