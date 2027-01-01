@@ -523,6 +523,9 @@ void ProgramExecutableMtl::reset(ContextMtl *context)
 
     mSSBOLengthBufferPool.destroy(context);
     mSSBOLengthBufferInitialized = false;
+    mSSBOLengthCacheValid        = false;
+    mCachedSSBOLengths.fill(0);
+    mCachedSSBOLengthSlice       = mtl::BufferSlice();
 
     // ---- compute ----
     mComputeShaderVariant.reset(context);
@@ -1362,6 +1365,12 @@ angle::Result ProgramExecutableMtl::prepareShaderStorageLengths(ContextMtl *cont
                                         mtl::GetImpl(bufferBinding.get())->size());
     }
 
+    if (mSSBOLengthCacheValid && lengths == mCachedSSBOLengths)
+    {
+        *sliceOut = mCachedSSBOLengthSlice;
+        return angle::Result::Continue;
+    }
+
     if (!mSSBOLengthBufferInitialized)
     {
         mSSBOLengthBufferPool.initialize(context, mtl::kMaxShaderStorageBuffers * sizeof(uint32_t),
@@ -1370,13 +1379,19 @@ angle::Result ProgramExecutableMtl::prepareShaderStorageLengths(ContextMtl *cont
     }
 
     mSSBOLengthBufferPool.releaseInFlightBuffers(context);
+    mtl::BufferSlice lengthSlice;
     angle::Span<uint8_t> mapped;
     ANGLE_TRY(mSSBOLengthBufferPool.allocateAndMap(
-        context, static_cast<size_t>(lengths.size() * sizeof(uint32_t)), &mapped, sliceOut));
+        context, static_cast<size_t>(lengths.size() * sizeof(uint32_t)), &mapped, &lengthSlice));
     angle::SpanMemcpy(mapped,
                       angle::Span<const uint8_t>(reinterpret_cast<const uint8_t *>(lengths.data()),
                                                  lengths.size() * sizeof(uint32_t)));
     ANGLE_TRY(mSSBOLengthBufferPool.commit(context));
+
+    mCachedSSBOLengths     = lengths;
+    mCachedSSBOLengthSlice = lengthSlice;
+    mSSBOLengthCacheValid  = true;
+    *sliceOut              = lengthSlice;
     return angle::Result::Continue;
 }
 
@@ -1886,20 +1901,20 @@ angle::Result ProgramExecutableMtl::updateComputeUniformBuffers(
         return angle::Result::Continue;
     }
 
-    const gl::State &glState = context->getState();
     ScopedAutoClearVector<mtl::BufferSlice> scopeArrayClear(&mLegalizedOffsetedUniformBuffers);
     ANGLE_TRY(prepareUniformBufferBindings(context));
 
     const mtl::TranslatedShaderInfo &shaderInfo = *mComputeShaderVariant.translatedSrcInfo;
-    if (shaderInfo.hasUBOArgumentBuffer)
+    if (!shaderInfo.hasUBOArgumentBuffer)
     {
-        ANGLE_TRY(encodeComputeUniformBuffersInfoArgumentBuffer(context, cmdEncoder, shaderInfo));
-    }
-    else
-    {
-        ANGLE_TRY(bindComputeUniformBuffersToDiscreteSlots(context, cmdEncoder, shaderInfo));
+        return bindComputeUniformBuffersToDiscreteSlots(context, cmdEncoder, shaderInfo);
     }
 
+    ANGLE_TRY(encodeComputeUniformBuffersInfoArgumentBuffer(context, cmdEncoder, shaderInfo));
+
+    // Only resources referenced indirectly through the argument buffer need explicit useResource;
+    // discrete bindings are already registered by setBuffer().
+    const gl::State &glState = context->getState();
     for (uint32_t bufferIndex = 0; bufferIndex < blocks.size(); ++bufferIndex)
     {
         const gl::InterfaceBlock &block = blocks[bufferIndex];
@@ -2080,8 +2095,12 @@ angle::Result ProgramExecutableMtl::encodeUniformBuffersIntoArgumentBuffer(
         context, encoder.metalArgBufferEncoder.get().encodedLength, &argumentBuffer));
 
     // MTLArgumentEncoder modifies the buffer indirectly on CPU. Map it so the changes are
-    // flushed to the GPU side below.
-    ANGLE_UNUSED_VARIABLE(argumentBuffer.buffer()->mapNoSync(context));
+    // flushed to the GPU side below. Clear recycled pool memory first so slots that are no longer
+    // bound do not retain pointers from an earlier encoding.
+    const size_t encodedLength = encoder.metalArgBufferEncoder.get().encodedLength;
+    angle::Span<uint8_t> argumentBufferData =
+        argumentBuffer.buffer()->mapNoSync(context, argumentBuffer.offset(), encodedLength);
+    ANGLE_UNSAFE_TODO(memset(argumentBufferData.data(), 0, argumentBufferData.size()));
     [encoder.metalArgBufferEncoder setArgumentBuffer:argumentBuffer.buffer()->get()
                                               offset:argumentBuffer.offset()];
 

@@ -901,16 +901,18 @@ void DisplayMtl::ensureCapsInitialized() const
     mNativeCaps.maxShaderStorageBlocks[gl::ShaderType::Compute]  = maxPerStageStorageBuffers;
     mNativeCaps.maxCombinedShaderStorageBlocks                   = maxPerStageStorageBuffers * 3;
 
-    // Shader images (ES 3.1 glBindImageTexture).  The backend has always implemented the binding
-    // path (ProgramExecutableMtl::updateShaderBuffers -> TextureMtl::bindToShaderImage into
-    // mtl::kMaxShaderImages slots); only the caps were left at zero, which made the translator
-    // reject every image declaration with "image binding greater than gl_MaxImageUnits".  Report
-    // the real slot count instead.  Note this is a *read* limit on GPUs without read-write texture
-    // support (MTLReadWriteTextureTierNone), which ANGLE cannot express per image unit.
-    constexpr uint32_t kMetalImageUnits = mtl::kMaxShaderImages;
-    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Vertex]   = kMetalImageUnits;
-    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Fragment] = kMetalImageUnits;
-    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Compute]  = kMetalImageUnits;
+    // Shader images (ES 3.1 glBindImageTexture). Image binding indices use the same global
+    // namespace as samplers in shader packs, so keep the GLSL binding-index range large enough
+    // (mtl::kMaxShaderImages sizes actualImageBindings). Active image uniforms are limited by
+    // Metal's per-stage texture argument table, which they share with samplers.
+    // Note this is a *read* limit on GPUs without read-write texture support
+    // (MTLReadWriteTextureTierNone), which ANGLE cannot express per image unit.
+    constexpr uint32_t kMetalImageUnits         = mtl::kMaxShaderImages;
+    constexpr uint32_t kMaxActiveImagesPerStage = mtl::kMaxShaderTextures;
+
+    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Vertex]   = kMaxActiveImagesPerStage;
+    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Fragment] = kMaxActiveImagesPerStage;
+    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Compute]  = kMaxActiveImagesPerStage;
 
     // Fill in additional limits for UBOs and SSBOs.
     mNativeCaps.maxUniformBufferBindings = mNativeCaps.maxCombinedUniformBlocks;
@@ -1134,7 +1136,7 @@ void DisplayMtl::initializeExtensions() const
 
     mNativeExtensions.disjointTimerQueryEXT = true;
     mNativeCaps.queryCounterBitsTimeElapsed = 64;
-    mNativeCaps.queryCounterBitsTimestamp   = 0;
+    mNativeCaps.queryCounterBitsTimestamp   = 64;
 
     mNativeExtensions.textureFilterAnisotropicEXT = true;
     mNativeCaps.maxTextureAnisotropy              = 16;

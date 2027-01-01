@@ -347,6 +347,10 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     gl::ShaderMap<std::unique_ptr<mtl::BufferPool>> mDefaultUniformBufferPools;
     mtl::BufferPool mSSBOLengthBufferPool;
     bool mSSBOLengthBufferInitialized = false;
+    bool mSSBOLengthCacheValid        = false;
+
+    std::array<uint32_t, mtl::kMaxShaderStorageBuffers> mCachedSSBOLengths = {};
+    mtl::BufferSlice mCachedSSBOLengthSlice;
 
     // A unique ID to identify this program executable across its lifetime. It's guaranteed that
     // there is no duplicated ID ever even if the program is deleted.
