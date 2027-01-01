@@ -11,6 +11,7 @@
 #include "common/unsafe_buffers.h"
 
 #include "common/bitset_utils.h"
+#include "common/perf_tracker.h"
 #include "common/debug.h"
 #include "common/system_utils.h"
 #include "common/utilities.h"

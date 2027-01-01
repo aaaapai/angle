@@ -12,6 +12,7 @@
 #define LIBANGLE_CONTEXT_INL_H_
 
 #include "libANGLE/Context.h"
+#include "common/perf_tracker.h"
 #include "libANGLE/GLES1Renderer.h"
 #include "libANGLE/renderer/ContextImpl.h"
 
