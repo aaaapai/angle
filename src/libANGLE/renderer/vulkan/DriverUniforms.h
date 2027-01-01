@@ -258,6 +258,42 @@ class GraphicsDriverUniforms
         mDirtyBits.set(DIRTY_BIT_MISC);
     }
 
+    // Updates the packed state of the emulated GL_EXT_blend_func_extended dual-source blending.
+    bool updateDualSourceBlend(uint32_t dualSourceBlend)
+    {
+        if (mUniformData.dualSourceBlend != dualSourceBlend)
+        {
+            mUniformData.dualSourceBlend = dualSourceBlend;
+            mDirtyBits.set(DIRTY_BIT_DUAL_SOURCE_BLEND);
+            return true;
+        }
+        return false;
+    }
+
+    bool updateShadowCompareLinear(bool enabled)
+    {
+        const uint32_t prev = mUniformData.uint32Misc;
+        SetBitField(mUniformData.misc.shadowCompareLinear, enabled ? 1u : 0u);
+        if (prev != mUniformData.uint32Misc)
+        {
+            mDirtyBits.set(DIRTY_BIT_MISC);
+            return true;
+        }
+        return false;
+    }
+
+    // Updates the constant color used by the GL_CONSTANT_COLOR blend factors.
+    bool updateBlendColor(const std::array<float, 4> &blendColor)
+    {
+        if (mUniformData.blendColor != blendColor)
+        {
+            mUniformData.blendColor = blendColor;
+            mDirtyBits.set(DIRTY_BIT_BLEND_COLOR);
+            return true;
+        }
+        return false;
+    }
+
     void updateEnabledClipDistances(uint32_t enabledClipDistances)
     {
         SetBitField(mUniformData.misc.clipDistancesEnabledMask, enabledClipDistances);

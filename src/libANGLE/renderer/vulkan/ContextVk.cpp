@@ -1916,9 +1916,10 @@ inline angle::Result ContextVk::setupDraw(const gl::Context *context,
                        mRenderer->getMinRenderPassWriteCommandCountToEarlySubmit()) &&
         mCommandsPendingSubmissionCount > 0 && mImageWithTileMemory == nullptr)
     {
-        ANGLE_TRY(
-            submitCommands(nullptr, nullptr, QueueSubmitReason::RenderPassCommandLimitReached));
-        mCommandsPendingSubmissionCount = 0;
+        if (updateShadowCompareLinear())
+        {
+            mGraphicsDirtyBits.set(DIRTY_BIT_DRIVER_UNIFORMS);
+        }
     }
 
     VertexArrayVk *vertexArrayVk = getVertexArray();
@@ -6024,6 +6025,97 @@ void ContextVk::updateAdvancedBlendEquations(const gl::ProgramExecutable *execut
             // Set all for simplicity.
             mDirtyColorBlendEnables.set();
         }
+    }
+}
+
+bool ContextVk::updateShadowCompareLinear()
+{
+    bool linearShadow = false;
+    const gl::ProgramExecutable *executable = mState.getProgramExecutable();
+    if (executable != nullptr)
+    {
+        const gl::ActiveTexturesCache &textures = mState.getActiveTexturesCache();
+        for (size_t textureUnit : executable->getActiveSamplersMask())
+        {
+            const gl::Texture *texture = textures[textureUnit];
+            if (texture == nullptr || !texture->isDepthOrStencil())
+            {
+                continue;
+            }
+            const gl::Sampler *sampler = mState.getSampler(static_cast<uint32_t>(textureUnit));
+            const gl::SamplerState &samplerState =
+                sampler != nullptr ? sampler->getSamplerState() : texture->getSamplerState();
+            if (samplerState.getCompareMode() != GL_NONE &&
+                (samplerState.getMagFilter() != GL_NEAREST ||
+                 samplerState.getMinFilter() != GL_NEAREST))
+            {
+                linearShadow = true;
+                break;
+            }
+        }
+    }
+    return mGraphicsDriverUniforms.updateShadowCompareLinear(linearShadow);
+}
+
+void ContextVk::updateDualSourceBlending(const gl::ProgramExecutable *executable)
+{
+    if (!getFeatures().emulateDualSourceBlending.enabled)
+    {
+        return;
+    }
+
+    const gl::BlendStateExt &blendStateExt = mState.getBlendStateExt();
+
+    // Dual-source blending is only supported on color attachment zero, and it requires the
+    // fragment shader to have a secondary color output.
+    const bool hasSecondaryOutput =
+        executable != nullptr && executable->getActiveSecondaryOutputVariablesMask().test(0);
+
+    // The emulated blend equation only supports the core blend equations.  When an advanced
+    // equation is used, dual-source blending is not emulated and the SRC1_* factors are
+    // approximated instead.
+    const bool supportedEquation = !blendStateExt.getUsesAdvancedBlendEquationMask().test(0);
+
+    // If the program itself uses advanced blend equations, ANGLE's advanced blend emulation is in
+    // charge of the blending and it has no knowledge of the secondary color, so dual-source
+    // blending cannot be emulated either.
+    const bool programUsesAdvancedBlend =
+        executable != nullptr && executable->getAdvancedBlendEquations().any();
+
+    const bool dualSourceActive = hasSecondaryOutput && mState.isBlendEnabled() &&
+                                  blendStateExt.getUsesExtendedBlendFactorMask().test(0) &&
+                                  supportedEquation && !programUsesAdvancedBlend;
+
+    if (dualSourceActive != mDualSourceBlendingActive)
+    {
+        mDualSourceBlendingActive = dualSourceActive;
+
+        // The blend is performed by the fragment shader, so the fixed-function blending must be
+        // disabled for color attachment zero.
+        updateBlendEnabled();
+
+        if (!getFeatures().supportsColorBlendEnableDynamicState.enabled)
+        {
+            // The blend enable is part of the pipeline state, so the pipeline must be recreated.
+            invalidateCurrentGraphicsPipeline();
+        }
+    }
+
+    // Communicate the blend state to the shader.  The shader only performs the blend when the
+    // state says so, so that a single compiled shader can be used with and without dual-source
+    // blending.
+    if (mGraphicsDriverUniforms.updateDualSourceBlend(
+            gl_vk::GetDualSourceBlendState(blendStateExt, dualSourceActive)))
+    {
+        mGraphicsDirtyBits.set(DIRTY_BIT_DRIVER_UNIFORMS);
+    }
+
+    // The constant color is used by the GL_CONSTANT_COLOR blend factors.
+    const angle::ColorF &blendColor = mState.getBlendColor();
+    if (mGraphicsDriverUniforms.updateBlendColor(
+            {blendColor.red, blendColor.green, blendColor.blue, blendColor.alpha}))
+    {
+        mGraphicsDirtyBits.set(DIRTY_BIT_DRIVER_UNIFORMS);
     }
 }
 
