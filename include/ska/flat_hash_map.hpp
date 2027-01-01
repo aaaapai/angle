@@ -4,6 +4,23 @@
 
 #pragma once
 
+// ANGLE builds with exceptions disabled (-fno-exceptions), so the copy constructor's
+// try/catch/throw cleanup path has to be compiled out.  Chromium also enables
+// -Wunsafe-buffer-usage, which fires thousands of times on this third-party header; the
+// warnings are silenced here so they do not drown out the real build diagnostics.
+#if defined(__clang__)
+#    pragma clang diagnostic push
+#    pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
+#endif
+
+// Objective-C++ on Apple platforms defines __EXCEPTIONS even with -fno-exceptions,
+// so only the C++ feature-test macro reliably describes C++ exception support.
+#if defined(__cpp_exceptions)
+#    define SKA_HAS_EXCEPTIONS 1
+#else
+#    define SKA_HAS_EXCEPTIONS 0
+#endif
+
 #include <cstdint>
 #include <cstddef>
 #include <functional>
@@ -324,6 +341,7 @@ public:
         : EntryAlloc(alloc), Hasher(other), Equal(other), _max_load_factor(other._max_load_factor)
     {
         rehash_for_other_container(other);
+#if SKA_HAS_EXCEPTIONS
         try
         {
             insert(other.begin(), other.end());
@@ -334,6 +352,11 @@ public:
             deallocate_data(entries, num_slots_minus_one, max_lookups);
             throw;
         }
+#else
+        // Exceptions are disabled: a failed allocation aborts the process anyway, so the
+        // catch/cleanup/rethrow path would never run.
+        insert(other.begin(), other.end());
+#endif
     }
     sherwood_v3_table(sherwood_v3_table && other) noexcept
         : EntryAlloc(std::move(other)), Hasher(std::move(other)), Equal(std::move(other))
@@ -523,6 +546,11 @@ public:
     size_t count(const FindKey & key) const
     {
         return find(key) == end() ? 0 : 1;
+    }
+    template<typename K>
+    bool contains(const K & key) const
+    {
+        return find(key) != end();
     }
     std::pair<iterator, iterator> equal_range(const FindKey & key)
     {
@@ -1478,3 +1506,9 @@ struct power_of_two_std_hash : std::hash<T>
 };
 
 } // end namespace ska
+
+#if defined(__clang__)
+#    pragma clang diagnostic pop
+#endif
+
+#undef SKA_HAS_EXCEPTIONS

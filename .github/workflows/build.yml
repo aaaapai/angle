@@ -33,6 +33,18 @@ on:
           - 'arm64-fastdebug'
           - 'x86_64-fastdebug'
           - 'all'
+      ios_runner:
+        description: 'macOS runner for iOS builds'
+        required: true
+        default: 'macos-15'
+        type: choice
+        options:
+          - 'macos-15'
+          # macOS 26 是最后一代支持 Intel 的系统；Apple 已宣布终止 Intel 支持，
+          # GitHub 计划于 2027-08-02 弃用 macOS 15 Intel runner（macos-15-intel），
+          # 2027-11-29 退役；待 macOS 15 Intel 弃用后升级至 macOS 26 Intel，
+          # 待 GitHub 彻底移除 macOS Intel runner 后，届时会移除对 macOS Intel 的支持。
+          - 'macos-15-intel'
       linux_arch:
         description: 'Linux architectures (ignored unless platform is linux or all)'
         required: true
@@ -44,7 +56,7 @@ on:
           - 'all'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.platform }}-${{ inputs.android_arch }}-${{ inputs.ios_arch }}-${{ inputs.linux_arch }}
+  group: ${{ github.workflow }}-${{ inputs.platform }}-${{ inputs.android_arch }}-${{ inputs.ios_arch }}-${{ inputs.ios_runner }}-${{ inputs.linux_arch }}
   cancel-in-progress: true
 
 jobs:
@@ -88,7 +100,7 @@ jobs:
 
   ios:
     if: ${{ inputs.platform == 'ios' || inputs.platform == 'all' }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.ios_runner }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
