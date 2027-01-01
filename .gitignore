@@ -229,3 +229,4 @@ TestResults.qpa
 /tools/python
 /tools/rust
 /tools/valgrind
+/third_party/perfetto_sdk/

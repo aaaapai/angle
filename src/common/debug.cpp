@@ -13,10 +13,21 @@
 
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <ostream>
 #include <vector>
+
+#if defined(ANGLE_ENABLE_DEBUG_TRACE)
+#    if defined(ANGLE_PLATFORM_WINDOWS)
+#        include <direct.h>
+#        include <process.h>
+#    else
+#        include <sys/stat.h>
+#        include <unistd.h>
+#    endif
+#endif
 
 #if defined(ANGLE_PLATFORM_ANDROID)
 #    include <android/log.h>
@@ -212,6 +223,48 @@ LogMessage::~LogMessage()
     // release builds.
 }
 
+#if defined(ANGLE_ENABLE_DEBUG_TRACE)
+// angle_enable_trace / function-call trace goes to ANGLE_TRACE_REPORT directory instead of the
+// main log, so verbose traces do not bloat logcat / stderr.
+static void WriteTraceReport(LogSeverity severity, const std::string &message)
+{
+    const char *dir = getenv("ANGLE_TRACE_REPORT");
+    static FILE *file = nullptr;
+    if (file == nullptr)
+    {
+        char path[1024];
+        if (dir != nullptr && dir[0] != '\0')
+        {
+#    if defined(ANGLE_PLATFORM_WINDOWS)
+            _mkdir(dir);
+            const int pid = _getpid();
+#    else
+            mkdir(dir, 0755);
+            const int pid = static_cast<int>(getpid());
+#    endif
+            const bool hasSlash = dir[strlen(dir) - 1] == '/';
+            snprintf(path, sizeof(path), hasSlash ? "%sangle_trace_%d.log" : "%s/angle_trace_%d.log",
+                     dir, pid);
+        }
+        else
+        {
+            snprintf(path, sizeof(path), "%s", TRACE_OUTPUT_FILE);
+        }
+        file = fopen(path, "a");
+    }
+    if (file == nullptr)
+    {
+        return;
+    }
+    if (severity > LOG_EVENT)
+    {
+        fprintf(file, "%s: ", LogSeverityName(severity));
+    }
+    fprintf(file, "%s\n", message.c_str());
+    fflush(file);
+}
+#endif
+
 static void TraceImpl(LogSeverity severity, const char *message, bool force)
 {
     if (!force && !ShouldCreateLogMessage(severity))
@@ -235,11 +288,22 @@ static void TraceImpl(LogSeverity severity, const char *message, bool force)
         }
     }
 
-    if (severity == LOG_FATAL || severity == LOG_ERR || severity == LOG_WARN ||
-#if defined(ANGLE_ENABLE_TRACE_ANDROID_LOGCAT) || defined(ANGLE_ENABLE_TRACE_EVENTS)
-        severity == LOG_EVENT ||
+#if defined(ANGLE_ENABLE_DEBUG_TRACE)
+    WriteTraceReport(severity, str);
 #endif
-        severity == LOG_INFO)
+
+    const bool eventTraceOnly =
+#if defined(ANGLE_ENABLE_DEBUG_TRACE)
+        severity == LOG_EVENT;
+#else
+        false;
+#endif
+    if (!eventTraceOnly &&
+        (severity == LOG_FATAL || severity == LOG_ERR || severity == LOG_WARN ||
+#if defined(ANGLE_ENABLE_TRACE_ANDROID_LOGCAT) || defined(ANGLE_ENABLE_TRACE_EVENTS)
+         severity == LOG_EVENT ||
+#endif
+         severity == LOG_INFO))
     {
 #if defined(ANGLE_PLATFORM_ANDROID)
         android_LogPriority android_priority = ANDROID_LOG_ERROR;
@@ -311,24 +375,6 @@ static void TraceImpl(LogSeverity severity, const char *message, bool force)
     }
 #endif
 
-#if defined(ANGLE_ENABLE_DEBUG_TRACE)
-#    if defined(NDEBUG)
-    if (severity == LOG_EVENT || severity == LOG_WARN || severity == LOG_INFO)
-    {
-        return;
-    }
-#    endif  // defined(NDEBUG)
-    static angle::base::NoDestructor<std::ofstream> file(TRACE_OUTPUT_FILE, std::ofstream::app);
-    if (file->good())
-    {
-        if (severity > LOG_EVENT)
-        {
-            *file << LogSeverityName(severity) << ": ";
-        }
-        *file << str << "\n";
-        file->flush();
-    }
-#endif  // defined(ANGLE_ENABLE_DEBUG_TRACE)
 }
 
 void Trace(LogSeverity severity, const char *message)

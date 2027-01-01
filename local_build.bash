@@ -4,7 +4,8 @@
 #
 # 平台：android / linux / ios
 # 架构：arm64 / arm32 / x86 / x86_64
-# 模式：release / debug / fastdebug / release-benchmark
+# 模式：release / debug / fastdebug
+# 可选：设置 PERF_TRACK=true 或附带 --perf-track 启用性能追踪库 (perfetto + renderdoc)
 #
 # 与旧版 local_build.bash 的区别：
 #   * 不再使用 gclient / depot_tools / GN；
@@ -91,16 +92,25 @@ if [ $# -ge 1 ]; then
 else
   echo ""
   echo "选择构建模式:"
-  echo "  1) release   2) debug   3) fastdebug   4) release-benchmark"
-  echo "     (release-benchmark = release + 轻量性能追踪器，退出时输出汇总报告)"
+  echo "  1) release   2) debug   3) fastdebug"
   read -rp "输入编号 [1]: " _n
   MODE="${_n:-1}"
   case "$MODE" in
     1) MODE=release ;; 2) MODE=debug ;; 3) MODE=fastdebug ;;
-    4) MODE=release-benchmark ;;
-    release|debug|fastdebug|release-benchmark) ;;
+    release|debug|fastdebug) ;;
     *) echo "无效选项"; exit 1 ;;
   esac
+fi
+
+PERF_TRACK_FLAG=()
+while [ $# -ge 1 ]; do
+  case "$1" in
+    --perf-track) PERF_TRACK_FLAG=(--perf-track); shift ;;
+    *) echo "未知参数: $1"; exit 1 ;;
+  esac
+done
+if [ "${PERF_TRACK:-}" = "true" ] || [ "${PERF_TRACK:-}" = "1" ]; then
+  PERF_TRACK_FLAG=(--perf-track)
 fi
 
 OUT_DIR="${OUTPUT_ROOT}/${PLATFORM}-${ARCH}"
@@ -135,6 +145,7 @@ SKIP_DEPS="$SKIP_DEPS" NDK_ROOT="$NDK_ROOT" ANGLE_LIBCXX_UNSTABLE="$ANGLE_LIBCXX
   python3 scripts/gen_cmake.py \
   --platform "$PLATFORM" --arch "$ARCH" --mode "$MODE" \
   --libcxx-unstable "$ANGLE_LIBCXX_UNSTABLE" \
+  "${PERF_TRACK_FLAG[@]}" \
   --out "$OUT_DIR/CMakeLists.txt"
 
 # ---------- 配置 ----------
@@ -166,6 +177,7 @@ if [ "$PLATFORM" = "android" ]; then
     -DANDROID_STL="$ANDROID_STL" \
     -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
     -DANGLE_SRC_DIR="$SCRIPT_DIR" \
+    -DPERF_TRACK="$([ ${#PERF_TRACK_FLAG[@]} -gt 0 ] && echo ON || echo OFF)" \
     -G Ninja ..
 elif [ "$PLATFORM" = "ios" ]; then
   if [ "$ARCH" = "x86_64" ]; then
@@ -182,6 +194,7 @@ elif [ "$PLATFORM" = "ios" ]; then
     -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO \
     -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
     -DANGLE_SRC_DIR="$SCRIPT_DIR" \
+    -DPERF_TRACK="$([ ${#PERF_TRACK_FLAG[@]} -gt 0 ] && echo ON || echo OFF)" \
     -G Ninja ..
 else
   if [ "$PLATFORM" = "linux" ]; then
@@ -199,6 +212,7 @@ else
     -DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE" \
     "${COMPILER_ARGS[@]}" \
     -DANGLE_SRC_DIR="$SCRIPT_DIR" \
+    -DPERF_TRACK="$([ ${#PERF_TRACK_FLAG[@]} -gt 0 ] && echo ON || echo OFF)" \
     -G Ninja ..
 fi
 

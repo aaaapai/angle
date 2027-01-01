@@ -6,7 +6,7 @@ inputs:
     description: 'android | linux | ios'
     required: true
   arch:
-    description: 'Target architecture (arm64, arm32, x86, x86_64; optional -fastdebug/-debug/-release-benchmark suffix)'
+    description: 'Target architecture (arm64, arm32, x86, x86_64; optional -fastdebug/-debug suffix)'
     required: true
   out-dir:
     description: 'Output directory name'
@@ -19,6 +19,10 @@ inputs:
     description: '是否使用 Chromium bundled libc++（libcxx unstable），true/false'
     required: false
     default: 'true'
+  perf-track:
+    description: '启用性能追踪动态库 libANGLE_perfTracker.so（perfetto + renderdoc），true/false'
+    required: false
+    default: 'false'
 
 runs:
   using: 'composite'
@@ -34,9 +38,6 @@ runs:
         if [[ "$ARCH_IN" == *-fastdebug ]]; then
           ARCH="${ARCH_IN%-fastdebug}"
           MODE=fastdebug
-        elif [[ "$ARCH_IN" == *-release-benchmark ]]; then
-          ARCH="${ARCH_IN%-release-benchmark}"
-          MODE=release-benchmark
         elif [[ "$ARCH_IN" == *-debug ]]; then
           ARCH="${ARCH_IN%-debug}"
           MODE=debug
@@ -72,6 +73,7 @@ runs:
       shell: bash
       env:
         ANGLE_LIBCXX_UNSTABLE: ${{ inputs.libcxx-unstable }}
+        ANGLE_PERF_TRACK: ${{ inputs.perf-track }}
       run: |
         python3 scripts/gen_cmake.py \
           --platform "${{ inputs.platform }}" \
@@ -100,7 +102,7 @@ runs:
         cd "$OUT/obj"
 
         BUILD_TYPE=Debug
-        if [ "$MODE" = "release" ] || [ "$MODE" = "release-benchmark" ]; then
+        if [ "$MODE" = "release" ]; then
           BUILD_TYPE=Release
         fi
 

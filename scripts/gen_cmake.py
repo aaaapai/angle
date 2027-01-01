@@ -17,7 +17,7 @@
 
 用法：
   python3 scripts/gen_cmake.py --platform android|linux|ios --arch ARCH \
-      --mode release|debug|fastdebug|release-benchmark --out CMakeLists.txt
+      --mode release|debug|fastdebug --out CMakeLists.txt [--perf-track]
 """
 
 import os
@@ -38,6 +38,7 @@ OUT = os.path.join(REPO_ROOT, "build", "CMakeLists.txt")
 ENABLE_CL = 0
 FRAME_CAPTURE_CLI = 0
 FRAME_CAPTURE = 0
+PERF_TRACK = 0
 LIBCXX_UNSTABLE_CLI = None
 
 PROPS = {}
@@ -93,7 +94,7 @@ def run(cmd, cwd=None, capture=False, check=False):
 
 def parse_args(argv):
     global PLATFORM, ARCH, MODE, OUT, ENABLE_CL, FRAME_CAPTURE_CLI, FRAME_CAPTURE
-    global LIBCXX_UNSTABLE_CLI
+    global LIBCXX_UNSTABLE_CLI, PERF_TRACK
     PLATFORM = "android"
     ARCH = "arm64"
     MODE = "release"
@@ -101,6 +102,8 @@ def parse_args(argv):
     ENABLE_CL = 0
     FRAME_CAPTURE_CLI = 0
     FRAME_CAPTURE = 0
+    _env_perf = os.environ.get("ANGLE_PERF_TRACK", "").strip().lower()
+    PERF_TRACK = 1 if _env_perf in ("true", "1", "on", "yes") else 0
     LIBCXX_UNSTABLE_CLI = None
     env_libcxx = os.environ.get("ANGLE_LIBCXX_UNSTABLE", "").strip().lower()
     if env_libcxx in ("true", "false", "1", "0", "on", "off"):
@@ -115,14 +118,16 @@ def parse_args(argv):
             ARCH = argv[i + 1]; i += 2
         elif a == "--mode":
             MODE = argv[i + 1]; i += 2
-            if MODE in ("benchmark", "releasebenchmark", "ReleaseBenchmark"):
-                MODE = "release-benchmark"
         elif a == "--out":
             OUT = argv[i + 1]; i += 2
         elif a == "--enable-cl":
             ENABLE_CL = 1; i += 1
         elif a == "--frame-capture":
             FRAME_CAPTURE_CLI = 1; i += 1
+        elif a == "--perf-track":
+            PERF_TRACK = 1; i += 1
+        elif a == "--no-perf-track":
+            PERF_TRACK = 0; i += 1
         elif a == "--libcxx-unstable":
             v = argv[i + 1].strip().lower() if i + 1 < len(argv) else ""
             if v not in ("true", "false", "1", "0", "on", "off"):
@@ -134,14 +139,15 @@ def parse_args(argv):
             LIBCXX_UNSTABLE_CLI = "false"; i += 1
         elif a in ("-h", "--help"):
             log("usage: %s --platform android|linux|ios --arch ARCH "
-                "--mode release|debug|fastdebug|release-benchmark --out CMakeLists.txt "
-                "[--libcxx-unstable true|false] [--enable-cl] [--frame-capture]" % sys.argv[0])
+                "--mode release|debug|fastdebug --out CMakeLists.txt "
+                "[--libcxx-unstable true|false] [--enable-cl] [--frame-capture] "
+                "[--perf-track]" % sys.argv[0])
             sys.exit(0)
         else:
             log("未知参数: %s" % a, err=True)
             sys.exit(1)
 
-    if MODE not in ("release", "debug", "fastdebug", "release-benchmark"):
+    if MODE not in ("release", "debug", "fastdebug"):
         log("未知模式: %s" % MODE, err=True)
         sys.exit(1)
     if PLATFORM not in ("android", "linux", "ios"):
@@ -1015,8 +1021,6 @@ def collect_sources():
     add_gn_list("xxhash_sources")
 
     add_source("src/common/angle_version_info.cpp")
-    if MODE == "release-benchmark":
-        add_source("src/common/perf_tracker.cpp")
     add_source("src/common/gl_enum_utils.cpp")
     add_source("src/common/gl_enum_utils_autogen.cpp")
     if PLATFORM in ("linux", "android"):
@@ -1464,6 +1468,53 @@ def clone_llvm_sparse(p, u, sha, subdir):
     run(["git", "config", "submodule.%s.ignore" % p, "all"], cwd=REPO_ROOT)
     log("[ok] %s @ %s (%s, sparse)" % (p, sha[:10], subdir))
     return True
+
+
+PERFETTO_SDK_URLS = {
+    "perfetto.h": "https://raw.githubusercontent.com/google/perfetto/v47.0/sdk/perfetto.h",
+    "perfetto.cc": "https://raw.githubusercontent.com/google/perfetto/v47.0/sdk/perfetto.cc",
+}
+RENDERDOC_HEADER_URL = (
+    "https://raw.githubusercontent.com/baldurk/renderdoc/v1.1/renderdoc/api/app/renderdoc_app.h"
+)
+
+
+def fetch_perf_tracker_deps():
+    if PERF_TRACK != 1:
+        return
+    log(">>> 拉取 PERF_TRACK 依赖 (perfetto SDK + renderdoc header)...")
+    sdk_dir = os.path.join(REPO_ROOT, "third_party", "perfetto_sdk")
+    os.makedirs(sdk_dir, exist_ok=True)
+    for name, url in PERFETTO_SDK_URLS.items():
+        dst = os.path.join(sdk_dir, name)
+        if os.path.isfile(dst) and os.path.getsize(dst) > 1024:
+            continue
+        log("  [download] %s" % name)
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "angle-gen-cmake"})
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                data = resp.read()
+            if len(data) < 1024:
+                raise RuntimeError("empty download")
+            with open(dst, "wb") as fh:
+                fh.write(data)
+        except Exception as exc:
+            log("[gen_cmake] [warn] 下载 %s 失败: %s（CMake 配置阶段会重试）" % (name, exc),
+                err=True)
+    rd = os.path.join(REPO_ROOT, "third_party", "renderdoc", "src", "renderdoc_app.h")
+    if not os.path.isfile(rd):
+        log("  [download] renderdoc_app.h")
+        try:
+            req = urllib.request.Request(RENDERDOC_HEADER_URL,
+                                         headers={"User-Agent": "angle-gen-cmake"})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = resp.read()
+            os.makedirs(os.path.dirname(rd), exist_ok=True)
+            with open(rd, "wb") as fh:
+                fh.write(data)
+        except Exception as exc:
+            log("[gen_cmake] [warn] 下载 renderdoc_app.h 失败: %s" % exc, err=True)
+    log(">>> PERF_TRACK 依赖检查完成")
 
 
 def fetch_deps():
@@ -1921,7 +1972,7 @@ def add_flags():
         gn_default_cflags.append("-mno-outline")
     if pbool("exclude_unwind_tables", False):
         gn_default_cflags += ["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"]
-    if MODE in ("release", "release-benchmark"):
+    if MODE == "release":
         gn_default_cflags.append("-g0")
     COMPILE_OPTS += [o for o in gn_default_cflags if o not in seen]
 
@@ -1965,9 +2016,13 @@ def gen_cmake(argv):
     read_properties()
     init_backends()
     fetch_deps()
+    fetch_perf_tracker_deps()
     finalize_libcxx()
     read_gni_lists()
     collect_sources()
+    # 代理与 dlopen 加载器始终编译，是否生效由 CMake option PERF_TRACK / 宏决定。
+    ANGLE_SOURCES.append("src/common/perf_tracker_proxy.cpp")
+    GLESV2_SOURCES.append("src/libGLESv2/perf_tracker_loader.cpp")
     add_flags()
 
     linux_x11_sources = []
@@ -2004,8 +2059,6 @@ def gen_cmake(argv):
     ]
     if pbool("angle_assert_always_on", False) or MODE in ("debug", "fastdebug"):
         defines.append("ANGLE_ENABLE_ASSERTS=1")
-    if MODE == "release-benchmark":
-        defines.append("ANGLE_ENABLE_PERF_BENCHMARK=1")
     if pbool("is_debug", False):
         defines.append("ANGLE_GENERATE_SHADER_DEBUG_INFO")
     if EN_VULKAN == 1:
@@ -2234,7 +2287,7 @@ def gen_cmake(argv):
     w = out_lines.append
 
     cxxstd = 23 if pbool("use_cxx23", False) else 20
-    build_type = "Release" if MODE in ("release", "release-benchmark") else "Debug"
+    build_type = "Release" if MODE == "release" else "Debug"
     # 发布构建自动 strip 共享库；debug/fastdebug 默认保留调试符号。
     strip_release = pbool("enable_stripping", False) and pbool("strip_debug_info", False)
     libcxx_link_targets = ""
@@ -2310,6 +2363,7 @@ def gen_cmake(argv):
     w("if(NOT EXISTS \"${ANGLE_ROOT}/src/common\")")
     w("  message(FATAL_ERROR \"找不到 ANGLE 源码目录（尝试过 ${ANGLE_ROOT}），请用 -DANGLE_SRC_DIR=<path> 指定\")")
     w("endif()")
+    w("option(PERF_TRACK \"Build libANGLE_perfTracker.so (perfetto + renderdoc, dlopen by libGLESv2)\" %s)" % ("ON" if PERF_TRACK == 1 else "OFF"))
     if PLATFORM == "linux":
         w("# src/libANGLE/features.h 会遮蔽 glibc <features.h>，仅作为 quoted include 搜索路径")
         w('add_compile_options("-iquote" "${ANGLE_ROOT}/src/libANGLE")')
@@ -2585,6 +2639,9 @@ def gen_cmake(argv):
     w("  target_compile_definitions(${lib} PRIVATE")
     for d in DEFINES:
         w("    %s" % d)
+    w("    $<$<BOOL:${PERF_TRACK}>:ANGLE_ENABLE_PERF_TRACK=1>")
+    if not any(d.startswith("ANGLE_ENABLE_PERF_COUNTER_OUTPUT") for d in DEFINES):
+        w("    $<$<BOOL:${PERF_TRACK}>:ANGLE_ENABLE_PERF_COUNTER_OUTPUT=1>")
     w("  )")
     w("  target_compile_options(${lib} PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics")
     w("    -fvisibility=hidden -fvisibility-inlines-hidden")
@@ -2639,6 +2696,9 @@ def gen_cmake(argv):
     w("  target_compile_definitions(${lib} PRIVATE")
     for d in DEFINES:
         w("    %s" % d)
+    w("    $<$<BOOL:${PERF_TRACK}>:ANGLE_ENABLE_PERF_TRACK=1>")
+    if not any(d.startswith("ANGLE_ENABLE_PERF_COUNTER_OUTPUT") for d in DEFINES):
+        w("    $<$<BOOL:${PERF_TRACK}>:ANGLE_ENABLE_PERF_COUNTER_OUTPUT=1>")
     w("  )")
     w("  target_compile_options(${lib} PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics -Wno-everything")
     w("    -fvisibility=hidden -fvisibility-inlines-hidden")
@@ -2751,6 +2811,64 @@ def gen_cmake(argv):
     w("foreach(lib angle_egl_shared angle_glesv2_shared)")
     w("  target_link_libraries(${lib} PRIVATE angle_zlib%s%s)" % (vulkan_libs, libcxx_link_targets))
     w("endforeach()")
+    w("")
+    w("if(PERF_TRACK)")
+    w("  # PERF_TRACK: 仅在启用时拉取 perfetto SDK / renderdoc header 并构建独立动态库")
+    w("  set(ANGLE_PERFETTO_SDK_DIR \"${ANGLE_ROOT}/third_party/perfetto_sdk\")")
+    w("  if(NOT EXISTS \"${ANGLE_PERFETTO_SDK_DIR}/perfetto.cc\" OR NOT EXISTS \"${ANGLE_PERFETTO_SDK_DIR}/perfetto.h\")")
+    w("    file(MAKE_DIRECTORY \"${ANGLE_PERFETTO_SDK_DIR}\")")
+    for name, url in PERFETTO_SDK_URLS.items():
+        w("    if(NOT EXISTS \"${ANGLE_PERFETTO_SDK_DIR}/%s\")" % name)
+        w("      file(DOWNLOAD \"%s\" \"${ANGLE_PERFETTO_SDK_DIR}/%s\" TLS_VERIFY ON STATUS _perfetto_dl)" % (url, name))
+        w("      if(NOT _perfetto_dl MATCHES \"^0;\")")
+        w("        message(FATAL_ERROR \"无法下载 %s，请联网或手动放置到 third_party/perfetto_sdk/%s\")" % (name, name))
+        w("      endif()")
+        w("    endif()")
+    w("  endif()")
+    w("  set(ANGLE_RENDERDOC_HEADER \"${ANGLE_ROOT}/third_party/renderdoc/src/renderdoc_app.h\")")
+    w("  if(NOT EXISTS \"${ANGLE_RENDERDOC_HEADER}\")")
+    w("    file(MAKE_DIRECTORY \"${ANGLE_ROOT}/third_party/renderdoc/src\")")
+    w("    file(DOWNLOAD \"%s\" \"${ANGLE_RENDERDOC_HEADER}\" TLS_VERIFY ON STATUS _rd_dl)" % RENDERDOC_HEADER_URL)
+    w("    if(NOT _rd_dl MATCHES \"^0;\")")
+    w("      message(FATAL_ERROR \"无法下载 renderdoc_app.h，请联网或手动放置到 third_party/renderdoc/src/renderdoc_app.h\")")
+    w("    endif()")
+    w("  endif()")
+    w("  add_library(angle_perfetto STATIC \"${ANGLE_PERFETTO_SDK_DIR}/perfetto.cc\")")
+    w("  target_include_directories(angle_perfetto PRIVATE \"${ANGLE_PERFETTO_SDK_DIR}\")")
+    w("  target_compile_options(angle_perfetto PRIVATE -fPIC -Wno-everything -fno-rtti -fno-exceptions -fno-threadsafe-statics)")
+    w("  add_library(angle_perf_tracker_shared SHARED \"${ANGLE_ROOT}/src/common/perf_tracker.cpp\")")
+    w("  target_include_directories(angle_perf_tracker_shared PRIVATE")
+    for d in INCLUDE_DIRS:
+        if PLATFORM == "linux" and d == "src/libANGLE":
+            continue
+        w("    ${ANGLE_ROOT}/%s" % d)
+    w("    \"${ANGLE_PERFETTO_SDK_DIR}\"")
+    w("    \"${ANGLE_ROOT}/third_party/renderdoc/src\"")
+    w("  )")
+    w("  target_compile_definitions(angle_perf_tracker_shared PRIVATE")
+    for d in DEFINES:
+        w("    %s" % d)
+    w("    ANGLE_ENABLE_PERF_TRACK=1")
+    w("    ANGLE_ENABLE_PERF_COUNTER_OUTPUT=1")
+    w("  )")
+    w("  target_compile_options(angle_perf_tracker_shared PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics -fPIC -Wno-everything -fvisibility=hidden -fvisibility-inlines-hidden)")
+    if COMPILE_OPTS:
+        w("  target_compile_options(angle_perf_tracker_shared PRIVATE " + " ".join(cmake_quote(x) for x in COMPILE_OPTS) + ")")
+    platform_libs = ""
+    if PLATFORM == "android":
+        platform_libs = " dl log"
+    elif PLATFORM == "linux":
+        platform_libs = " dl pthread"
+    w("  target_link_libraries(angle_perf_tracker_shared PRIVATE angle_perfetto%s%s)" % (platform_libs, libcxx_link_targets))
+    w("  set_target_properties(angle_perf_tracker_shared PROPERTIES OUTPUT_NAME \"ANGLE_perfTracker\")")
+    if strip_release:
+        w("  if(CMAKE_STRIP)")
+        w("    add_custom_command(TARGET angle_perf_tracker_shared POST_BUILD")
+        w("      COMMAND \"${CMAKE_STRIP}\" --strip-debug \"$<TARGET_FILE:angle_perf_tracker_shared>\"")
+        w("      COMMENT \"Stripping angle_perf_tracker_shared\" VERBATIM)")
+        w("  endif()")
+    w("endif()")
+    w("")
     w('set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME "EGL%s")' % ANGLE_LIBS_SUFFIX)
     w('set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME "GLESv2%s")' % ANGLE_LIBS_SUFFIX)
     if strip_release:
