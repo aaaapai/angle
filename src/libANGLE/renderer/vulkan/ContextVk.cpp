@@ -72,6 +72,13 @@ static constexpr VkDeviceSize kMaxRenderPassCountPerCommandBuffer = 128;
 // budget so typical frames submit exactly once at eglSwapBuffers instead of splitting the frame
 // into several vkQueueSubmit calls.
 static constexpr uint32_t kMaxRenderPassBatchBudget = 8;
+
+static uint32_t GetMaxRenderPassBatchBudget()
+{
+    return vk::IsVkLegacyPerfEnabled()
+               ? static_cast<uint32_t>(kMaxRenderPassCountPerCommandBuffer)
+               : kMaxRenderPassBatchBudget;
+}
 // The number of queueSerials we will reserve for outsideRenderPassCommands when we generate one for
 // RenderPassCommands.
 static constexpr size_t kMaxReservedOutsideRenderPassQueueSerials = 15;
@@ -1911,7 +1918,7 @@ angle::Result ContextVk::onFrameBoundary(const gl::Context *contextGL)
     // Batch all render passes of a frame into a single submission at eglSwapBuffers.  This avoids
     // extra mid-frame vkQueueSubmit calls and lets the CPU record the next frame while the GPU
     // renders the previous one.
-    mRenderPassBatchBudget = kMaxRenderPassBatchBudget;
+    mRenderPassBatchBudget = GetMaxRenderPassBatchBudget();
     mShareGroupVk->onFrameBoundary();
     return mRenderer->onFrameBoundary(contextGL);
 }
@@ -1993,7 +2000,8 @@ inline angle::Result ContextVk::setupDraw(const gl::Context *context,
         {
             ANGLE_TRY(
                 submitCommands(nullptr, nullptr, QueueSubmitReason::RenderPassCommandLimitReached));
-            mRenderPassBatchBudget = std::min(mRenderPassBatchBudget * 2, kMaxRenderPassBatchBudget);
+            mRenderPassBatchBudget =
+                std::min(mRenderPassBatchBudget * 2, GetMaxRenderPassBatchBudget());
         }
         else if (writeLimitReached)
         {
@@ -9790,7 +9798,8 @@ angle::Result ContextVk::flushCommandsAndEndRenderPass(RenderPassClosureReason r
     // Only grow the adaptive budget when the submission actually happened.
     if (budgetTriggered && result == angle::Result::Continue && mRenderPassCountSinceSubmit == 0)
     {
-        mRenderPassBatchBudget = std::min(batchBudgetBefore * 2, kMaxRenderPassBatchBudget);
+        mRenderPassBatchBudget =
+            std::min(batchBudgetBefore * 2, GetMaxRenderPassBatchBudget());
     }
     return result;
 }

@@ -1595,6 +1595,10 @@ bool HasRequiredGlobalPriority(
     const VkQueueFamilyGlobalPriorityProperties &globalPriorityProperties,
     VkQueueGlobalPriority requiredGlobalPriority);
 
+// Temporary A/B switch for Vulkan performance behavior on old drivers.
+// Controlled by ANGLE_VK_LEGACY_PERF (set to 0/false to disable); defaults to enabled.
+bool IsVkLegacyPerfEnabled();
+
 namespace gl_vk
 {
 inline VkRect2D GetRect(const gl::Rectangle &source)
