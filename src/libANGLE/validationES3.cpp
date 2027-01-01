@@ -15,6 +15,7 @@
 #include "libANGLE/validationES3_autogen.h"
 
 #include "anglebase/numerics/safe_conversions.h"
+#include "common/perf_tracker.h"
 #include "common/mathutil.h"
 #include "common/utilities.h"
 #include "libANGLE/Context.h"
@@ -3021,6 +3022,7 @@ bool ValidateMapBufferRange(const Context *context,
                             GLsizeiptr length,
                             GLbitfield access)
 {
+    ANGLE_PERF_SCOPE("Validation", "ValidateMapBufferRange");
     return ValidateMapBufferRangeBase(context, entryPoint, target, offset, length, access);
 }
 
@@ -3030,6 +3032,7 @@ bool ValidateFlushMappedBufferRange(const Context *context,
                                     GLintptr offset,
                                     GLsizeiptr length)
 {
+    ANGLE_PERF_SCOPE("Validation", "ValidateFlushMappedBufferRange");
     return ValidateFlushMappedBufferRangeBase(context, entryPoint, target, offset, length);
 }
 

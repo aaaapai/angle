@@ -12,6 +12,7 @@
 #endif
 
 #include "libANGLE/angletypes.h"
+#include "common/perf_tracker.h"
 #include "libANGLE/Program.h"
 #include "libANGLE/State.h"
 #include "libANGLE/VertexArray.h"
@@ -1254,6 +1255,7 @@ void UnlockedTailCall::add(CallType &&call)
 
 void UnlockedTailCall::runImpl(void *resultOut)
 {
+    ANGLE_PERF_SCOPE("TailCall", "UnlockedTailCall::runImpl");
     if (mCalls.empty())
     {
         return;

@@ -11,6 +11,7 @@
 // BufferGL.cpp: Implements the class methods for BufferGL.
 
 #include "libANGLE/renderer/gl/BufferGL.h"
+#include "common/perf_tracker.h"
 
 #include "common/debug.h"
 #include "common/utilities.h"
@@ -91,6 +92,7 @@ angle::Result BufferGL::setData(const gl::Context *context,
                                 gl::BufferUsage usage,
                                 BufferFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "BufferGL::setData");
     ContextGL *contextGL         = GetImplAs<ContextGL>(context);
     const FunctionsGL *functions = GetFunctionsGL(context);
     StateManagerGL *stateManager = GetStateManagerGL(context);
@@ -131,6 +133,7 @@ angle::Result BufferGL::setSubData(const gl::Context *context,
                                    size_t offset,
                                    BufferFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "BufferGL::setSubData");
     ContextGL *contextGL         = GetImplAs<ContextGL>(context);
     const FunctionsGL *functions = GetFunctionsGL(context);
     StateManagerGL *stateManager = GetStateManagerGL(context);
@@ -190,6 +193,7 @@ angle::Result BufferGL::map(const gl::Context *context,
                             void **mapPtr,
                             BufferFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "BufferGL::map");
     ContextGL *contextGL         = GetImplAs<ContextGL>(context);
     const FunctionsGL *functions = GetFunctionsGL(context);
     StateManagerGL *stateManager = GetStateManagerGL(context);
@@ -236,6 +240,7 @@ angle::Result BufferGL::mapRange(const gl::Context *context,
                                  void **mapPtr,
                                  BufferFeedback *feedback)
 {
+    ANGLE_PERF_SCOPE("BackendGL", "BufferGL::mapRange");
     ContextGL *contextGL         = GetImplAs<ContextGL>(context);
     const FunctionsGL *functions = GetFunctionsGL(context);
     StateManagerGL *stateManager = GetStateManagerGL(context);

@@ -7,8 +7,8 @@
 // Context.cpp: Implements the gl::Context class, managing all GL state and performing
 // rendering operations. It is the GLES2 specific implementation of EGLContext.
 
-#include "common/perf_tracker.h"
 #include "common/entry_points_enum_autogen.h"
+#include "common/perf_tracker.h"
 #ifdef UNSAFE_BUFFERS_BUILD
 #    pragma allow_unsafe_buffers
 #endif
@@ -1545,6 +1545,7 @@ GLboolean Context::isSampler(SamplerID samplerName) const
 
 void Context::bindTexture(TextureType target, TextureID handle)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::bindTexture");
     // Some apps enable KHR_create_context_no_error but pass in an invalid texture type.
     // Workaround this by silently returning in such situations.
     if (target == TextureType::InvalidEnum)
@@ -1576,6 +1577,7 @@ void Context::bindTexture(TextureType target, TextureID handle)
 
 void Context::bindReadFramebuffer(FramebufferID framebufferHandle)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::bindReadFramebuffer");
     Framebuffer *framebuffer = mState.mFramebufferManager->checkFramebufferAllocation(
         mImplementation.get(), this, framebufferHandle);
     mState.setReadFramebufferBinding(framebuffer);
@@ -1584,6 +1586,7 @@ void Context::bindReadFramebuffer(FramebufferID framebufferHandle)
 
 void Context::bindDrawFramebuffer(FramebufferID framebufferHandle)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::bindDrawFramebuffer");
     endTilingImplicit();
     if (mState.getPixelLocalStorageActivePlanes() != 0)
     {
@@ -2914,6 +2917,8 @@ void Context::drawElementsInstanced(PrimitiveMode mode,
                                     const void *indices,
                                     GLsizei instances)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::drawElementsInstanced");
+    ANGLE_PERF_COUNTER("gl.drawCalls");
     // No-op if count draws no primitives for given mode
     if (noopDrawInstanced(mode, count, instances))
     {
@@ -2933,6 +2938,8 @@ void Context::drawElementsBaseVertex(PrimitiveMode mode,
                                      const void *indices,
                                      GLint basevertex)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::drawElementsBaseVertex");
+    ANGLE_PERF_COUNTER("gl.drawCalls");
     // No-op if count draws no primitives for given mode
     if (noopDraw(mode, count))
     {
@@ -2953,6 +2960,8 @@ void Context::drawElementsInstancedBaseVertex(PrimitiveMode mode,
                                               GLsizei instancecount,
                                               GLint basevertex)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::drawElementsInstancedBaseVertex");
+    ANGLE_PERF_COUNTER("gl.drawCalls");
     // No-op if count draws no primitives for given mode
     if (noopDrawInstanced(mode, count, instancecount))
     {
@@ -2973,6 +2982,8 @@ void Context::drawRangeElements(PrimitiveMode mode,
                                 DrawElementsType type,
                                 const void *indices)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::drawRangeElements");
+    ANGLE_PERF_COUNTER("gl.drawCalls");
     // No-op if count draws no primitives for given mode
     if (noopDraw(mode, count))
     {
@@ -2994,6 +3005,8 @@ void Context::drawRangeElementsBaseVertex(PrimitiveMode mode,
                                           const void *indices,
                                           GLint basevertex)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::drawRangeElementsBaseVertex");
+    ANGLE_PERF_COUNTER("gl.drawCalls");
     // No-op if count draws no primitives for given mode
     if (noopDraw(mode, count))
     {
@@ -3009,6 +3022,8 @@ void Context::drawRangeElementsBaseVertex(PrimitiveMode mode,
 
 void Context::drawArraysIndirect(PrimitiveMode mode, const void *indirect)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::drawArraysIndirect");
+    ANGLE_PERF_COUNTER("gl.drawCalls");
     if (noopDrawProgram())
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());
@@ -3022,6 +3037,8 @@ void Context::drawArraysIndirect(PrimitiveMode mode, const void *indirect)
 
 void Context::drawElementsIndirect(PrimitiveMode mode, DrawElementsType type, const void *indirect)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::drawElementsIndirect");
+    ANGLE_PERF_COUNTER("gl.drawCalls");
     if (noopDrawProgram())
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());
@@ -3035,11 +3052,13 @@ void Context::drawElementsIndirect(PrimitiveMode mode, DrawElementsType type, co
 
 void Context::flush()
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::flush");
     ANGLE_CONTEXT_TRY(mImplementation->flush(this));
 }
 
 void Context::finish()
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::finish");
     ANGLE_CONTEXT_TRY(mImplementation->finish(this));
 }
 
@@ -4766,6 +4785,7 @@ angle::Result Context::syncState(const state::DirtyBits bitMask,
                                  const state::DirtyObjects &objectMask,
                                  Command command)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::syncState");
     ANGLE_TRY(syncDirtyObjects(objectMask, command));
     ANGLE_TRY(syncDirtyBits(bitMask, extendedBitMask, command));
     return angle::Result::Continue;
@@ -4852,6 +4872,8 @@ void Context::blitFramebufferNV(GLint srcX0,
 
 void Context::clear(GLbitfield mask)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::clear");
+    ANGLE_PERF_COUNTER("gl.clears");
     if (mState.isRasterizerDiscardEnabled())
     {
         return;
@@ -5429,6 +5451,7 @@ void Context::framebufferTexture(GLenum target, GLenum attachment, TextureID tex
 
 void Context::drawBuffers(GLsizei n, const GLenum *bufs)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::drawBuffers");
     Framebuffer *framebuffer = mState.getDrawFramebuffer();
     ASSERT(framebuffer);
     framebuffer->setDrawBuffers(n, bufs);
@@ -5498,6 +5521,8 @@ void Context::texImage2D(TextureTarget target,
                          GLenum type,
                          const void *pixels)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::texImage2D");
+    ANGLE_PERF_COUNTER("gl.texImage");
     ANGLE_CONTEXT_TRY(syncStateForTexImage());
 
     gl::Buffer *unpackBuffer = mState.getTargetBuffer(gl::BufferBinding::PixelUnpack);
@@ -5570,6 +5595,8 @@ void Context::texSubImage2D(TextureTarget target,
                             GLenum type,
                             const void *pixels)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::texSubImage2D");
+    ANGLE_PERF_COUNTER("gl.texSubImage");
     // Zero sized uploads are valid but no-ops
     if (width == 0 || height == 0)
     {
@@ -5950,6 +5977,8 @@ void Context::getBufferPointervRobust(BufferBinding targetPacked,
 
 void *Context::mapBuffer(BufferBinding target, GLenum access)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::mapBuffer");
+    ANGLE_PERF_COUNTER("gl.mapBuffer");
     Buffer *buffer = mState.getTargetBuffer(target);
     ASSERT(buffer);
 
@@ -5963,6 +5992,8 @@ void *Context::mapBuffer(BufferBinding target, GLenum access)
 
 GLboolean Context::unmapBuffer(BufferBinding target)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::unmapBuffer");
+    ANGLE_PERF_COUNTER("gl.unmapBuffer");
     Buffer *buffer = mState.getTargetBuffer(target);
     ASSERT(buffer);
 
@@ -5980,6 +6011,8 @@ void *Context::mapBufferRange(BufferBinding target,
                               GLsizeiptr length,
                               GLbitfield access)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::mapBufferRange");
+    ANGLE_PERF_COUNTER("gl.mapBufferRange");
     Buffer *buffer = mState.getTargetBuffer(target);
     ASSERT(buffer);
 
@@ -5995,6 +6028,8 @@ void Context::flushMappedBufferRange(BufferBinding /*target*/,
                                      GLintptr /*offset*/,
                                      GLsizeiptr /*length*/)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::flushMappedBufferRange");
+    ANGLE_PERF_COUNTER("gl.flushMappedBufferRange");
     // We do not currently support a non-trivial implementation of FlushMappedBufferRange
 }
 
@@ -6325,6 +6360,8 @@ void Context::framebufferShadingRate(GLenum target,
 
 void Context::bufferData(BufferBinding target, GLsizeiptr size, const void *data, BufferUsage usage)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::bufferData");
+    ANGLE_PERF_COUNTER("gl.bufferData");
     Buffer *buffer = mState.getTargetBuffer(target);
     ASSERT(buffer);
     ANGLE_CONTEXT_TRY(buffer->bufferData(this, target, data, size, usage));
@@ -6335,6 +6372,8 @@ void Context::bufferSubData(BufferBinding target,
                             GLsizeiptr size,
                             const void *data)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::bufferSubData");
+    ANGLE_PERF_COUNTER("gl.bufferSubData");
     if (data == nullptr || size == 0)
     {
         return;
@@ -6422,6 +6461,7 @@ void Context::bindBufferRange(BufferBinding target,
 
 void Context::bindFramebuffer(GLenum target, FramebufferID framebuffer)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::bindFramebuffer");
     if (target == GL_READ_FRAMEBUFFER || target == GL_FRAMEBUFFER)
     {
         bindReadFramebuffer(framebuffer);
@@ -6716,6 +6756,7 @@ void Context::multiDrawArrays(PrimitiveMode mode,
                               const GLsizei *counts,
                               GLsizei drawcount)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::multiDrawArrays");
     if (noopMultiDraw(drawcount))
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());
@@ -6732,6 +6773,7 @@ void Context::multiDrawArraysInstanced(PrimitiveMode mode,
                                        const GLsizei *instanceCounts,
                                        GLsizei drawcount)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::multiDrawArraysInstanced");
     if (noopMultiDraw(drawcount))
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());
@@ -6766,6 +6808,7 @@ void Context::multiDrawElements(PrimitiveMode mode,
                                 const GLvoid *const *indices,
                                 GLsizei drawcount)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::multiDrawElements");
     if (noopMultiDraw(drawcount))
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());
@@ -6784,6 +6827,7 @@ void Context::multiDrawElementsInstanced(PrimitiveMode mode,
                                          const GLsizei *instanceCounts,
                                          GLsizei drawcount)
 {
+    ANGLE_PERF_SCOPE("Frontend", "Context::multiDrawElementsInstanced");
     if (noopMultiDraw(drawcount))
     {
         ANGLE_CONTEXT_TRY(mImplementation->handleNoopDrawEvent());

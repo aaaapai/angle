@@ -13,6 +13,7 @@
 #include "libANGLE/renderer/vulkan/vk_helpers.h"
 
 #include "common/aligned_memory.h"
+#include "common/perf_tracker.h"
 #include "common/utilities.h"
 #include "common/vulkan/vk_headers.h"
 #include "image_util/loadimage.h"
@@ -1171,6 +1172,7 @@ void CommandBufferHelperCommon::executeBarriers(Renderer *renderer,
                                                 CommandsState *commandsState,
                                                 PrimaryCommandBuffer *primaryCommands)
 {
+        ANGLE_PERF_SCOPE("RenderPassFlush", "FlushToPrimary::executeBarriers");
     // Add ANI semaphore to the command submission.
     if (mAcquireNextImageSemaphore.valid())
     {
@@ -1289,6 +1291,7 @@ angle::Result OutsideRenderPassCommandBufferHelper::flushToPrimary(
     CommandsState *commandsState,
     PrimaryCommandBuffer *primaryCommands)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "OutsideRenderPassCB::flushToPrimary");
     ANGLE_TRACE_EVENT0("gpu.angle", "OutsideRenderPassCommandBufferHelper::flushToPrimary");
     ASSERT(!empty());
 
@@ -2173,6 +2176,7 @@ angle::Result RenderPassCommandBufferHelper::beginRenderPass(
     const QueueSerial &queueSerial,
     RenderPassCommandBuffer **commandBufferOut)
 {
+    ANGLE_PERF_SCOPE("RenderPass", "RenderPassCommandBufferHelper::beginRenderPass");
     ASSERT(!mRenderPassStarted);
 
     mRenderPassDesc              = renderPassDesc;
@@ -2193,6 +2197,7 @@ angle::Result RenderPassCommandBufferHelper::beginRenderPass(
 
 angle::Result RenderPassCommandBufferHelper::beginRenderPassCommandBuffer(ContextVk *contextVk)
 {
+    ANGLE_PERF_SCOPE("RenderPass", "RenderPassCommandBufferHelper::beginRenderPassCommandBuffer");
     VkCommandBufferInheritanceInfo inheritanceInfo;
     VkCommandBufferInheritanceRenderingInfo renderingInfo;
     gl::DrawBuffersArray<VkFormat> colorFormatStorage;
@@ -2207,6 +2212,7 @@ angle::Result RenderPassCommandBufferHelper::beginRenderPassCommandBuffer(Contex
 
 angle::Result RenderPassCommandBufferHelper::endRenderPass(ContextVk *contextVk)
 {
+    ANGLE_PERF_SCOPE("RenderPass", "RenderPassCommandBufferHelper::endRenderPass");
     ANGLE_TRY(endRenderPassCommandBuffer(contextVk));
 
     for (PackedAttachmentIndex index = kAttachmentIndexZero; index < mColorAttachmentsCount;
@@ -2248,12 +2254,14 @@ angle::Result RenderPassCommandBufferHelper::endRenderPass(ContextVk *contextVk)
 
 angle::Result RenderPassCommandBufferHelper::endRenderPassCommandBuffer(ContextVk *contextVk)
 {
+    ANGLE_PERF_SCOPE("RenderPass", "RenderPassCommandBufferHelper::endRenderPassCommandBuffer");
     return getCommandBuffer().end(contextVk);
 }
 
 angle::Result RenderPassCommandBufferHelper::nextSubpass(ContextVk *contextVk,
                                                          RenderPassCommandBuffer **commandBufferOut)
 {
+    ANGLE_PERF_SCOPE("RenderPass", "RenderPassCommandBufferHelper::nextSubpass");
     ASSERT(!contextVk->getFeatures().preferDynamicRendering.enabled);
 
     if (ExecutesInline())
@@ -2359,6 +2367,7 @@ angle::Result RenderPassCommandBufferHelper::flushToPrimary(Context *context,
                                                             const RenderPass &renderPass,
                                                             VkFramebuffer framebufferOverride)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "RenderPassCB::flushToPrimary");
     Renderer *renderer = context->getRenderer();
     // |framebufferOverride| must only be provided if the initial framebuffer the render pass was
     // started with is not usable (due to the addition of resolve attachments after the fact).
@@ -2380,12 +2389,14 @@ angle::Result RenderPassCommandBufferHelper::flushToPrimary(Context *context,
 
     if (!renderPass.valid())
     {
+        ANGLE_PERF_SCOPE("RenderPassFlush", "FlushToPrimary::beginRendering");
         mRenderPassDesc.beginRendering(context, primaryCommands, mRenderArea, kSubpassContents,
                                        mFramebuffer.getUnpackedImageViews(), mAttachmentOps,
                                        mClearValues, mFramebuffer.getLayers());
     }
     else
     {
+        ANGLE_PERF_SCOPE("RenderPassFlush", "FlushToPrimary::beginRenderPass");
         // With imageless framebuffers, the attachments should be also added to beginInfo.
         VkRenderPassAttachmentBeginInfo attachmentBeginInfo = {};
         if (mFramebuffer.isImageless())
@@ -2419,6 +2430,8 @@ angle::Result RenderPassCommandBufferHelper::flushToPrimary(Context *context,
 
     if (!renderPass.valid())
     {
+        ANGLE_PERF_SCOPE("RenderPassFlush", "FlushToPrimary::executeCommands");
+        ANGLE_PERF_SCOPE("RenderPassFlush", "FlushToPrimary::endRendering");
         primaryCommands->endRendering();
 
         if (mImageOptimizeForPresent != nullptr)
@@ -2439,6 +2452,7 @@ angle::Result RenderPassCommandBufferHelper::flushToPrimary(Context *context,
     }
     else
     {
+        ANGLE_PERF_SCOPE("RenderPassFlush", "FlushToPrimary::endRenderPass");
         primaryCommands->endRenderPass();
     }
 
@@ -4653,6 +4667,8 @@ angle::Result BufferHelper::init(ErrorContext *context,
                               &bufferMemoryTypeIndex, &deviceMemory.get(), &sizeOut));
 
     ASSERT(sizeOut >= createInfo->size);
+    ANGLE_PERF_ADD_COUNTER("vk.bufferMemoryBytes", sizeOut);
+    ANGLE_PERF_COUNTER("vk.bufferAllocations");
 
     mSuballocation.initWithEntireBuffer(context, buffer.get(), MemoryAllocationType::Buffer,
                                         bufferMemoryTypeIndex, deviceMemory.get(),
@@ -5041,6 +5057,7 @@ angle::Result BufferHelper::map(ErrorContext *context, uint8_t **ptrOut)
 
 angle::Result BufferHelper::mapWithOffset(ErrorContext *context, uint8_t **ptrOut, size_t offset)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "BufferHelper::mapWithOffset");
     uint8_t *mapBufPointer;
     ANGLE_TRY(map(context, &mapBufPointer));
     *ptrOut = mapBufPointer + offset;
@@ -5049,6 +5066,7 @@ angle::Result BufferHelper::mapWithOffset(ErrorContext *context, uint8_t **ptrOu
 
 angle::Result BufferHelper::flush(Renderer *renderer, VkDeviceSize offset, VkDeviceSize size)
 {
+    ANGLE_PERF_SCOPE("BackendVk", "BufferHelper::flush");
     mSuballocation.flush(renderer);
     return angle::Result::Continue;
 }
@@ -6360,6 +6378,8 @@ VkResult ImageHelper::initMemory(ErrorContext *context,
     mIsReleasedToExternal    = false;
     mIsForeignImage          = false;
     *sizeOut                 = mAllocationSize;
+    ANGLE_PERF_ADD_COUNTER("vk.imageMemoryBytes", mAllocationSize);
+    ANGLE_PERF_COUNTER("vk.imageAllocations");
 
     return VK_SUCCESS;
 }

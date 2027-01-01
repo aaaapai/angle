@@ -41,9 +41,9 @@ egl::Error SurfaceEGL::makeCurrent(const gl::Context *context)
 egl::Error SurfaceEGL::swap(const gl::Context *context, SurfaceSwapFeedback *feedback)
 {
     ANGLE_PERF_FRAME_BOUNDARY("OpenGL");
-    ANGLE_PERF_SCOPE("SurfaceSwap", "SurfaceEGL::swap");
     egl::Display::GetCurrentThreadUnlockedTailCall()->add(
         [egl = mEGL, surface = mSurface](void *resultOut) {
+            ANGLE_PERF_SCOPE("GLSwap", "native eglSwapBuffers");
             ANGLE_UNUSED_VARIABLE(resultOut);
             *static_cast<EGLBoolean *>(resultOut) = egl->swapBuffers(surface);
         });
@@ -56,11 +56,11 @@ egl::Error SurfaceEGL::swapWithDamage(const gl::Context *context,
                                       SurfaceSwapFeedback *feedback)
 {
     ANGLE_PERF_FRAME_BOUNDARY("OpenGL");
-    ANGLE_PERF_SCOPE("SurfaceSwap", "SurfaceEGL::swapWithDamage");
     if (mHasSwapBuffersWithDamage)
     {
         egl::Display::GetCurrentThreadUnlockedTailCall()->add(
             [egl = mEGL, surface = mSurface, rects, n_rects](void *resultOut) {
+                ANGLE_PERF_SCOPE("GLSwap", "native eglSwapBuffersWithDamage");
                 ANGLE_UNUSED_VARIABLE(resultOut);
                 *static_cast<EGLBoolean *>(resultOut) =
                     egl->swapBuffersWithDamageKHR(surface, rects, n_rects);
@@ -70,6 +70,7 @@ egl::Error SurfaceEGL::swapWithDamage(const gl::Context *context,
     {
         egl::Display::GetCurrentThreadUnlockedTailCall()->add(
             [egl = mEGL, surface = mSurface](void *resultOut) {
+                ANGLE_PERF_SCOPE("GLSwap", "native eglSwapBuffers");
                 ANGLE_UNUSED_VARIABLE(resultOut);
                 *static_cast<EGLBoolean *>(resultOut) = egl->swapBuffers(surface);
             });

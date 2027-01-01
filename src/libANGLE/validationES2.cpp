@@ -15,6 +15,7 @@
 #include <cstdint>
 
 #include "common/BinaryStream.h"
+#include "common/perf_tracker.h"
 #include "common/angle_version_info.h"
 #include "common/mathutil.h"
 #include "common/span.h"
@@ -2711,6 +2712,7 @@ bool ValidateBlitFramebufferNV(const Context *context,
 
 bool ValidateClear(const Context *context, angle::EntryPoint entryPoint, GLbitfield mask)
 {
+    ANGLE_PERF_SCOPE("Validation", "ValidateClear");
     Framebuffer *fbo             = context->getState().getDrawFramebuffer();
     const Extensions &extensions = context->getExtensions();
 
@@ -3711,6 +3713,7 @@ bool ValidateBufferSubData(const Context *context,
                            GLsizeiptr size,
                            const void *data)
 {
+    ANGLE_PERF_SCOPE("Validation", "ValidateBufferSubData");
     if (size < 0)
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeSize);

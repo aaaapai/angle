@@ -15,6 +15,7 @@
 #include <vulkan/vulkan.h>
 
 #include "common/debug.h"
+#include "common/perf_tracker.h"
 #include "image_util/generatemip.inc"
 #include "libANGLE/Config.h"
 #include "libANGLE/Context.h"
@@ -696,6 +697,7 @@ angle::Result TextureVk::setImageImpl(const gl::Context *context,
                                       gl::Buffer *unpackBuffer,
                                       const uint8_t *pixels)
 {
+    ANGLE_PERF_SCOPE("TextureVk", "TextureVk::setImageImpl");
     ContextVk *contextVk   = vk::GetImpl(context);
     vk::Renderer *renderer = contextVk->getRenderer();
 
@@ -1217,6 +1219,7 @@ angle::Result TextureVk::setSubImageImpl(const gl::Context *context,
                                          const uint8_t *pixels,
                                          const vk::Format &vkFormat)
 {
+    ANGLE_PERF_SCOPE("TextureVk", "TextureVk::setSubImageImpl");
     ContextVk *contextVk = vk::GetImpl(context);
 
     ANGLE_TRY(ghostOnOverwrite(contextVk, index, area));
