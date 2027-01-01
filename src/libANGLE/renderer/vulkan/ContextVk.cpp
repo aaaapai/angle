@@ -75,7 +75,7 @@ static constexpr uint32_t kMaxRenderPassBatchBudget = 8;
 
 static uint32_t GetMaxRenderPassBatchBudget()
 {
-    return vk::IsVkLegacyPerfEnabled()
+    return IsVkLegacyPerfEnabled()
                ? static_cast<uint32_t>(kMaxRenderPassCountPerCommandBuffer)
                : kMaxRenderPassBatchBudget;
 }
