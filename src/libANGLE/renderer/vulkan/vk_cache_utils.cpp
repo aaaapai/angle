@@ -6122,6 +6122,35 @@ angle::Result GetTextureSamplerHelper(ContextVk *contextVk,
         return angle::Result::Continue;
     }
 
+    // Strict Adreno 619 shadow-compare workaround: hardware depth comparison
+    // (GL_COMPARE_REF_TO_TEXTURE) with non-point filtering on a single-mip D32_FLOAT depth
+    // attachment misrenders on Adreno 619 with both the proprietary driver (which does not
+    // advertise linear filtering for D32_SFLOAT) and Turnip (which advertises it but still
+    // corrupts the result).  Limit the fallback to exactly that case; leave all other depth,
+    // stencil, mipmapped and format combinations untouched.
+    if ((aspects & VK_IMAGE_ASPECT_DEPTH_BIT) != 0 &&
+        samplerState.getCompareMode() == GL_COMPARE_REF_TO_TEXTURE &&
+        (samplerState.getMagFilter() != GL_NEAREST || samplerState.getMinFilter() != GL_NEAREST) &&
+        textureVk->getImage().getLevelCount() == 1 &&
+        textureVk->getImage().getIntendedFormatID() == angle::FormatID::D32_FLOAT)
+    {
+        const VkPhysicalDeviceProperties &deviceProps =
+            contextVk->getRenderer()->getPhysicalDeviceProperties();
+        if (deviceProps.vendorID == 0x5143 && deviceProps.deviceID == 0x6010901)
+        {
+            gl::SamplerState nearestState = samplerState;
+            nearestState.setMinFilter(GL_NEAREST);
+            nearestState.setMagFilter(GL_NEAREST);
+
+            const vk::SamplerDesc desc(contextVk, nearestState,
+                                       textureVk->getState().isStencilMode(), nullptr,
+                                       textureVk->getImage().getIntendedFormatID());
+            ANGLE_TRY(contextVk->getSamplerCache().getSampler(contextVk, desc, keepAliveOut));
+            *samplerHelperOut = keepAliveOut->get();
+            return angle::Result::Continue;
+        }
+    }
+
     if (sampler != nullptr)
     {
         const SamplerVk *samplerVk = vk::GetImpl(sampler);
