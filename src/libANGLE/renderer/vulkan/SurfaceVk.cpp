@@ -76,23 +76,6 @@ vk::PresentMode GetDesiredPresentMode(const std::vector<vk::PresentMode> &presen
 {
     ASSERT(!presentModes.empty());
 
-    // If v-sync is enabled, use FIFO, which throttles you to the display rate and is guaranteed to
-    // always be supported.  On Linux and Android, avoid FIFO even when the application explicitly
-    // asked for vsync: compositor/WSI present can block eglSwapBuffers for a whole refresh
-    // interval, which serializes CPU submission with display pacing.  Prefer Mailbox/Immediate
-    // below instead.
-    if (interval > 0 && explicitInterval && !IsLinux() && !IsAndroid())
-    {
-        return vk::PresentMode::FifoKHR;
-    }
-
-    // Otherwise, choose either of the following, if available, in order specified here:
-    //
-    // - Mailbox is similar to triple-buffering.
-    // - Immediate is similar to single-buffering.
-    //
-    // If neither is supported, we fallback to FIFO.
-
     bool mailboxAvailable   = false;
     bool immediateAvailable = false;
     bool sharedPresent      = false;
@@ -114,6 +97,27 @@ vk::PresentMode GetDesiredPresentMode(const std::vector<vk::PresentMode> &presen
                 break;
         }
     }
+
+    // If v-sync is enabled, presentation must remain synchronized to vertical blank and must never
+    // use Immediate (which may tear).  On Linux and Android, prefer Mailbox when available: it is
+    // also tear-free and updates only at vertical blank, but unlike FIFO it does not block
+    // vkQueuePresentKHR/eglSwapBuffers for a full refresh interval.  Otherwise fall back to FIFO,
+    // which is guaranteed to be supported.
+    if (interval > 0 && explicitInterval)
+    {
+        if ((IsLinux() || IsAndroid()) && mailboxAvailable)
+        {
+            return vk::PresentMode::MailboxKHR;
+        }
+        return vk::PresentMode::FifoKHR;
+    }
+
+    // Otherwise, choose either of the following, if available, in order specified here:
+    //
+    // - Mailbox is similar to triple-buffering.
+    // - Immediate is similar to single-buffering.
+    //
+    // If neither is supported, we fallback to FIFO.
 
     if (mailboxAvailable)
     {
