@@ -14,6 +14,8 @@
 #include "libANGLE/renderer/vulkan/TextureVk.h"
 #include <vulkan/vulkan.h>
 
+#include <iostream>
+
 #include "common/debug.h"
 #include "common/perf_tracker.h"
 #include "image_util/generatemip.inc"

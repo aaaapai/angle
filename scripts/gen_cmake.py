@@ -1708,8 +1708,10 @@ def ensure_android_ndk():
     if not pinned:
         pinned = _read_first(deps, r"'android_ndk_version':\s*Str\('([^']*)'\)") or ""
     if not pinned:
-        log("[gen_cmake] [warn] 无法从 DEPS 解析 android_ndk_version", err=True)
-        return
+        # old_angle 的 DEPS 没有 android_ndk_version，固定使用 NDK r30 以保证 CI 可复现。
+        pinned = "30.0.16248370"
+        log("[gen_cmake] [warn] DEPS 未指定 android_ndk_version，使用默认 NDK r30 (%s)"
+            % pinned, err=True)
 
     candidates = []
     for var in ("ANDROID_NDK_ROOT", "ANDROID_NDK_HOME", "ANDROID_NDK", "ANDROID_NDK_LATEST_HOME"):
@@ -1765,7 +1767,13 @@ def ensure_android_ndk():
                 break
 
         installed_root = ""
-        if sdkmanager:
+        # 优先复用 action cache 中已经解压好的 NDK，避免每次 CI 都重新下载。
+        for cached in (os.path.join(os.path.expanduser("~/.cache/angle-ndk"), pinned),
+                       os.path.join(sdk_root, "ndk", pinned)):
+            if os.path.isfile(os.path.join(cached, "source.properties")):
+                installed_root = cached
+                break
+        if not installed_root and sdkmanager:
             log("[ndk] 使用 sdkmanager 安装 ndk;%s" % pinned)
             try:
                 subprocess.run([sdkmanager, "--sdk_root=%s" % sdk_root, "--channel=1",
