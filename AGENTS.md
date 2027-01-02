@@ -12,7 +12,7 @@
 - **有意的 fork 行为（不要当 bug 改回去）**：
   - `src/libANGLE/Display.cpp` 默认后端保持“只要编译了 Vulkan 就优先 Vulkan”。
   - 宽松校验/兼容补丁（FBO 完备性警告继续、纹理完备性与 shader 编译容错、GLES fallback 等）是为实际设备兼容保留的。
-  - ReleaseBenchmark / perf_tracker 追踪能力是定制功能。
+  - perf_tracker / ReleaseBenchmark 性能追踪在 `feat/perf_tracker` 专题分支开发，当前 `feat/cmake_build` 基线已移除相关代码（`ba429e8031`），不要误加回。
 
 ## 2. 构建与验证命令（优先靠前使用）
 
@@ -26,7 +26,7 @@
 ```
 
 - 产物输出到仓库上级目录：`../build/<platform>-<arch>[-<mode>]`。
-- 构建模式：`release` / `debug` / `fastdebug`（仅 android-arm64）/ `release-benchmark`。
+- 构建模式：`release` / `debug` / `fastdebug`（仅 android-arm64）。
 - 依赖由 `scripts/gen_cmake.py` 从 GitHub 镜像按需拉取；默认 `ANGLE_LIBCXX_UNSTABLE=false`，开启用环境变量 `ANGLE_LIBCXX_UNSTABLE=true`。
 - 仅生成构建文件：
   ```bash
