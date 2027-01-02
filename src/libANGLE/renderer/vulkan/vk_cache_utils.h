@@ -25,20 +25,17 @@
 #include "libANGLE/renderer/vulkan/vk_resource.h"
 #include "libANGLE/renderer/vulkan/vk_utils.h"
 
-#include <unordered_map>
-#include "common/hash_containers.h"
+#include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
 
 namespace gl
 {
 class ProgramExecutable;
-class Sampler;
 }  // namespace gl
 
 namespace rx
 {
-class ContextVk;
 class ShaderInterfaceVariableInfoMap;
-class TextureVk;
 class UpdateDescriptorSetsBuilder;
 
 // Some descriptor set and pipeline layout constants.
@@ -1965,12 +1962,11 @@ class DescriptorSetDescBuilder final
                                          gl::AttachmentsMask *currentMaskOut);
 
     // Specialized update for textures.
-    angle::Result updatePreCacheActiveTextures(
-        ContextVk *contextVk,
-        const gl::ProgramExecutable &executable,
-        const gl::ActiveTextureArray<TextureVk *> &textures,
-        const gl::SamplerBindingVector &samplers,
-        const WriteDescriptorDescs &writeDescriptorDescs);
+    void updatePreCacheActiveTextures(Context *context,
+                                      const gl::ProgramExecutable &executable,
+                                      const gl::ActiveTextureArray<TextureVk *> &textures,
+                                      const gl::SamplerBindingVector &samplers,
+                                      const WriteDescriptorDescs &writeDescriptorDescs);
 
     const uint32_t *getDynamicOffsets() const { return mDynamicOffsets.data(); }
 
@@ -2154,19 +2150,6 @@ class SamplerHelper final : angle::NonCopyable
 };
 
 using SharedSamplerPtr = SharedPtr<SamplerHelper>;
-
-// Returns the sampler helper to be used for a texture unit.  For non-compare depth/stencil
-// textures, the GLES point-sampling requirement is enforced by substituting a nearest-filtered
-// sampler (some apps map GL_NEAREST to MIPMAP_LINEAR, which would otherwise be incomplete/unsupported
-// on depth images).
-angle::Result GetTextureSamplerHelper(ContextVk *contextVk,
-                                      TextureVk *textureVk,
-                                      const gl::Sampler *sampler,
-                                      const gl::SamplerState &samplerState,
-                                      bool isSamplerExternalY2Y,
-                                      const SamplerHelper **samplerHelperOut,
-                                      SharedSamplerPtr *keepAliveOut);
-
 
 class RenderPassHelper final : angle::NonCopyable
 {

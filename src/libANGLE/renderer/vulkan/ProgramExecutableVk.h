@@ -213,7 +213,7 @@ class ProgramExecutableVk : public ProgramExecutableImpl
         DescriptorSetLayoutCache *descriptorSetLayoutCache,
         vk::DescriptorSetArray<vk::MetaDescriptorPool> *metaDescriptorPools);
 
-    angle::Result updateTexturesDescriptorSet(ContextVk *context,
+    angle::Result updateTexturesDescriptorSet(vk::Context *context,
                                               uint32_t currentFrame,
                                               const gl::ActiveTextureArray<TextureVk *> &textures,
                                               const gl::SamplerBindingVector &samplers,

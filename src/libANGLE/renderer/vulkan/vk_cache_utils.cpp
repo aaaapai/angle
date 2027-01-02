@@ -19,11 +19,9 @@
 #include "common/system_utils.h"
 #include "libANGLE/BlobCache.h"
 #include "libANGLE/VertexAttribute.h"
-#include "libANGLE/renderer/vulkan/ContextVk.h"
 #include "libANGLE/renderer/vulkan/DisplayVk.h"
 #include "libANGLE/renderer/vulkan/FramebufferVk.h"
 #include "libANGLE/renderer/vulkan/ProgramVk.h"
-#include "libANGLE/renderer/vulkan/SamplerVk.h"
 #include "libANGLE/renderer/vulkan/TextureVk.h"
 #include "libANGLE/renderer/vulkan/VertexArrayVk.h"
 #include "libANGLE/renderer/vulkan/vk_format_utils.h"
@@ -5499,51 +5497,19 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
             "Vulkan: samplerAnisotropy unavailable; falling back to trilinear filtering");
     }
 
-    // Emulate missing sampler address-mode extensions on all Vulkan 1.1 devices.
+    // Emulate missing sampler address-mode extensions with CLAMP_TO_EDGE on all Vulkan 1.1
+    // devices instead of asserting or creating an invalid sampler.
     const bool supportsCustomBorderColor =
         contextVk->getFeatures().supportsCustomBorderColor.enabled;
     const bool supportsMirrorClampToEdge =
         contextVk->getFeatures().supportsSamplerMirrorClampToEdge.enabled;
-
-    // Core Vulkan supports CLAMP_TO_BORDER with the built-in opaque black/white border colors even
-    // without VK_EXT_custom_border_color.  GL's default border color is transparent black; its
-    // depth/stencil value and RGB components are 0, which is what opaque black yields for depth/
-    // stencil sampling and color RGB filtering (only the alpha component differs).  Therefore
-    // emulate border clamp with the core built-in border color instead of silently replacing the
-    // address mode with CLAMP_TO_EDGE, which changes shadow/depth results.  Only truly arbitrary
-    // border colors (or transparent black sampled as color alpha) still fall back to CLAMP_TO_EDGE.
-    const bool borderIsOpaqueBlack = mBorderColor.red == 0.0f && mBorderColor.green == 0.0f &&
-                                     mBorderColor.blue == 0.0f && mBorderColor.alpha == 1.0f;
-    const bool borderIsOpaqueWhite = mBorderColor.red == 1.0f && mBorderColor.green == 1.0f &&
-                                     mBorderColor.blue == 1.0f && mBorderColor.alpha == 1.0f;
-    const bool borderIsTransparentBlack = mBorderColor.red == 0.0f && mBorderColor.green == 0.0f &&
-                                          mBorderColor.blue == 0.0f && mBorderColor.alpha == 0.0f;
-    const bool borderIsFloat = mBorderColorType == 0;
-    VkBorderColor emulatedBorderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
-    if (borderIsOpaqueWhite)
-    {
-        emulatedBorderColor =
-            borderIsFloat ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : VK_BORDER_COLOR_INT_OPAQUE_WHITE;
-    }
-    else
-    {
-        emulatedBorderColor =
-            borderIsFloat ? VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK : VK_BORDER_COLOR_INT_OPAQUE_BLACK;
-    }
     auto fallbackAddressMode = [&](VkSamplerAddressMode mode) -> VkSamplerAddressMode
     {
         if (mode == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER && !supportsCustomBorderColor)
         {
-            if (borderIsOpaqueBlack || borderIsOpaqueWhite || borderIsTransparentBlack)
-            {
-                ALWAYS_WARN_ONCE(
-                    "Vulkan: customBorderColor unavailable; emulating CLAMP_TO_BORDER with the "
-                    "core built-in opaque border color");
-                return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
-            }
             ALWAYS_WARN_ONCE(
-                "Vulkan: customBorderColor unavailable; arbitrary border color cannot be "
-                "emulated, falling back to CLAMP_TO_EDGE");
+                "Vulkan: customBorderColor unavailable; emulating CLAMP_TO_BORDER with "
+                "CLAMP_TO_EDGE");
             return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         }
         if (mode == VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE && !supportsMirrorClampToEdge)
@@ -5572,7 +5538,7 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
     createInfo.compareOp               = static_cast<VkCompareOp>(mCompareOp);
     createInfo.minLod                  = mMinLod;
     createInfo.maxLod                  = mMaxLod;
-    createInfo.borderColor             = emulatedBorderColor;
+    createInfo.borderColor             = VK_BORDER_COLOR_INT_TRANSPARENT_BLACK;
     createInfo.unnormalizedCoordinates = VK_FALSE;
 
     VkSamplerYcbcrConversionInfo samplerYcbcrConversionInfo = {};
@@ -5594,14 +5560,11 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
     }
 
     VkSamplerCustomBorderColorCreateInfoEXT customBorderColorInfo = {};
-    const bool usesBorderAddressMode =
-        createInfo.addressModeU == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
+    if (createInfo.addressModeU == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
         createInfo.addressModeV == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
-        createInfo.addressModeW == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
-    // Only attach VK_EXT_custom_border_color when the extension is supported.  Otherwise the core
-    // built-in opaque border color chosen above performs the emulation.
-    if (usesBorderAddressMode && supportsCustomBorderColor)
+        createInfo.addressModeW == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER)
     {
+        ASSERT(contextVk->getFeatures().supportsCustomBorderColor.enabled);
         customBorderColorInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT;
 
         // Currently it is not required to set the format in customBorderColorInfo, because the
@@ -6105,101 +6068,8 @@ void DescriptorSetDescBuilder::updateUniformsAndXfb(
     }
 }
 
-angle::Result GetTextureSamplerHelper(ContextVk *contextVk,
-                                      TextureVk *textureVk,
-                                      const gl::Sampler *sampler,
-                                      const gl::SamplerState &samplerState,
-                                      bool isSamplerExternalY2Y,
-                                      const SamplerHelper **samplerHelperOut,
-                                      SharedSamplerPtr *keepAliveOut)
-{
-    *samplerHelperOut = nullptr;
-
-    const VkImageAspectFlags aspects = textureVk->getImage().getAspectFlags();
-    const bool isDepthStencil =
-        (aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
-
-    // GLES requires point sampling when sampling depth/stencil without comparison, but
-    // applications (Minecraft's Improved Transparency) use non-point samplers (e.g. GL_NEAREST
-    // mapped to GL_NEAREST_MIPMAP_LINEAR, or linear filters) on depth textures.  Vulkan depth
-    // formats generally do not support linear/mipmap filtering, and relaxing completeness in
-    // TextureState::computeSamplerCompleteness must not make Vulkan request unsupported filtering,
-    // so substitute a nearest-filtered sampler for any non-point depth/stencil sampler.
-    //
-    // Shadow sampling uses hardware comparison (GL_COMPARE_REF_TO_TEXTURE) with linear filtering
-    // on single-mip D32_FLOAT shadow maps.  Vulkan only permits linear filtering when the image
-    // format has VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT; the proprietary Qualcomm driver
-    // on Adreno 619 does not advertise it for D32_SFLOAT.  Turnip does advertise it on Adreno 619
-    // but still corrupts that path.  Do not assume only device ID 0x6010901 is affected: use the
-    // Qualcomm vendor as the quirk boundary for drivers that falsely advertise linear support, and
-    // rely on the format feature check for all other devices.  Copying samplerState preserves
-    // compare mode and compare function.
-    const angle::FormatID intendedFormatID = textureVk->getImage().getIntendedFormatID();
-    const VkPhysicalDeviceProperties &deviceProps =
-        contextVk->getRenderer()->getPhysicalDeviceProperties();
-    const bool isQualcommAdreno = deviceProps.vendorID == 0x5143;
-    const bool supportsLinearFilter =
-        contextVk->getRenderer()->hasImageFormatFeatureBits(
-            intendedFormatID, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
-    if (isDepthStencil &&
-        (samplerState.getCompareMode() == GL_NONE || !supportsLinearFilter || isQualcommAdreno) &&
-        (samplerState.getMagFilter() != GL_NEAREST ||
-         samplerState.getMinFilter() != GL_NEAREST))
-    {
-        gl::SamplerState nearestState = samplerState;
-        nearestState.setMinFilter(GL_NEAREST);
-        nearestState.setMagFilter(GL_NEAREST);
-
-        const vk::SamplerDesc desc(contextVk, nearestState, textureVk->getState().isStencilMode(),
-                                   nullptr, textureVk->getImage().getIntendedFormatID());
-        ANGLE_TRY(contextVk->getSamplerCache().getSampler(contextVk, desc, keepAliveOut));
-        *samplerHelperOut = keepAliveOut->get();
-        return angle::Result::Continue;
-    }
-
-    // Strict Adreno 619 shadow-compare workaround: hardware depth comparison
-    // (GL_COMPARE_REF_TO_TEXTURE) with non-point filtering on a single-mip D32_FLOAT depth
-    // attachment misrenders on Adreno 619 with both the proprietary driver (which does not
-    // advertise linear filtering for D32_SFLOAT) and Turnip (which advertises it but still
-    // corrupts the result).  Limit the fallback to exactly that case; leave all other depth,
-    // stencil, mipmapped and format combinations untouched.
-    if ((aspects & VK_IMAGE_ASPECT_DEPTH_BIT) != 0 &&
-        samplerState.getCompareMode() == GL_COMPARE_REF_TO_TEXTURE &&
-        (samplerState.getMagFilter() != GL_NEAREST || samplerState.getMinFilter() != GL_NEAREST) &&
-        textureVk->getImage().getLevelCount() == 1 &&
-        textureVk->getImage().getIntendedFormatID() == angle::FormatID::D32_FLOAT)
-    {
-        const VkPhysicalDeviceProperties &deviceProps =
-            contextVk->getRenderer()->getPhysicalDeviceProperties();
-        if (deviceProps.vendorID == 0x5143 && deviceProps.deviceID == 0x6010901)
-        {
-            gl::SamplerState nearestState = samplerState;
-            nearestState.setMinFilter(GL_NEAREST);
-            nearestState.setMagFilter(GL_NEAREST);
-
-            const vk::SamplerDesc desc(contextVk, nearestState,
-                                       textureVk->getState().isStencilMode(), nullptr,
-                                       textureVk->getImage().getIntendedFormatID());
-            ANGLE_TRY(contextVk->getSamplerCache().getSampler(contextVk, desc, keepAliveOut));
-            *samplerHelperOut = keepAliveOut->get();
-            return angle::Result::Continue;
-        }
-    }
-
-    if (sampler != nullptr)
-    {
-        const SamplerVk *samplerVk = vk::GetImpl(sampler);
-        *samplerHelperOut          = &samplerVk->getSampler();
-    }
-    else
-    {
-        *samplerHelperOut = &textureVk->getSampler(isSamplerExternalY2Y);
-    }
-    return angle::Result::Continue;
-}
-
-angle::Result DescriptorSetDescBuilder::updatePreCacheActiveTextures(
-    ContextVk *context,
+void DescriptorSetDescBuilder::updatePreCacheActiveTextures(
+    Context *context,
     const gl::ProgramExecutable &executable,
     const gl::ActiveTextureArray<TextureVk *> &textures,
     const gl::SamplerBindingVector &samplers,
@@ -6256,16 +6126,14 @@ angle::Result DescriptorSetDescBuilder::updatePreCacheActiveTextures(
             }
             else
             {
-                gl::Sampler *sampler = samplers[textureUnit].get();
+                gl::Sampler *sampler       = samplers[textureUnit].get();
+                const SamplerVk *samplerVk = sampler ? vk::GetImpl(sampler) : nullptr;
+
+                const SamplerHelper &samplerHelper =
+                    samplerVk ? samplerVk->getSampler()
+                              : textureVk->getSampler(isSamplerExternalY2Y);
                 const gl::SamplerState &samplerState =
                     sampler ? sampler->getSamplerState() : textureVk->getState().getSamplerState();
-
-                const SamplerHelper *samplerHelper = nullptr;
-                SharedSamplerPtr depthSampler;
-                ANGLE_TRY(GetTextureSamplerHelper(context, textureVk, sampler, samplerState,
-                                                  isSamplerExternalY2Y, &samplerHelper,
-                                                  &depthSampler));
-                ASSERT(samplerHelper != nullptr);
 
                 ImageOrBufferViewSubresourceSerial imageViewSerial =
                     textureVk->getImageViewSubresourceSerial(
@@ -6275,13 +6143,12 @@ angle::Result DescriptorSetDescBuilder::updatePreCacheActiveTextures(
                 SetBitField(infoDesc.imageLayoutOrRange, imageLayout);
                 infoDesc.imageViewSerialOrOffset = imageViewSerial.viewSerial.getValue();
                 infoDesc.samplerOrBufferSerialOrStorageFormat =
-                    samplerHelper->getSamplerSerial().getValue();
+                    samplerHelper.getSamplerSerial().getValue();
                 memcpy(&infoDesc.imageSubresourceRange, &imageViewSerial.subresource,
                        sizeof(uint32_t));
             }
         }
     }
-    return angle::Result::Continue;
 }
 
 void DescriptorSetDescBuilder::setEmptyBuffer(uint32_t infoDescIndex,

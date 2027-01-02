@@ -9,7 +9,6 @@
 #include "libANGLE/Texture.h"
 #include "common/unsafe_buffers.h"
 
-#include "common/log_utils.h"
 #include "common/mathutil.h"
 #include "common/utilities.h"
 #include "libANGLE/Config.h"
@@ -453,24 +452,29 @@ bool TextureState::computeSamplerCompleteness(const SamplerState &samplerState,
         // extension, due to some underspecification problems, we must allow linear filtering
         // for legacy compatibility with WebGL 1.0.
         // See http://crbug.com/649200
-        // Relax the strict GLES completeness rule for sized depth textures: applications
-        // (notably Minecraft's Improved Transparency path) commonly use samplers that are not
-        // point-sampled (e.g. GL_NEAREST mapped to GL_NEAREST_MIPMAP_LINEAR or linear filters).
-        // Rejecting those filters marks the depth texture incomplete, sampling returns 0.0
-        // (infinitely far in reversed-Z) and breaks depth-based compositing.  The Vulkan backend
-        // substitutes a nearest-filtered sampler for non-compare depth/stencil textures, so
-        // treat all filter states as complete here.
-        if (info->sized)
+        if (state.getClientVersion() >= ES_3_0 && info->sized)
         {
-            return true;
+            return false;
         }
     }
 
     if (info->stencilBits > 0)
     {
-        // Relax the strict GLES rule that stencil textures must be point-sampled (same
-        // rationale as above: the Vulkan backend clamps depth/stencil samplers to nearest).
-        return true;
+        if (info->depthBits > 0)
+        {
+            // The internal format of the texture is DEPTH_STENCIL,
+            // and the value of DEPTH_STENCIL_TEXTURE_MODE for the
+            // texture is STENCIL_INDEX.
+            if (mDepthStencilTextureMode == GL_STENCIL_INDEX)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            // The internal format is STENCIL_INDEX.
+            return false;
+        }
     }
 
     return true;
@@ -1995,18 +1999,7 @@ angle::Result Texture::setStorageMultisample(Context *context,
 
     // Potentially adjust "samples" to a supported value
     const TextureCaps &formatCaps = context->getTextureCaps().get(internalFormat);
-    GLsizei samples               = static_cast<GLsizei>(
-        formatCaps.sampleCounts.getNearestSamples(static_cast<GLuint>(samplesIn)));
-    if (samples == 0 && samplesIn > 0)
-    {
-        // Compatibility: fall back to the largest supported sample count instead of leaving the
-        // multisample texture with zero samples.
-        const GLuint maxSamples = formatCaps.sampleCounts.getMaxSamples();
-        samples = maxSamples > 0 ? static_cast<GLsizei>(maxSamples) : 1;
-        ALWAYS_WARN_ONCE("Texture::setStorageMultisample: requested samples "
-                         << samplesIn << " is unsupported for format 0x" << std::hex
-                         << internalFormat << std::dec << "; clamping to " << samples);
-    }
+    GLsizei samples               = formatCaps.sampleCounts.getNearestSamples(samplesIn);
 
     mState.mImmutableFormat = true;
     mState.mImmutableLevels = static_cast<GLuint>(1);
