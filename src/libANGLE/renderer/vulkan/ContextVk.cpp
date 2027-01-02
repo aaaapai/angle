@@ -1911,11 +1911,6 @@ angle::Result ContextVk::finishImpl(const gl::Context *context,
 angle::Result ContextVk::onFrameBoundary(const gl::Context *contextGL)
 {
     mShareGroupVk->onFrameBoundary();
-    if (mRenderer->isMemoryUnderPressure())
-    {
-        mRenderer->cleanupGarbage(nullptr);
-        mShareGroupVk->pruneDefaultBufferPools();
-    }
     return mRenderer->onFrameBoundary(contextGL);
 }
 
