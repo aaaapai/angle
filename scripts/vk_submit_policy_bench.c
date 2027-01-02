@@ -10,10 +10,8 @@
 // Includes warmup frames, multiple measured repetitions (median reported) and a partial garbage
 // reclaim model (cleanup frees older in-flight batches and keeps the newest one).
 //
-// Build:  cc -O2 -I third_party/vulkan-headers/src/include -o /tmp/vk_submit_policy_bench \
-//             scripts/vk_submit_policy_bench.c -lvulkan
-// Run:    /tmp/vk_submit_policy_bench [frames=300] [cmds_per_frame=2000] [garbage_kb_per_cmd=64] \
-//             [heap_mb=2048] [reps=3] [warmup=60]
+// Build:  cc -O2 -I third_party/vulkan-headers/src/include -o /tmp/vk_submit_policy_bench scripts/vk_submit_policy_bench.c -lvulkan
+// Run:    /tmp/vk_submit_policy_bench [frames=300] [cmds_per_frame=2000] [garbage_kb_per_cmd=64] [heap_mb=2048] [reps=3] [warmup=60]
 
 #include <vulkan/vulkan.h>
 #include <stdint.h>
