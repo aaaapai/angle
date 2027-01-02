@@ -659,14 +659,12 @@ angle::Result ProgramInfo::initProgram(vk::ErrorContext *context,
     options.ditherControl             = isFragmentShader ? optionBits.ditherControl : 0;
     options.roundOutputAfterDithering = context->getFeatures().roundOutputAfterDithering.enabled;
 
-    // Adreno compatibility: a stage whose shader failed to compile may still be part of a
-    // leniently linked program and have no SPIR-V.  Substitute an empty shader module instead
-    // of passing a zero-sized module to vkCreateShaderModule().
+    // A stage with no SPIR-V cannot be realized as a Vulkan shader module (codeSize must be
+    // non-zero); fail the program initialization instead of creating an invalid module.
     if (originalSpirvBlob.empty())
     {
-        ANGLE_TRY(vk::InitShaderModule(context, &mShaders[shaderType], nullptr, 0));
-        mProgramHelper.setShader(shaderType, mShaders[shaderType]);
-        return angle::Result::Continue;
+        ERR() << "Vulkan: shader stage has no SPIR-V; failing program initialization.";
+        return angle::Result::Stop;
     }
 
     ANGLE_TRY(

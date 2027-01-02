@@ -5499,19 +5499,39 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
             "Vulkan: samplerAnisotropy unavailable; falling back to trilinear filtering");
     }
 
-    // Emulate missing sampler address-mode extensions with CLAMP_TO_EDGE on all Vulkan 1.1
-    // devices instead of asserting or creating an invalid sampler.
+    // Emulate missing sampler address-mode extensions on all Vulkan 1.1 devices.  Core Vulkan
+    // supports CLAMP_TO_BORDER with the built-in border colors even without
+    // VK_EXT_custom_border_color, so border clamp is kept whenever the GL border color maps to
+    // a built-in (transparent black is the GL default); only truly arbitrary border colors fall
+    // back to CLAMP_TO_EDGE.
     const bool supportsCustomBorderColor =
         contextVk->getFeatures().supportsCustomBorderColor.enabled;
     const bool supportsMirrorClampToEdge =
         contextVk->getFeatures().supportsSamplerMirrorClampToEdge.enabled;
+    const bool borderIsFloat = mBorderColorType == 0;
+    const bool borderIsTransparentBlack = mBorderColor.red == 0.0f &&
+                                          mBorderColor.green == 0.0f &&
+                                          mBorderColor.blue == 0.0f && mBorderColor.alpha == 0.0f;
+    const bool borderIsOpaqueBlack = mBorderColor.red == 0.0f && mBorderColor.green == 0.0f &&
+                                     mBorderColor.blue == 0.0f && mBorderColor.alpha == 1.0f;
+    const bool borderIsOpaqueWhite = mBorderColor.red == 1.0f && mBorderColor.green == 1.0f &&
+                                     mBorderColor.blue == 1.0f && mBorderColor.alpha == 1.0f;
+    const bool borderIsBuiltinRepresentable =
+        borderIsTransparentBlack || borderIsOpaqueBlack || borderIsOpaqueWhite;
     auto fallbackAddressMode = [&](VkSamplerAddressMode mode) -> VkSamplerAddressMode
     {
         if (mode == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER && !supportsCustomBorderColor)
         {
+            if (borderIsBuiltinRepresentable)
+            {
+                ALWAYS_WARN_ONCE(
+                    "Vulkan: customBorderColor unavailable; emulating CLAMP_TO_BORDER with the "
+                    "core built-in border color");
+                return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+            }
             ALWAYS_WARN_ONCE(
-                "Vulkan: customBorderColor unavailable; emulating CLAMP_TO_BORDER with "
-                "CLAMP_TO_EDGE");
+                "Vulkan: customBorderColor unavailable; arbitrary border color cannot be "
+                "emulated, falling back to CLAMP_TO_EDGE");
             return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         }
         if (mode == VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE && !supportsMirrorClampToEdge)
@@ -5540,7 +5560,15 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
     createInfo.compareOp               = static_cast<VkCompareOp>(mCompareOp);
     createInfo.minLod                  = mMinLod;
     createInfo.maxLod                  = mMaxLod;
-    createInfo.borderColor             = VK_BORDER_COLOR_INT_TRANSPARENT_BLACK;
+    createInfo.borderColor             = borderIsOpaqueWhite
+                                             ? (borderIsFloat ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE
+                                                              : VK_BORDER_COLOR_INT_OPAQUE_WHITE)
+                                         : borderIsOpaqueBlack
+                                             ? (borderIsFloat ? VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK
+                                                              : VK_BORDER_COLOR_INT_OPAQUE_BLACK)
+                                             : (borderIsFloat
+                                                    ? VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK
+                                                    : VK_BORDER_COLOR_INT_TRANSPARENT_BLACK);
     createInfo.unnormalizedCoordinates = VK_FALSE;
 
     VkSamplerYcbcrConversionInfo samplerYcbcrConversionInfo = {};
@@ -5562,7 +5590,7 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
     }
 
     VkSamplerCustomBorderColorCreateInfoEXT customBorderColorInfo = {};
-    if (createInfo.addressModeU == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
+    if (supportsCustomBorderColor && createInfo.addressModeU == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
         createInfo.addressModeV == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
         createInfo.addressModeW == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER)
     {
@@ -6085,14 +6113,20 @@ angle::Result GetTextureSamplerHelper(ContextVk *contextVk,
         (aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
 
     // Mesa's desktop GL compatibility behavior allows non-point filtering on depth textures
-    // (compare mode NONE), matching Texture.cpp completeness.  Vulkan depth formats generally
-    // do not support linear/mipmap filtering, so bind a cached nearest-filtered sampler for
-    // non-point depth/stencil samplers.  Shadow compare samplers are left untouched.
+    // (compare mode NONE), matching Texture.cpp completeness.  Keep the real sampler whenever
+    // the intended format actually supports linear filtering (capability check, valid on every
+    // device); otherwise bind a cached nearest-filtered sampler so Vulkan never requests
+    // unsupported depth filtering.  Shadow compare samplers are left untouched.
     const bool isPointSampled =
         samplerState.getMagFilter() == GL_NEAREST &&
         (samplerState.getMinFilter() == GL_NEAREST ||
          samplerState.getMinFilter() == GL_NEAREST_MIPMAP_NEAREST);
-    if (isDepthStencil && samplerState.getCompareMode() == GL_NONE && !isPointSampled)
+    const bool supportsLinearDepthFilter =
+        contextVk->getRenderer()->hasImageFormatFeatureBits(
+            textureVk->getImage().getIntendedFormatID(),
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+    if (isDepthStencil && samplerState.getCompareMode() == GL_NONE && !isPointSampled &&
+        !supportsLinearDepthFilter)
     {
         gl::SamplerState nearestState = samplerState;
         nearestState.setMinFilter(GL_NEAREST);
