@@ -28,9 +28,58 @@ ENABLE_CL=0
 FRAME_CAPTURE_CLI=0
 FRAME_CAPTURE=0
 
-declare -A PROPS=()
+# Bash 3.2 兼容（macOS 自带 /bin/bash 不支持 declare -A / mapfile）。
+# 关联表用成对的索引数组 <MAP>_KEYS / <MAP>_VALS 表示。
+declare -a PROPS_KEYS=()
+declare -a PROPS_VALS=()
 declare -a GN_FILES=()
 declare -a INCLUDE_DIRS=()
+
+assoc_set() {
+  local _map="$1" _key="$2" _val="${3-}"
+  local _i=0 _n _k
+  eval "_n=\${#${_map}_KEYS[@]}"
+  while [ "$_i" -lt "$_n" ]; do
+    eval "_k=\${${_map}_KEYS[$_i]}"
+    if [ "$_k" = "$_key" ]; then
+      eval "${_map}_VALS[$_i]=\$_val"
+      return 0
+    fi
+    _i=$((_i + 1))
+  done
+  eval "${_map}_KEYS[$_n]=\$_key"
+  eval "${_map}_VALS[$_n]=\$_val"
+}
+
+assoc_get() {
+  local _map="$1" _key="$2"
+  local _i=0 _n _k
+  ASSOC_VALUE=""
+  eval "_n=\${#${_map}_KEYS[@]}"
+  while [ "$_i" -lt "$_n" ]; do
+    eval "_k=\${${_map}_KEYS[$_i]}"
+    if [ "$_k" = "$_key" ]; then
+      eval "ASSOC_VALUE=\${${_map}_VALS[$_i]}"
+      return 0
+    fi
+    _i=$((_i + 1))
+  done
+  return 1
+}
+
+assoc_has() {
+  local _map="$1" _key="$2"
+  local _i=0 _n _k
+  eval "_n=\${#${_map}_KEYS[@]}"
+  while [ "$_i" -lt "$_n" ]; do
+    eval "_k=\${${_map}_KEYS[$_i]}"
+    if [ "$_k" = "$_key" ]; then
+      return 0
+    fi
+    _i=$((_i + 1))
+  done
+  return 1
+}
 
 EN_VULKAN=0
 EN_METAL=0
@@ -47,8 +96,10 @@ EN_USE_GBM=0
 EN_IR=0
 EN_LIBCXX_UNSTABLE=0
 NEED_VULKAN_DEPS=0
+ANGLE_LIBS_SUFFIX=""
 
-declare -A GN_LISTS=()
+declare -a GN_LISTS_KEYS=()
+declare -a GN_LISTS_VALS=()
 declare -a ANGLE_SOURCES=()
 declare -a EGL_SOURCES=()
 declare -a GLESV2_SOURCES=()
@@ -95,7 +146,7 @@ parse_args() {
 
 prop() {
   local k="$1" d="${2:-}"
-  if [ -n "${PROPS[$k]+x}" ]; then printf '%s' "${PROPS[$k]}"; else printf '%s' "$d"; fi
+  if assoc_get PROPS "$k"; then printf '%s' "$ASSOC_VALUE"; else printf '%s' "$d"; fi
 }
 pbool() { [ "$(prop "$1" "${2:-false}")" = "true" ]; }
 plist() { local v; v="$(prop "$1" "")"; [ -n "$v" ] && tr '\034' '\n' <<<"$v" || true; }
@@ -127,7 +178,7 @@ read_clang_revision() {
 
 detect_xcode_build() {
   local v=""
-  if [ -n "${PROPS[xcode_build]+x}" ]; then
+  if assoc_has PROPS xcode_build; then
     v="$(prop xcode_build)"
   fi
   if [ -z "$v" ]; then
@@ -182,14 +233,20 @@ read_properties() {
     }
   ' "$prop_out/args.gn" > "$prop_out/props.tsv"
   local k v
-  while IFS=$'\t' read -r k v; do PROPS["$k"]="$v"; done < "$prop_out/props.tsv"
+  while IFS=$'\t' read -r k v; do assoc_set PROPS "$k" "$v"; done < "$prop_out/props.tsv"
   rm -rf "$prop_out"
 
   # 从 GN 文件补充默认属性（args.gn 未提供时生效）
-  local ndk
-  ndk=$(grep -rhoE 'android_ndk_api_level[[:space:]]*=[[:space:]]*[0-9]+' ${GN_FILES[@]+"${GN_FILES[@]}"} 2>/dev/null | head -1 | grep -oE '[0-9]+$' || true)
-  : "${PROPS[android_ndk_api_level]:=${ndk:-26}}"
-  : "${PROPS[target_os]:=$PLATFORM}"
+  local ndk=""
+  if [ "${#GN_FILES[@]}" -gt 0 ]; then
+    ndk=$(grep -rhoE 'android_ndk_api_level[[:space:]]*=[[:space:]]*[0-9]+' "${GN_FILES[@]}" 2>/dev/null | head -1 | grep -oE '[0-9]+$' || true)
+  fi
+  if ! assoc_get PROPS android_ndk_api_level || [ -z "$ASSOC_VALUE" ]; then
+    assoc_set PROPS android_ndk_api_level "${ndk:-26}"
+  fi
+  if ! assoc_get PROPS target_os || [ -z "$ASSOC_VALUE" ]; then
+    assoc_set PROPS target_os "$PLATFORM"
+  fi
 }
 
 # ============================================================
@@ -198,7 +255,11 @@ read_properties() {
 
 read_dir_structure() {
   # 列出 ANGLE 自身构建定义用到的 gn / gni 文件（跳过 third_party / out / build）
-  mapfile -t GN_FILES < <(find . -maxdepth 4 \
+  GN_FILES=()
+  local _gn_file
+  while IFS= read -r _gn_file; do
+    if [ -n "$_gn_file" ]; then GN_FILES+=("$_gn_file"); fi
+  done < <(find . -maxdepth 4 \
     \( -path ./third_party -o -path ./out -o -path ./build -o -path ./.git \) -prune -o \
     -type f \( -name '*.gn' -o -name '*.gni' \) -print | sed 's#^\./##' | sort)
 
@@ -229,7 +290,7 @@ init_backends() {
 
   # GL 默认开启，但 iOS 未显式配置时关闭（gni/angle.gni 平台默认）
   EN_GL=0
-  if [ "$PLATFORM" = ios ] && [ -z "${PROPS[angle_enable_gl]+x}" ]; then
+  if [ "$PLATFORM" = ios ] && ! assoc_has PROPS angle_enable_gl; then
     EN_GL=0
   elif pbool angle_enable_gl true; then
     EN_GL=1
@@ -265,6 +326,17 @@ init_backends() {
     INCLUDE_DIRS+=("third_party/vulkan_memory_allocator/include")
   fi
 
+  # 对齐 gni/angle.gni 的 angle_libs_suffix 默认值：
+  # Android 默认带 "_angle" 后缀，其它平台为空；args.gn 可显式覆盖。
+  ANGLE_LIBS_SUFFIX="$(prop angle_libs_suffix "__unset__")"
+  if [ "$ANGLE_LIBS_SUFFIX" = "__unset__" ]; then
+    if [ "$PLATFORM" = android ]; then
+      ANGLE_LIBS_SUFFIX="_angle"
+    else
+      ANGLE_LIBS_SUFFIX=""
+    fi
+  fi
+
   FRAME_CAPTURE=0
   if [ "$FRAME_CAPTURE_CLI" = 1 ] || pbool angle_has_frame_capture false; then
     FRAME_CAPTURE=1
@@ -290,24 +362,31 @@ init_backends() {
   EN_LIBCXX_UNSTABLE=0
   if pbool use_custom_libcxx true; then
     local _unstable=""
-    if [ -n "${PROPS[libcxx_unstable]+x}" ]; then
+    if assoc_has PROPS libcxx_unstable; then
       _unstable="$(prop libcxx_unstable false)"
-    elif [ -n "${PROPS[libcxx_abi_unstable]+x}" ]; then
+    elif assoc_has PROPS libcxx_abi_unstable; then
       _unstable="$(prop libcxx_abi_unstable false)"
     else
       _unstable=true
     fi
     [ "$_unstable" = "true" ] && EN_LIBCXX_UNSTABLE=1
   fi
-  is_bundled_libcxx_available() {
-    [ -f "$REPO_ROOT/third_party/libc++/src/include/new" ] && \
-    [ -f "$REPO_ROOT/third_party/libc++abi/src/include/__cxxabi_config.h" ]
-  }
-  if [ "$EN_LIBCXX_UNSTABLE" = 1 ] && ! is_bundled_libcxx_available; then
-    echo "[gen_cmake] [warn] 未找到 bundled libc++ 源码，回退到 NDK 自带 libc++" >&2
-    EN_LIBCXX_UNSTABLE=0
-  fi
   return 0
+}
+
+finalize_libcxx() {
+  # 依赖拉取之后再确认 bundled libc++ 是否就绪，避免先回退导致永不拉取。
+  local ok=1
+  [ -f "$REPO_ROOT/third_party/libc++/src/include/new" ] || ok=0
+  [ -f "$REPO_ROOT/third_party/libc++abi/src/include/__cxxabi_config.h" ] || ok=0
+  if [ "$PLATFORM" = android ] && \
+     [ ! -f "$REPO_ROOT/third_party/libunwind/src/src/libunwind.cpp" ]; then
+    ok=0
+  fi
+  if [ "$EN_LIBCXX_UNSTABLE" = 1 ] && [ "$ok" != 1 ]; then
+    echo "[gen_cmake] [error] 已请求 libcxx unstable，但 bundled libc++ 源码缺失；请允许拉取依赖后重试" >&2
+    exit 1
+  fi
 }
 
 # ============================================================
@@ -628,11 +707,12 @@ END {
 AWK
 )
 
-  GN_LISTS=()
+  GN_LISTS_KEYS=()
+  GN_LISTS_VALS=()
   local name value
   while IFS=$'\t' read -r name value; do
     [ -n "$name" ] || continue
-    GN_LISTS["$name"]="$value"
+    assoc_set GN_LISTS "$name" "$value"
   done < <(GN_VARS="$gn_vars" GN_WANT="$want" awk "$awk_prog" "${gni_files[@]}")
 }
 
@@ -644,10 +724,10 @@ collect_sources() {
   ANGLE_SOURCES=()
   EGL_SOURCES=()
   GLESV2_SOURCES=()
-  local -A SEEN=()
-  local -A TARGET_SEEN=()
+  local -a TARGET_SEEN_KEYS=()
+  local -a TARGET_SEEN_VALS=()
 
-  # 追加单个源文件（过滤头文件/不存在的文件，去重）
+  # 追加单个源文件（过滤头文件/不存在的文件，重复项稍后统一去重）
   add_source() {
     local f="$1"
     case "$f" in
@@ -658,56 +738,57 @@ collect_sources() {
       echo "[gen_cmake] [warn] 源文件不存在: $f" >&2
       return 0
     fi
-    if [ -z "${SEEN[$f]+x}" ]; then
-      SEEN["$f"]=1
-      ANGLE_SOURCES+=("$f")
-    fi
+    ANGLE_SOURCES+=("$f")
   }
 
   # 从 GN_LISTS 中取一个列表并追加到 angle 目标
   add_gn_list() {
     local name="$1" prefix="${2:-}"
     local value=""
-    if [ -n "${GN_LISTS[$name]+x}" ]; then value="${GN_LISTS[$name]}"; fi
+    if assoc_get GN_LISTS "$name"; then value="$ASSOC_VALUE"; fi
     [ -n "$value" ] || return 0
     local IFS=$'\034'
     local -a items=()
     read -r -a items <<< "$value"
     local item
-    for item in "${items[@]}"; do
-      [ -n "$item" ] || continue
-      add_source "${prefix}${item}"
-    done
+    if [ "${#items[@]}" -gt 0 ]; then
+      for item in "${items[@]}"; do
+        [ -n "$item" ] || continue
+        add_source "${prefix}${item}"
+      done
+    fi
   }
 
   # 把 GN 列表中的实现文件存入某个目标源文件数组
   add_target_list() {
     local out_array="$1" name="$2" prefix="${3:-}"
     local value=""
-    if [ -n "${GN_LISTS[$name]+x}" ]; then value="${GN_LISTS[$name]}"; fi
+    if assoc_get GN_LISTS "$name"; then value="$ASSOC_VALUE"; fi
     [ -n "$value" ] || return 0
     local IFS=$'\034'
     local -a items=()
     read -r -a items <<< "$value"
     local item path
-    for item in "${items[@]}"; do
-      [ -n "$item" ] || continue
-      path="${prefix}${item}"
-      case "$path" in
-        *.cpp|*.cc|*.c|*.mm) ;;
-        *) continue ;;
-      esac
-      [ -f "$REPO_ROOT/$path" ] || continue
-      if [ -z "${TARGET_SEEN[$path]+x}" ]; then
-        TARGET_SEEN["$path"]=1
-        if [ "$out_array" = EGL_SOURCES ]; then
-          EGL_SOURCES+=("$path")
-        else
-          GLESV2_SOURCES+=("$path")
+    if [ "${#items[@]}" -gt 0 ]; then
+      for item in "${items[@]}"; do
+        [ -n "$item" ] || continue
+        path="${prefix}${item}"
+        case "$path" in
+          *.cpp|*.cc|*.c|*.mm) ;;
+          *) continue ;;
+        esac
+        [ -f "$REPO_ROOT/$path" ] || continue
+        if ! assoc_has TARGET_SEEN "$path"; then
+          assoc_set TARGET_SEEN "$path" 1
+          if [ "$out_array" = EGL_SOURCES ]; then
+            EGL_SOURCES+=("$path")
+          else
+            GLESV2_SOURCES+=("$path")
+          fi
+          # libGLESv2 / libEGL 实现文件在共享库中也会用到，避免重复编译时保持独立目标
         fi
-        # libGLESv2 / libEGL 实现文件在共享库中也会用到，避免重复编译时保持独立目标
-      fi
-    done
+      done
+    fi
   }
 
   # ---- common / image_util / gpu_info_util ----
@@ -818,6 +899,16 @@ collect_sources() {
   if [ "$EN_CL" = 1 ]; then
     add_target_list GLESV2_SOURCES libglesv2_cl_sources
   fi
+
+  # ANGLE_SOURCES 去重并保持首次出现顺序
+  if [ "${#ANGLE_SOURCES[@]}" -gt 0 ]; then
+    local -a _deduped=()
+    local _line
+    while IFS= read -r _line; do
+      [ -n "$_line" ] && _deduped+=("$_line")
+    done < <(printf '%s\n' "${ANGLE_SOURCES[@]}" | awk '!seen[$0]++')
+    ANGLE_SOURCES=("${_deduped[@]}")
+  fi
   return 0
 }
 
@@ -836,13 +927,13 @@ fetch_deps() {
   export GIT_TERMINAL_PROMPT=0
 
   # ---- .gitmodules 解析 ----
-  local -A MOD_URL=()
-  local -A MOD_COND=()
+  local -a MOD_URL_KEYS=() MOD_URL_VALS=()
+  local -a MOD_COND_KEYS=() MOD_COND_VALS=()
   local path url cond
   while IFS=$'\034' read -r path cond url; do
     [ -n "$path" ] || continue
-    MOD_URL["$path"]="$url"
-    MOD_COND["$path"]="$cond"
+    assoc_set MOD_URL "$path" "$url"
+    assoc_set MOD_COND "$path" "$cond"
   done < <(awk '
     /^[[:space:]]*\[submodule[[:space:]]+"/ {
       if (path != "") print path "\034" cond "\034" url
@@ -865,7 +956,7 @@ fetch_deps() {
   ' .gitmodules)
 
   # ---- 默认排除列表（与默认后端集合保持同步） ----
-  local -A EXCLUDES=()
+  local -a EXCLUDES_KEYS=() EXCLUDES_VALS=()
   local ex
   for ex in \
     third_party/dawn third_party/perfetto \
@@ -879,8 +970,7 @@ fetch_deps() {
     third_party/android_platform third_party/android_sdk third_party/ijar \
     third_party/flatbuffers/src third_party/requests/src third_party/cpu_features/src \
     third_party/libpng/src third_party/colorama/src \
-    third_party/libc++/src third_party/libc++abi/src third_party/libunwind/src \
-    third_party/llvm-libc/src third_party/rust third_party/partition_alloc \
+    third_party/rust third_party/partition_alloc \
     third_party/clang-format/script third_party/VK-GL-CTS/src third_party/gles1_conform \
     third_party/googletest/src third_party/vulkan-tools/src \
     third_party/vulkan-validation-layers/src third_party/lunarg-vulkantools/src \
@@ -893,33 +983,37 @@ fetch_deps() {
     third_party/protobuf third_party/expat/src third_party/EGL-Registry/src \
     third_party/spirv-cross/src third_party/vulkan-loader/src \
     third_party/vulkan-utility-libraries/src third_party/six build; do
-    EXCLUDES["$ex"]=1
+    assoc_set EXCLUDES "$ex" 1
   done
 
   # 按选项跳过用不到的依赖
   if ! pbool angle_enable_abseil false; then
-    EXCLUDES["third_party/abseil-cpp"]=1
+    assoc_set EXCLUDES "third_party/abseil-cpp" 1
   fi
   if ! pbool angle_has_astc_encoder false; then
-    EXCLUDES["third_party/astc-encoder/src"]=1
+    assoc_set EXCLUDES "third_party/astc-encoder/src" 1
   fi
   if [ "$FRAME_CAPTURE" != 1 ]; then
-    EXCLUDES["third_party/rapidjson/src"]=1
+    assoc_set EXCLUDES "third_party/rapidjson/src" 1
   fi
   if [ "$NEED_VULKAN_DEPS" != 1 ]; then
-    EXCLUDES["third_party/spirv-headers/src"]=1
-    EXCLUDES["third_party/spirv-tools/src"]=1
-    EXCLUDES["third_party/vulkan_memory_allocator"]=1
+    assoc_set EXCLUDES "third_party/spirv-headers/src" 1
+    assoc_set EXCLUDES "third_party/spirv-tools/src" 1
+    assoc_set EXCLUDES "third_party/vulkan_memory_allocator" 1
   fi
   if [ "$EN_LIBCXX_UNSTABLE" != 1 ]; then
-    EXCLUDES["buildtools"]=1
+    assoc_set EXCLUDES "buildtools" 1
+    assoc_set EXCLUDES "third_party/libc++/src" 1
+    assoc_set EXCLUDES "third_party/libc++abi/src" 1
+    assoc_set EXCLUDES "third_party/libunwind/src" 1
+    assoc_set EXCLUDES "third_party/llvm-libc/src" 1
   fi
 
-  local -A EXTRA_INCLUDE=()
+  local -a EXTRA_INCLUDE_KEYS=() EXTRA_INCLUDE_VALS=()
   if [ -n "${DEPS_INCLUDE:-}" ]; then
     local IFS=,
     for ex in ${DEPS_INCLUDE}; do
-      [ -n "$ex" ] && EXTRA_INCLUDE["$ex"]=1
+      [ -n "$ex" ] && assoc_set EXTRA_INCLUDE "$ex" 1
     done
   fi
   local FORCE_DEPS="${DEPS_FORCE:-0}"
@@ -1009,10 +1103,11 @@ fetch_deps() {
   }
 
   # ---- URL 映射 ----
-  local MAPPED_URL="" MAPPED_IS_GH=0
+  local MAPPED_URL="" MAPPED_IS_GH=0 MAPPED_SPARSE_SUBDIR=""
   map_url_to_github() {
     local u="$1"
     MAPPED_IS_GH=0
+    MAPPED_SPARSE_SUBDIR=""
     if [[ "$u" == https://github.com/* ]]; then
       MAPPED_URL="$u"
       MAPPED_IS_GH=1
@@ -1021,12 +1116,16 @@ fetch_deps() {
     if [[ "$u" =~ ^https://chromium\.googlesource\.com/external/github\.com/(.+)$ ]]; then
       local p="${BASH_REMATCH[1]}"
       p="${p%.git}"
+      # Chromium 的 llvm-project/<subproject> 指向 llvm-project 单体仓库的
+      # 对应子目录；走 GitHub partial clone + sparse-checkout，只拉该子目录。
       if [[ "$p" == llvm/llvm-project/* ]]; then
         MAPPED_URL="https://github.com/llvm/llvm-project.git"
+        MAPPED_SPARSE_SUBDIR="${p#llvm/llvm-project/}"
+        MAPPED_IS_GH=0
       else
         MAPPED_URL="https://github.com/${p}.git"
+        MAPPED_IS_GH=1
       fi
-      MAPPED_IS_GH=1
       return 0
     fi
     if [[ "$u" == https://chromium.googlesource.com/chromium/src/* ]]; then
@@ -1178,39 +1277,100 @@ fetch_deps() {
     return 0
   }
 
-  # ---- 计算待拉取列表 ----
-  local -a SEL_PATH=() SEL_URL=() SEL_SHA=() SEL_GH=()
-  local -a all_paths=()
-  mapfile -t all_paths < <(printf '%s\n' "${!MOD_URL[@]}" | sort)
-  local idx=0
-  for path in "${all_paths[@]}"; do
-    if [ -n "${EXCLUDES[$path]+x}" ] && [ -z "${EXTRA_INCLUDE[$path]+x}" ]; then
-      continue
+  # LLVM 单体仓库 partial clone：只检出指定子目录，避免完整克隆 llvm-project。
+  clone_llvm_sparse() {
+    local p="$1" u="$2" sha="$3" subdir="$4"
+    local full="$REPO_ROOT/$p"
+    if [ -e "$full/.git" ] && [ -n "$(ls -A "$full" 2>/dev/null)" ] && \
+       [ "$(git -C "$full" rev-parse HEAD 2>/dev/null || true)" = "$sha" ]; then
+      echo "[skip] $p 已是 ${sha:0:10} (sparse:$subdir)"
+      git config "submodule.$p.ignore" all >/dev/null 2>&1 || true
+      return 0
     fi
-    cond="${MOD_COND[$path]:-}"
-    if ! evaluate_condition "$cond"; then
-      continue
-    fi
-    map_url_to_github "${MOD_URL[$path]}"
-    if [ "$MAPPED_IS_GH" = 1 ]; then
-      sha="default"
-    else
-      if ! sha=$(pinned_sha "$path"); then
-        echo "[skip] $path: 索引中无 pinned SHA"
-        continue
+
+    rm -rf "$full"
+    mkdir -p "$full"
+    echo "[sparse] $p <- $u @ ${sha:0:10} ($subdir)"
+    git -C "$full" init -q
+    git -C "$full" remote add origin "$u"
+    git -C "$full" config remote.origin.promisor true
+    git -C "$full" config remote.origin.partialclonefilter blob:none
+    git -C "$full" config core.sparseCheckout true
+    mkdir -p "$full/.git/info"
+    printf '/%s/\n' "$subdir" > "$full/.git/info/sparse-checkout"
+
+    if ! git -C "$full" fetch --depth 1 --filter=blob:none origin "$sha" >/dev/null 2>&1; then
+      if ! git -C "$full" fetch --filter=blob:none origin "$sha" >/dev/null 2>&1; then
+        echo "[fail] $p: sparse fetch 失败" >&2
+        return 1
       fi
     fi
-    SEL_PATH[$idx]="$path"
-    SEL_URL[$idx]="$MAPPED_URL"
-    SEL_SHA[$idx]="$sha"
-    SEL_GH[$idx]="$MAPPED_IS_GH"
-    idx=$((idx + 1))
-  done
+    if ! git -C "$full" checkout -q -f "$sha" >/dev/null 2>&1; then
+      echo "[fail] $p: sparse checkout 失败" >&2
+      return 1
+    fi
+    git config "submodule.$p.ignore" all >/dev/null 2>&1 || true
+    echo "[ok] $p @ ${sha:0:10} ($subdir, sparse)"
+    return 0
+  }
+
+  # ---- 计算待拉取列表 ----
+  local LLVM_PROJECT_URL="https://github.com/llvm/llvm-project.git"
+  local LLVM_PROJECT_SHA
+  LLVM_PROJECT_SHA=$(pinned_sha "third_party/llvm/src" 2>/dev/null || true)
+  if [ -z "$LLVM_PROJECT_SHA" ] && [ -f DEPS ]; then
+    LLVM_PROJECT_SHA=$(sed -n 's#.*external/github.com/llvm/llvm-project@\([0-9a-f]*\)'"'"'.*#\1#p' DEPS | head -1)
+  fi
+  local -a SEL_PATH=() SEL_URL=() SEL_SHA=() SEL_GH=() SEL_SPARSE=()
+  local -a all_paths=()
+  local _mod_key
+  while IFS= read -r _mod_key; do
+    if [ -n "$_mod_key" ]; then all_paths+=("$_mod_key"); fi
+  done < <(if [ "${#MOD_URL_KEYS[@]}" -gt 0 ]; then printf '%s\n' "${MOD_URL_KEYS[@]}"; fi | sort)
+  local idx=0
+  if [ "${#all_paths[@]}" -gt 0 ]; then
+    for path in "${all_paths[@]}"; do
+      if assoc_has EXCLUDES "$path" && ! assoc_has EXTRA_INCLUDE "$path"; then
+        continue
+      fi
+      cond=""
+      if assoc_get MOD_COND "$path"; then cond="$ASSOC_VALUE"; fi
+      if ! evaluate_condition "$cond"; then
+        continue
+      fi
+      local _mod_url=""
+      if assoc_get MOD_URL "$path"; then _mod_url="$ASSOC_VALUE"; fi
+      map_url_to_github "$_mod_url"
+      if [ -n "$MAPPED_SPARSE_SUBDIR" ]; then
+        if [ -z "$LLVM_PROJECT_SHA" ]; then
+          echo "[skip] $path: DEPS 中无 llvm-project pinned SHA"
+          continue
+        fi
+        sha="$LLVM_PROJECT_SHA"
+      elif [ "$MAPPED_IS_GH" = 1 ]; then
+        sha="default"
+      else
+        if ! sha=$(pinned_sha "$path"); then
+          echo "[skip] $path: 索引中无 pinned SHA"
+          continue
+        fi
+      fi
+      SEL_PATH[$idx]="$path"
+      SEL_URL[$idx]="$MAPPED_URL"
+      SEL_SHA[$idx]="$sha"
+      SEL_GH[$idx]="$MAPPED_IS_GH"
+      SEL_SPARSE[$idx]="$MAPPED_SPARSE_SUBDIR"
+      idx=$((idx + 1))
+    done
+  fi
 
   echo "=== 计划拉取 ${idx} 个 submodule (platform=${PLATFORM} arch=${ARCH} mode=${MODE}) ==="
   local i tag
   for ((i = 0; i < idx; i++)); do
-    if [ "${SEL_GH[$i]}" = 1 ]; then
+    if [ -n "${SEL_SPARSE[$i]}" ]; then
+      tag="sparse"
+      printf '  [%s] %-44s %-8s %s (%s)\n' "$tag" "${SEL_PATH[$i]}" "${SEL_SHA[$i]:0:10}" "${SEL_URL[$i]}" "${SEL_SPARSE[$i]}"
+    elif [ "${SEL_GH[$i]}" = 1 ]; then
       tag="github"
       printf '  [%s] %-44s %-8s %s\n' "$tag" "${SEL_PATH[$i]}" "main" "${SEL_URL[$i]}"
     else
@@ -1226,7 +1386,13 @@ fetch_deps() {
   local ok=0 failed=0
   for ((i = 0; i < idx; i++)); do
     path="${SEL_PATH[$i]}"; url="${SEL_URL[$i]}"; sha="${SEL_SHA[$i]}"
-    if [ "${SEL_GH[$i]}" = 1 ]; then
+    if [ -n "${SEL_SPARSE[$i]}" ]; then
+      if clone_llvm_sparse "$path" "$url" "$sha" "${SEL_SPARSE[$i]}"; then
+        ok=$((ok + 1))
+      else
+        failed=$((failed + 1))
+      fi
+    elif [ "${SEL_GH[$i]}" = 1 ]; then
       if clone_github_default "$path" "$url"; then
         ok=$((ok + 1))
       else
@@ -1272,10 +1438,17 @@ ensure_android_ndk() {
   }
 
   local -a candidates=()
-  local v d
+  local v d ndk_root_val
   for v in ANDROID_NDK_ROOT ANDROID_NDK_HOME ANDROID_NDK ANDROID_NDK_LATEST_HOME; do
-    if [ -n "${!v:-}" ] && [ -f "${!v}/source.properties" ]; then
-      candidates+=("${!v}")
+    case "$v" in
+      ANDROID_NDK_ROOT)        ndk_root_val="${ANDROID_NDK_ROOT:-}" ;;
+      ANDROID_NDK_HOME)        ndk_root_val="${ANDROID_NDK_HOME:-}" ;;
+      ANDROID_NDK)             ndk_root_val="${ANDROID_NDK:-}" ;;
+      ANDROID_NDK_LATEST_HOME) ndk_root_val="${ANDROID_NDK_LATEST_HOME:-}" ;;
+      *) ndk_root_val="" ;;
+    esac
+    if [ -n "$ndk_root_val" ] && [ -f "$ndk_root_val/source.properties" ]; then
+      candidates+=("$ndk_root_val")
     fi
   done
   local sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -1291,21 +1464,23 @@ ensure_android_ndk() {
   fi
 
   local best_root="" best_ver=""
-  for d in "${candidates[@]}"; do
-    v=$(_ndk_version "$d")
-    [ -n "$v" ] || continue
-    if [ -z "$best_ver" ]; then
-      best_root="$d"
-      best_ver="$v"
-      continue
-    fi
-    local newer
-    newer=$(printf '%s\n%s\n' "$best_ver" "$v" | sort -V | tail -1)
-    if [ "$newer" = "$v" ] && [ "$v" != "$best_ver" ]; then
-      best_root="$d"
-      best_ver="$v"
-    fi
-  done
+  if [ "${#candidates[@]}" -gt 0 ]; then
+    for d in "${candidates[@]}"; do
+      v=$(_ndk_version "$d")
+      [ -n "$v" ] || continue
+      if [ -z "$best_ver" ]; then
+        best_root="$d"
+        best_ver="$v"
+        continue
+      fi
+      local newer
+      newer=$(printf '%s\n%s\n' "$best_ver" "$v" | sort -V | tail -1)
+      if [ "$newer" = "$v" ] && [ "$v" != "$best_ver" ]; then
+        best_root="$d"
+        best_ver="$v"
+      fi
+    done
+  fi
 
   # 版本是否已满足 pinned（>=）
   local need_fetch=1
@@ -1335,7 +1510,7 @@ ensure_android_ndk() {
     local installed_root=""
     if [ -n "$sdkmanager" ]; then
       echo "[ndk] 使用 sdkmanager 安装 ndk;${pinned}"
-      (set +o pipefail; yes | "$sdkmanager" --sdk_root="$sdk_root" --install "ndk;${pinned}" >/dev/null 2>&1) || true
+      (set +o pipefail; yes | "$sdkmanager" --sdk_root="$sdk_root" --channel=1 --install "ndk;${pinned}" >/dev/null 2>&1) || true
       if [ -f "$sdk_root/ndk/$pinned/source.properties" ]; then
         installed_root="$sdk_root/ndk/$pinned"
       fi
@@ -1344,19 +1519,73 @@ ensure_android_ndk() {
     if [ -z "$installed_root" ]; then
       # 直接下载 Google 官方 NDK 归档作为回退（可用 ANGLE_NDK_DOWNLOAD_URL 覆盖）
       local major="${pinned%%.*}"
-      local dl_url="${ANGLE_NDK_DOWNLOAD_URL:-https://dl.google.com/android/repository/android-ndk-r${major}-linux.zip}"
       local dl_dir="${HOME}/.cache/angle-ndk"
       mkdir -p "$dl_dir"
-      local zip_file="$dl_dir/android-ndk-r${major}-linux.zip"
-      echo "[ndk] 回退下载: $dl_url"
-      rm -f "$zip_file"
-      local dl_ok=0
-      if command -v curl >/dev/null 2>&1; then
-        if curl -fL --retry 3 -o "$zip_file" "$dl_url"; then dl_ok=1; fi
-      elif command -v wget >/dev/null 2>&1; then
-        if wget -q -O "$zip_file" "$dl_url"; then dl_ok=1; fi
+      local -a dl_urls=()
+      if [ -n "${ANGLE_NDK_DOWNLOAD_URL:-}" ]; then
+        dl_urls+=("$ANGLE_NDK_DOWNLOAD_URL")
+      else
+        local repo_base="https://dl.google.com/android/repository"
+        local mirror_base="https://googledownloads.cn/android/repository"
+        local manifest=""
+        local archive_name=""
+        local base
+        for base in "$repo_base" "$mirror_base"; do
+          if command -v curl >/dev/null 2>&1; then
+            manifest=$(curl -fsSL --connect-timeout 15 --retry 1 --max-time 30 "$base/repository2-3.xml" 2>/dev/null || true)
+          elif command -v wget >/dev/null 2>&1; then
+            manifest=$(wget -qO- --timeout=30 "$base/repository2-3.xml" 2>/dev/null || true)
+          fi
+          [ -n "$manifest" ] && break
+        done
+        if [ -n "$manifest" ]; then
+          # 从 SDK 仓库清单解析该版本在当前平台的实际归档名，
+          # 例如 31.0.16996043 对应 android-ndk-r31-beta1-linux-x86_64.zip。
+          local host_arch="x64"
+          [ "$(uname -m)" = "aarch64" ] && host_arch="aarch64"
+          archive_name=$(printf '%s\n' "$manifest" | awk -v pkg="ndk;${pinned}" -v arch="$host_arch" '
+            BEGIN { in_pkg=0; in_arch=0; url=""; os=""; harch=""; found=""; any_linux="" }
+            index($0, "<remotePackage path=\"" pkg "\">") > 0 { in_pkg=1; next }
+            !in_pkg { next }
+            /<\/remotePackage>/ { in_pkg=0; in_arch=0; next }
+            /<archive>/ { in_arch=1; url=""; os=""; harch=""; next }
+            /<\/archive>/ {
+              if (in_arch && os == "linux" && url != "") {
+                if (harch == arch) { found=url; exit }
+                if (any_linux == "") any_linux=url
+              }
+              in_arch=0; next
+            }
+            in_arch && /<url>/ { line=$0; sub(/.*<url>/, "", line); sub(/<\/url>.*/, "", line); url=line }
+            in_arch && /<host-os>/ { line=$0; sub(/.*<host-os>/, "", line); sub(/<\/host-os>.*/, "", line); os=line }
+            in_arch && /<host-arch>/ { line=$0; sub(/.*<host-arch>/, "", line); sub(/<\/host-arch>.*/, "", line); harch=line }
+            END { if (found != "") print found; else if (any_linux != "") print any_linux }
+          ') || archive_name=""
+        fi
+        if [ -n "$archive_name" ]; then
+          dl_urls+=("$repo_base/$archive_name")
+          dl_urls+=("$mirror_base/$archive_name")
+        fi
+        # 兼容旧版 NDK 归档命名（android-ndk-rXX-linux.zip）
+        dl_urls+=("$repo_base/android-ndk-r${major}-linux.zip")
+        dl_urls+=("$mirror_base/android-ndk-r${major}-linux.zip")
       fi
-      if [ "$dl_ok" = 1 ] && [ -f "$zip_file" ] && command -v unzip >/dev/null 2>&1; then
+      local dl_url=""
+      local zip_file=""
+      local dl_ok=0
+      if [ "${#dl_urls[@]}" -gt 0 ]; then
+        for dl_url in "${dl_urls[@]}"; do
+          zip_file="$dl_dir/$(basename "$dl_url")"
+          echo "[ndk] 回退下载: $dl_url"
+          rm -f "$zip_file"
+          if command -v curl >/dev/null 2>&1; then
+            if curl -fL --retry 3 --connect-timeout 30 -o "$zip_file" "$dl_url"; then dl_ok=1; break; fi
+          elif command -v wget >/dev/null 2>&1; then
+            if wget -q -O "$zip_file" "$dl_url"; then dl_ok=1; break; fi
+          fi
+        done
+      fi
+      if [ "$dl_ok" = 1 ] && [ -n "$zip_file" ] && [ -f "$zip_file" ] && command -v unzip >/dev/null 2>&1; then
         rm -rf "$dl_dir/extract"
         mkdir -p "$dl_dir/extract"
         unzip -q -o "$zip_file" -d "$dl_dir/extract" || true
@@ -1400,10 +1629,19 @@ ensure_android_ndk() {
 
 add_flags() {
   CFLAGS=(); CXXFLAGS=(); LDFLAGS=(); COMPILE_OPTS=()
-  mapfile -t CFLAGS < <(plist angle_extra_cflags)
-  mapfile -t CXXFLAGS < <(plist angle_extra_cflags_cc)
-  mapfile -t LDFLAGS < <(plist angle_extra_ldflags)
-  COMPILE_OPTS=("${CFLAGS[@]}" "${CXXFLAGS[@]}")
+  local _flag
+  while IFS= read -r _flag; do
+    if [ -n "$_flag" ]; then CFLAGS+=("$_flag"); fi
+  done < <(plist angle_extra_cflags)
+  while IFS= read -r _flag; do
+    if [ -n "$_flag" ]; then CXXFLAGS+=("$_flag"); fi
+  done < <(plist angle_extra_cflags_cc)
+  while IFS= read -r _flag; do
+    if [ -n "$_flag" ]; then LDFLAGS+=("$_flag"); fi
+  done < <(plist angle_extra_ldflags)
+  COMPILE_OPTS=()
+  if [ "${#CFLAGS[@]}" -gt 0 ]; then COMPILE_OPTS+=("${CFLAGS[@]}"); fi
+  if [ "${#CXXFLAGS[@]}" -gt 0 ]; then COMPILE_OPTS+=("${CXXFLAGS[@]}"); fi
 
   # CMake 会对 target_compile_options 做去重（只按完整 token 比较）。
   # 像 "-mllvm -inline-threshold=350 -mllvm -inlinehint-threshold=600"
@@ -1412,29 +1650,36 @@ add_flags() {
   # 合并成单个 token "-mllvm=<arg>" 可避免被拆散。
   local -a merged_opts=()
   local _i=0 _n=${#COMPILE_OPTS[@]} _o
-  while [ "$_i" -lt "$_n" ]; do
-    _o="${COMPILE_OPTS[$_i]}"
-    if [ "$_o" = "-mllvm" ] && [ $((_i + 1)) -lt "$_n" ]; then
-      merged_opts+=("-mllvm=${COMPILE_OPTS[$((_i + 1))]}")
-      _i=$((_i + 2))
-    else
-      merged_opts+=("$_o")
-      _i=$((_i + 1))
-    fi
-  done
-  COMPILE_OPTS=("${merged_opts[@]}")
+  if [ "$_n" -gt 0 ]; then
+    while [ "$_i" -lt "$_n" ]; do
+      _o="${COMPILE_OPTS[$_i]}"
+      if [ "$_o" = "-mllvm" ] && [ $((_i + 1)) -lt "$_n" ]; then
+        merged_opts+=("-mllvm=${COMPILE_OPTS[$((_i + 1))]}")
+        _i=$((_i + 2))
+      else
+        merged_opts+=("$_o")
+        _i=$((_i + 1))
+      fi
+    done
+    COMPILE_OPTS=("${merged_opts[@]}")
+  fi
 
   local -a filtered=()
   local o
-  for o in "${LDFLAGS[@]}"; do
-    if [ "$PLATFORM" = ios ]; then
-      case "$o" in -fuse-ld=*|-Wl,--*) continue ;; esac
-    elif [ "$PLATFORM" = linux ] && ! command -v ld.lld >/dev/null 2>&1; then
-      case "$o" in -fuse-ld=lld|-flto=thin|-Wl,--lto*) continue ;; esac
-    fi
-    filtered+=("$o")
-  done
-  LDFLAGS=("${filtered[@]}")
+  if [ "${#LDFLAGS[@]}" -gt 0 ]; then
+    for o in "${LDFLAGS[@]}"; do
+      if [ "$PLATFORM" = ios ]; then
+        case "$o" in -fuse-ld=*|-Wl,--*) continue ;; esac
+      elif [ "$PLATFORM" = linux ] && ! command -v ld.lld >/dev/null 2>&1; then
+        case "$o" in -fuse-ld=lld|-flto=thin|-Wl,--lto*) continue ;; esac
+      fi
+      filtered+=("$o")
+    done
+  fi
+  LDFLAGS=()
+  if [ "${#filtered[@]}" -gt 0 ]; then
+    LDFLAGS=("${filtered[@]}")
+  fi
 
   # Chromium 自带 libc++ 的编译参数（与 build/config/c++/BUILD.gn 对齐）。
   if [ "$EN_LIBCXX_UNSTABLE" = 1 ]; then
@@ -1442,8 +1687,11 @@ add_flags() {
       "-nostdinc++"
       '-isystem${ANGLE_ROOT}/third_party/libc++/src/include'
       '-isystem${ANGLE_ROOT}/third_party/libc++abi/src/include'
+      '-isystem${ANGLE_ROOT}/third_party/llvm-libc/src'
       '-I${ANGLE_ROOT}/buildtools/third_party/libc++'
     )
+    LDFLAGS+=("-nostdlib++")
+    [ "$PLATFORM" = android ] && LDFLAGS+=("--unwindlib=none")
   fi
 }
 
@@ -1459,6 +1707,7 @@ gen_cmake() {
   read_properties
   init_backends
   fetch_deps
+  finalize_libcxx
   read_gni_lists
   collect_sources
   add_flags
@@ -1469,10 +1718,10 @@ gen_cmake() {
   # 定义为 0 仍会被视为已定义（例如 ANGLE_ENABLE_METAL=0 会误编译 Metal 路径）。
   DEFINES=(
     "ANGLE_STATIC=0" "ANGLE_EXPORT=" "ANGLE_UTIL_EXPORT=" "EGLAPI=" "GL_APICALL=" "GL_API="
-    'ANGLE_EGL_LIBRARY_NAME="libEGL"'
-    'ANGLE_GLESV2_LIBRARY_NAME="libGLESv2"'
-    'ANGLE_VULKAN_SECONDARIES_EGL_LIBRARY_NAME="libEGL_vulkan_secondaries"'
-    'ANGLE_VULKAN_SECONDARIES_GLESV2_LIBRARY_NAME="libGLESv2_vulkan_secondaries"'
+    "ANGLE_EGL_LIBRARY_NAME=\"libEGL${ANGLE_LIBS_SUFFIX}\""
+    "ANGLE_GLESV2_LIBRARY_NAME=\"libGLESv2${ANGLE_LIBS_SUFFIX}\""
+    "ANGLE_VULKAN_SECONDARIES_EGL_LIBRARY_NAME=\"libEGL_vulkan_secondaries${ANGLE_LIBS_SUFFIX}\""
+    "ANGLE_VULKAN_SECONDARIES_GLESV2_LIBRARY_NAME=\"libGLESv2_vulkan_secondaries${ANGLE_LIBS_SUFFIX}\""
     "USE_ANGLE=1"
     "ANGLE_VULKAN_ENABLED=$(boolv $EN_VULKAN)"
     "ANGLE_HAS_FRAME_CAPTURE=$(boolv $FRAME_CAPTURE)"
@@ -1553,14 +1802,21 @@ gen_cmake() {
 
   # ---- 嵌套的 CMake 输出辅助 ----
   cmake_quote() { local s="${1//\\/\\\\}"; s="${s//\"/\\\"}"; printf '"%s"' "$s"; }
-  emit_sources() { local indent="$1"; shift; local x; for x in "$@"; do printf '%s${ANGLE_ROOT}/%s\n' "$indent" "$x"; done; }
-  emit_include_dirs() { local indent="$1"; shift; local x; for x in "$@"; do printf '%s${ANGLE_ROOT}/%s\n' "$indent" "$x"; done; }
-  emit_list_lines() { local indent="$1"; shift; local x; for x in "$@"; do printf '%s%s\n' "$indent" "$x"; done; }
-  emit_options() { local line=""; local x; for x in "${COMPILE_OPTS[@]}"; do line+="$(cmake_quote "$x") "; done; [ -n "$line" ] && printf '  %s\n' "${line% }"; }
+  emit_sources() { local indent="$1"; shift; local x; for x in ${1+"$@"}; do printf '%s${ANGLE_ROOT}/%s\n' "$indent" "$x"; done; }
+  emit_include_dirs() { local indent="$1"; shift; local x; for x in ${1+"$@"}; do printf '%s${ANGLE_ROOT}/%s\n' "$indent" "$x"; done; }
+  emit_list_lines() { local indent="$1"; shift; local x; for x in ${1+"$@"}; do printf '%s%s\n' "$indent" "$x"; done; }
+  emit_options() {
+    local line="" x
+    if [ "${#COMPILE_OPTS[@]}" -gt 0 ]; then
+      for x in "${COMPILE_OPTS[@]}"; do line+="$(cmake_quote "$x") "; done
+    fi
+    [ -n "$line" ] && printf '  %s\n' "${line% }"
+  }
 
   mkdir -p "$(dirname "$OUT")"
   local cxxstd=20; pbool use_cxx23 false && cxxstd=23
   local build_type=Debug; [ "$MODE" = release ] && build_type=Release
+  local _libcxx_link_targets=""
   {
     cat <<'EOF'
 # 自动生成，请勿手工修改。
@@ -1570,6 +1826,14 @@ EOF
     cat <<'EOF'
 
 cmake_minimum_required(VERSION 3.16)
+EOF
+    if [ "$EN_LIBCXX_UNSTABLE" = 1 ]; then
+      echo "# ANGLE_USE_CUSTOM_LIBCXX=1"
+      if [ "$PLATFORM" = android ]; then
+        echo 'set(ANDROID_STL none CACHE STRING "" FORCE)'
+      fi
+    fi
+    cat <<'EOF'
 project(angle LANGUAGES C CXX)
 
 if(APPLE)
@@ -1636,6 +1900,190 @@ add_custom_command(
   COMMENT "Generating angle_commit.h")
 add_custom_target(angle_generated_headers DEPENDS
   "${ANGLE_VERSION_HEADER}" "${ANGLE_COMMIT_HEADER}")
+EOF
+    if [ "$EN_LIBCXX_UNSTABLE" = 1 ]; then
+      cat <<'EOF'
+
+# Chromium bundled libc++ (use_custom_libcxx + libcxx_abi_unstable)
+include_directories(BEFORE SYSTEM
+  "${ANGLE_ROOT}/third_party/libc++/src/include"
+  "${ANGLE_ROOT}/third_party/libc++abi/src/include"
+  "${ANGLE_ROOT}/third_party/llvm-libc/src"
+  "${ANGLE_ROOT}/buildtools/third_party/libc++")
+add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-nostdinc++>")
+add_compile_definitions(
+  _LIBCPP_ABI_UNSTABLE
+  _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_NONE
+  _LIBCPP_DISABLE_VISIBILITY_ANNOTATIONS
+  _LIBCXXABI_DISABLE_VISIBILITY_ANNOTATIONS
+  _LIBCPP_INSTRUMENTED_WITH_ASAN=0
+  LIBC_NAMESPACE=__llvm_libc_cr)
+EOF
+      if [ "$PLATFORM" = android ]; then
+        echo "add_compile_definitions(_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE)"
+      fi
+      cat <<'EOF'
+
+add_library(angle_libcxx STATIC
+  ${ANGLE_ROOT}/third_party/libc++/src/src/algorithm.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/any.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/atomic.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/barrier.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/bind.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/call_once.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/charconv.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/chrono.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/condition_variable.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/condition_variable_destructor.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/debugging.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/error_category.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/exception.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/directory_iterator.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/filesystem_clock.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/filesystem_error.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/operations.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/path.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/functional.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/future.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/hash.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/ios.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/ios.instantiations.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/iostream.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/locale.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/memory.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/mutex.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/mutex_destructor.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/new.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/new_handler.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/new_helpers.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/optional.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/random.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/random_shuffle.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/regex.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/ryu/d2fixed.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/ryu/d2s.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/ryu/f2s.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/shared_mutex.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/stdexcept.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/string.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/strstream.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/system_error.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/thread.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/typeinfo.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/valarray.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/variant.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/vector.cpp
+  ${ANGLE_ROOT}/third_party/libc++/src/src/verbose_abort.cpp
+EOF
+      if [ "$PLATFORM" = linux ]; then
+        echo '  ${ANGLE_ROOT}/third_party/libc++/src/src/filesystem/directory_entry.cpp'
+      fi
+      cat <<'EOF'
+)
+target_include_directories(angle_libcxx PRIVATE
+  ${ANGLE_ROOT}/third_party/libc++/src/include
+  ${ANGLE_ROOT}/third_party/libc++/src/src
+  ${ANGLE_ROOT}/third_party/libc++abi/src/include
+  ${ANGLE_ROOT}/third_party/llvm-libc/src
+  ${ANGLE_ROOT}/buildtools/third_party/libc++)
+target_compile_definitions(angle_libcxx PRIVATE
+  _LIBCPP_BUILDING_LIBRARY
+EOF
+      if [ "$PLATFORM" != ios ]; then
+        cat <<'EOF'
+  LIBCXX_BUILDING_LIBCXXABI
+  "_LIBCPP_OVERRIDABLE_FUNC_VIS=__attribute__((__visibility__(\"default\")))"
+EOF
+      fi
+      cat <<'EOF'
+)
+target_compile_options(angle_libcxx PRIVATE -std=c++26 -fPIC -fstrict-aliasing
+  -fexceptions -frtti -Wno-everything -Wno-pragma-clang-attribute -Wno-ignored-attributes)
+EOF
+      if [ "$PLATFORM" = ios ]; then
+        echo "target_compile_options(angle_libcxx PRIVATE -fvisibility-global-new-delete=force-hidden)"
+      fi
+      if [ "$PLATFORM" != ios ]; then
+        cat <<'EOF'
+
+add_library(angle_libcxxabi STATIC
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/abort_message.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_aux_runtime.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_default_handlers.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_exception.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_exception_storage.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_guard.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_handlers.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_personality.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_thread_atexit.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_vector.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_virtual.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/fallback_malloc.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/private_typeinfo.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/stdlib_exception.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/stdlib_stdexcept.cpp
+  ${ANGLE_ROOT}/third_party/libc++abi/src/src/stdlib_typeinfo.cpp
+EOF
+        if [ "$PLATFORM" = android ]; then
+          echo '  ${ANGLE_ROOT}/buildtools/third_party/libc++abi/cxa_demangle_stub.cc'
+        else
+          echo '  ${ANGLE_ROOT}/third_party/libc++abi/src/src/cxa_demangle.cpp'
+        fi
+        cat <<'EOF'
+)
+target_include_directories(angle_libcxxabi PRIVATE
+  ${ANGLE_ROOT}/third_party/libc++abi/src/include
+  ${ANGLE_ROOT}/third_party/libc++/src/include
+  ${ANGLE_ROOT}/third_party/libc++/src/src
+  ${ANGLE_ROOT}/third_party/llvm-libc/src
+  ${ANGLE_ROOT}/buildtools/third_party/libc++)
+target_compile_definitions(angle_libcxxabi PRIVATE
+  _LIBCPP_BUILDING_LIBRARY
+  LIBCXXABI_SILENT_TERMINATE
+  _LIBCXXABI_USE_FUTEX
+EOF
+        if [ "$PLATFORM" = android ]; then
+          echo "  HAVE___CXA_THREAD_ATEXIT_IMPL"
+        fi
+        cat <<'EOF'
+)
+target_compile_options(angle_libcxxabi PRIVATE -std=c++26 -fPIC -fstrict-aliasing
+  -fexceptions -frtti -Wno-everything -Wno-pragma-clang-attribute -Wno-ignored-attributes)
+EOF
+      fi
+      if [ "$PLATFORM" = android ]; then
+        cat <<'EOF'
+
+enable_language(ASM)
+add_library(angle_libunwind STATIC
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/Unwind-EHABI.cpp
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/libunwind.cpp
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/Unwind-sjlj.c
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/UnwindLevel1-gcc-ext.c
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/UnwindLevel1.c
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/UnwindRegistersRestore.S
+  ${ANGLE_ROOT}/third_party/libunwind/src/src/UnwindRegistersSave.S)
+target_include_directories(angle_libunwind PRIVATE
+  ${ANGLE_ROOT}/third_party/libunwind/src/include
+  ${ANGLE_ROOT}/third_party/libc++/src/include
+  ${ANGLE_ROOT}/third_party/libc++/src/src
+  ${ANGLE_ROOT}/buildtools/third_party/libc++)
+target_compile_definitions(angle_libunwind PRIVATE
+  _LIBUNWIND_IS_NATIVE_ONLY
+  _LIBUNWIND_DISABLE_VISIBILITY_ANNOTATIONS)
+target_compile_options(angle_libunwind PRIVATE -fPIC -fstrict-aliasing
+  -funwind-tables -Wno-everything)
+EOF
+      fi
+      if [ "$PLATFORM" = ios ]; then
+        _libcxx_link_targets=" angle_libcxx c++abi"
+      elif [ "$PLATFORM" = android ]; then
+        _libcxx_link_targets=" -Wl,--start-group angle_libcxx angle_libcxxabi angle_libunwind -Wl,--end-group"
+      else
+        _libcxx_link_targets=" -Wl,--start-group angle_libcxx angle_libcxxabi -Wl,--end-group"
+      fi
+    fi
+    cat <<'EOF'
 
 add_library(angle_compression STATIC
   ${ANGLE_ROOT}/third_party/zlib/google/compression_utils_portable.cc)
@@ -1713,27 +2161,27 @@ EOF
 
 add_library(angle STATIC
 EOF
-    emit_sources "  " "${ANGLE_SOURCES[@]}"
+    if [ "${#ANGLE_SOURCES[@]}" -gt 0 ]; then emit_sources "  " "${ANGLE_SOURCES[@]}"; fi
     echo ")"
     echo ""
     echo "add_library(angle_egl STATIC"
-    emit_sources "  " "${EGL_SOURCES[@]}"
+    if [ "${#EGL_SOURCES[@]}" -gt 0 ]; then emit_sources "  " "${EGL_SOURCES[@]}"; fi
     echo ")"
     echo ""
     echo "add_library(angle_glesv2 STATIC"
-    emit_sources "  " "${GLESV2_SOURCES[@]}"
+    if [ "${#GLESV2_SOURCES[@]}" -gt 0 ]; then emit_sources "  " "${GLESV2_SOURCES[@]}"; fi
     echo ")"
     cat <<'EOF'
 
 foreach(lib angle angle_egl angle_glesv2)
   target_include_directories(${lib} PRIVATE
 EOF
-    emit_include_dirs "    " "${INCLUDE_DIRS[@]}"
+    if [ "${#INCLUDE_DIRS[@]}" -gt 0 ]; then emit_include_dirs "    " "${INCLUDE_DIRS[@]}"; fi
     cat <<'EOF'
   )
   target_compile_definitions(${lib} PRIVATE
 EOF
-    emit_list_lines "    " "${DEFINES[@]}"
+    if [ "${#DEFINES[@]}" -gt 0 ]; then emit_list_lines "    " "${DEFINES[@]}"; fi
     cat <<'EOF'
   )
   target_compile_options(${lib} PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics
@@ -1790,12 +2238,12 @@ target_link_libraries(angle_glesv2_shared PRIVATE angle angle_glesv2)
 foreach(lib angle_egl_shared angle_glesv2_shared)
   target_include_directories(${lib} PRIVATE
 EOF
-    emit_include_dirs "    " "${INCLUDE_DIRS[@]}"
+    if [ "${#INCLUDE_DIRS[@]}" -gt 0 ]; then emit_include_dirs "    " "${INCLUDE_DIRS[@]}"; fi
     cat <<'EOF'
   )
   target_compile_definitions(${lib} PRIVATE
 EOF
-    emit_list_lines "    " "${DEFINES[@]}"
+    if [ "${#DEFINES[@]}" -gt 0 ]; then emit_list_lines "    " "${DEFINES[@]}"; fi
     cat <<'EOF'
   )
   target_compile_options(${lib} PRIVATE -fno-rtti -fno-exceptions -fno-threadsafe-statics -Wno-everything
@@ -1808,29 +2256,33 @@ EOF
       printf '  target_link_options(${lib} PRIVATE "-Wl,--gc-sections" "-Wl,--exclude-libs,ALL"'
     fi
     local o
-    for o in "${LDFLAGS[@]}"; do printf ' %s' "$(cmake_quote "$o")"; done
+    if [ "${#LDFLAGS[@]}" -gt 0 ]; then
+      for o in "${LDFLAGS[@]}"; do printf ' %s' "$(cmake_quote "$o")"; done
+    fi
     echo ")"
     echo "endforeach()"
     local l
-    for l in "${LIBS[@]}"; do
-      if [ "$PLATFORM" = ios ]; then
-        echo "target_link_libraries(angle_egl_shared PRIVATE \"-framework $l\")"
-        echo "target_link_libraries(angle_glesv2_shared PRIVATE \"-framework $l\")"
-      else
-        echo "target_link_libraries(angle_egl_shared PRIVATE $l)"
-        echo "target_link_libraries(angle_glesv2_shared PRIVATE $l)"
-      fi
-    done
+    if [ "${#LIBS[@]}" -gt 0 ]; then
+      for l in "${LIBS[@]}"; do
+        if [ "$PLATFORM" = ios ]; then
+          echo "target_link_libraries(angle_egl_shared PRIVATE \"-framework $l\")"
+          echo "target_link_libraries(angle_glesv2_shared PRIVATE \"-framework $l\")"
+        else
+          echo "target_link_libraries(angle_egl_shared PRIVATE $l)"
+          echo "target_link_libraries(angle_glesv2_shared PRIVATE $l)"
+        fi
+      done
+    fi
     local _vulkan_libs=""
     if [ "$NEED_VULKAN_DEPS" = 1 ]; then
       _vulkan_libs=" angle_volk angle_vma"
     fi
     cat <<EOF
 foreach(lib angle_egl_shared angle_glesv2_shared)
-  target_link_libraries(\${lib} PRIVATE angle_zlib${_vulkan_libs})
+  target_link_libraries(\${lib} PRIVATE angle_zlib${_vulkan_libs}${_libcxx_link_targets})
 endforeach()
-set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME EGL)
-set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME GLESv2)
+set_target_properties(angle_egl_shared PROPERTIES OUTPUT_NAME "EGL${ANGLE_LIBS_SUFFIX}")
+set_target_properties(angle_glesv2_shared PROPERTIES OUTPUT_NAME "GLESv2${ANGLE_LIBS_SUFFIX}")
 EOF
   } > "$OUT"
 
