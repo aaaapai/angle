@@ -51,7 +51,7 @@ runs:
           build/linux
           third_party/rust-toolchain
           tools/glslang
-        key: depot-tools-${{ runner.os }}-${{ runner.arch }}-${{ inputs.platform }}-v2
+        key: depot-tools-${{ runner.os }}-${{ inputs.platform }}-v2
         restore-keys: |
           depot-tools-${{ runner.os }}-${{ runner.arch }}-${{ inputs.platform }}-
 
@@ -88,7 +88,7 @@ runs:
     - name: ccache
       uses: hendrikmuhs/ccache-action@main
       with:
-        key: angle-ccache-${{ runner.os }}-${{ runner.arch }}-${{ inputs.platform }}-${{ inputs.arch }}
+        key: angle-ccache-${{ runner.os }}-${{ inputs.platform }}-${{ inputs.arch }}
         max-size: '3G'
         update-package-index: false
         restore: true

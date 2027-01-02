@@ -1,0 +1,187 @@
+name: 'Build ANGLE (CMake)'
+description: '用 CMake 快速构建 ANGLE —— 不依赖 gclient / depot_tools / GN'
+
+inputs:
+  platform:
+    description: 'android | linux | ios'
+    required: true
+  arch:
+    description: 'Target architecture (arm64, arm32, x86, x86_64, arm64-fastdebug, x86_64-debug)'
+    required: true
+  out-dir:
+    description: 'Output directory name'
+    required: true
+  upload-path:
+    description: 'Glob of files/directories to upload, relative to the out-dir'
+    required: false
+    default: '*.so'
+  libcxx-unstable:
+    description: '是否使用 Chromium bundled libc++（libcxx unstable），true/false'
+    required: false
+    default: 'true'
+
+runs:
+  using: 'composite'
+  steps:
+
+    - name: Parse arch
+      id: parse-arch
+      shell: bash
+      run: |
+        ARCH_IN="${{ inputs.arch }}"
+        MODE=release
+        ARCH="$ARCH_IN"
+        if [[ "$ARCH_IN" == *-fastdebug ]]; then
+          ARCH="${ARCH_IN%-fastdebug}"
+          MODE=fastdebug
+        elif [[ "$ARCH_IN" == *-debug ]]; then
+          ARCH="${ARCH_IN%-debug}"
+          MODE=debug
+        fi
+        echo "arch=$ARCH" >> "$GITHUB_OUTPUT"
+        echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+
+    - name: Cache dependencies
+      uses: actions/cache@main
+      with:
+        path: |
+          third_party
+          ~/.cache/angle-ndk
+        key: angle-cmake-deps-${{ runner.os }}-${{ inputs.platform }}-${{ inputs.arch }}-${{ hashFiles('DEPS') }}-v2
+        restore-keys: |
+          angle-cmake-deps-${{ runner.os }}-${{ inputs.platform }}-
+
+    - name: ccache
+      uses: hendrikmuhs/ccache-action@main
+      with:
+        key: angle-ccache-${{ runner.os }}-${{ inputs.platform }}-${{ inputs.arch }}
+        max-size: '3G'
+        update-package-index: false
+        restore: true
+        variant: 'ccache'
+        save: true
+        append-timestamp: true
+        # macOS 26 是最后一代支持 Intel 的系统；Apple 已宣布终止 Intel 支持，
+        # GitHub 计划于 2027-08-02 弃用 macOS 15 Intel runner（macos-15-intel），
+        # 2027-11-29 退役；待 macOS 15 Intel 弃用后升级至 macOS 26 Intel，
+        # 待 GitHub 彻底移除 macOS Intel runner 后，届时会移除对 macOS Intel 的支持。
+        # Homebrew has no bottles for macOS 15 Intel and builds ccache/cmake from source.
+        install: ${{ runner.os == 'macOS' && runner.arch == 'X64' && 'binary' || 'yes' }}
+        job-summary: 'CCache Statistics'
+
+    - name: Generate CMakeLists.txt
+      shell: bash
+      env:
+        ANGLE_LIBCXX_UNSTABLE: ${{ inputs.libcxx-unstable }}
+      run: |
+        python3 scripts/gen_cmake.py \
+          --platform "${{ inputs.platform }}" \
+          --arch "${{ steps.parse-arch.outputs.arch }}" \
+          --mode "${{ steps.parse-arch.outputs.mode }}" \
+          --libcxx-unstable "${{ inputs.libcxx-unstable }}" \
+          --out "${{ inputs.out-dir }}/CMakeLists.txt"
+
+    - name: Build ANGLE
+      shell: bash
+      env:
+        CCACHE_COMPRESS: 'true'
+        CCACHE_COMPRESSLEVEL: '6'
+        CCACHE_MAXSIZE: '3G'
+        CCACHE_NOHASHDIR: 'true'
+        CCACHE_SLOPPINESS: 'time_macros,include_file_ctime,include_file_mtime,file_stat_matches'
+        CCACHE_BASEDIR: ${{ github.workspace }}
+        CCACHE_NODEBUG: 'true'
+      run: |
+        set -euo pipefail
+        NCPU=$(getconf _NPROCESSORS_ONLN)
+        OUT="${{ inputs.out-dir }}"
+        ARCH="${{ steps.parse-arch.outputs.arch }}"
+        MODE="${{ steps.parse-arch.outputs.mode }}"
+        mkdir -p "$OUT/obj"
+        cd "$OUT/obj"
+
+        BUILD_TYPE=Release
+        if [ "$MODE" != "release" ]; then
+          BUILD_TYPE=Debug
+        fi
+
+        case "${{ inputs.platform }}" in
+          android)
+            case "$ARCH" in
+              arm64)  ABI=arm64-v8a ;;
+              arm32)  ABI=armeabi-v7a ;;
+              x86)    ABI=x86 ;;
+              x86_64) ABI=x86_64 ;;
+            esac
+            if [ -n "${ANGLE_NDK_ROOT:-}" ]; then
+              NDK_ROOT="$ANGLE_NDK_ROOT"
+            elif [ -n "${ANDROID_NDK_ROOT:-}" ]; then
+              NDK_ROOT="$ANDROID_NDK_ROOT"
+            elif [ -n "${ANDROID_NDK_LATEST_HOME:-}" ]; then
+              NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
+            else
+              NDK_ROOT="$(ls -d "${ANDROID_HOME}"/ndk/* 2>/dev/null | sort -V | tail -1)"
+            fi
+            [ -f "$NDK_ROOT/build/cmake/android.toolchain.cmake" ] || { echo "找不到 NDK: $NDK_ROOT" >&2; exit 1; }
+            ANDROID_STL="c++_static"
+            if grep -q '^# ANGLE_USE_CUSTOM_LIBCXX=1$' "../CMakeLists.txt"; then
+              ANDROID_STL="none"
+            fi
+            cmake \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK_ROOT/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$ABI" \
+              -DANDROID_PLATFORM=android-26 \
+              -DANDROID_STL="$ANDROID_STL" \
+              -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+              -G Ninja ..
+            ;;
+          ios)
+            # iOS 走 Xcode 工具链：Metal 后端 + MoltenVK
+            SYSROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+            if [ "$ARCH" = "x86_64" ]; then
+              SDK_NAME=iphonesimulator
+              SYSROOT="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+            else
+              SDK_NAME=iphoneos
+            fi
+            cmake \
+              -DCMAKE_SYSTEM_NAME=iOS \
+              -DCMAKE_OSX_SYSROOT="$SYSROOT" \
+              -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+              -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
+              -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO \
+              -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+              -G Ninja ..
+            ;;
+          linux)
+            COMPILER_ARGS=()
+            if command -v clang >/dev/null && command -v clang++ >/dev/null; then
+              COMPILER_ARGS=(-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++)
+            fi
+            cmake \
+              -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+              "${COMPILER_ARGS[@]}" \
+              -G Ninja ..
+            ;;
+        esac
+
+        if command -v ccache >/dev/null 2>&1; then
+          ccache -z
+        fi
+        cmake --build . -j "$(( NCPU + 2 ))"
+
+    - name: List build outputs
+      if: success()
+      shell: bash
+      run: |
+        echo "=== Top-level ==="
+        ls -la "${{ inputs.out-dir }}/obj/" || true
+        echo "=== .so / .dylib / .a ==="
+        find "${{ inputs.out-dir }}/obj" \( -name "*.so" -o -name "*.dylib" -o -name "*.a" \) || true
+
+    - name: Upload angle
+      uses: actions/upload-artifact@main
+      with:
+        name: angle-cmake-${{ inputs.platform }}-${{ inputs.arch }}-${{ github.run_number }}
+        path: ${{ inputs.out-dir }}/obj/${{ inputs.upload-path }}
+        if-no-files-found: warn
