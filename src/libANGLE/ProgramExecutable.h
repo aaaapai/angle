@@ -408,6 +408,11 @@ class ProgramExecutable final : public angle::Subject
     {
         return mPod.computeShaderLocalSize;
     }
+    // The declared (pre-clamp) compute work group size; see the POD field comment.
+    const sh::WorkGroupSize &getOriginalComputeShaderLocalSize() const
+    {
+        return mPod.originalComputeLocalSize;
+    }
     void remapUniformBlockBinding(UniformBlockIndex uniformBlockIndex, GLuint uniformBlockBinding);
     GLuint getUniformBlockBinding(size_t uniformBlockIndex) const
     {
@@ -915,6 +920,11 @@ class ProgramExecutable final : public angle::Subject
         // 12 bytes
         sh::WorkGroupSize computeShaderLocalSize;
 
+        // 12 bytes.  The compute shader's declared work group size before the frontend's
+        // device-limit compatibility clamping.  Equal to computeShaderLocalSize (or undeclared)
+        // when no clamping happened.
+        sh::WorkGroupSize originalComputeLocalSize;
+
         // 8 bytes each
         RangeUI defaultUniformRange;
         RangeUI samplerUniformRange;
@@ -962,9 +972,6 @@ class ProgramExecutable final : public angle::Subject
         ShaderMap<uint8_t> cullDistanceSizes;
         ShaderMap<uint8_t> inputClipDistanceSizes;
         ShaderMap<uint8_t> inputCullDistanceSizes;
-
-        // 4 bytes
-        uint32_t padding;
     } mPod;
     ANGLE_DISABLE_STRUCT_PADDING_WARNINGS
 

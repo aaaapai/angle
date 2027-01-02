@@ -434,6 +434,11 @@ void CompiledShaderState::serialize(gl::BinaryOutputStream &stream) const
             stream.writeInt(localSize[0]);
             stream.writeInt(localSize[1]);
             stream.writeInt(localSize[2]);
+            // The declared (pre-clamp) work group size, used to restore dispatch group scaling
+            // for programs loaded from binaries.
+            stream.writeInt(originalLocalSize[0]);
+            stream.writeInt(originalLocalSize[1]);
+            stream.writeInt(originalLocalSize[2]);
             break;
         }
 
@@ -618,6 +623,9 @@ void CompiledShaderState::deserialize(gl::BinaryInputStream &stream)
             stream.readInt(&localSize[0]);
             stream.readInt(&localSize[1]);
             stream.readInt(&localSize[2]);
+            stream.readInt(&originalLocalSize[0]);
+            stream.readInt(&originalLocalSize[1]);
+            stream.readInt(&originalLocalSize[2]);
             break;
         }
         case gl::ShaderType::Vertex:

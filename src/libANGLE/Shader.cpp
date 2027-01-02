@@ -11,8 +11,12 @@
 #include "libANGLE/Shader.h"
 #include "common/unsafe_buffers.h"
 
+#include <algorithm>
 #include <functional>
+#include <limits>
 #include <sstream>
+#include <unordered_map>
+#include <vector>
 
 #include "GLSLANG/ShaderLang.h"
 #include "common/angle_version_info.h"
@@ -39,7 +43,9 @@ namespace gl
 
 namespace
 {
-constexpr uint32_t kShaderCacheIdentifier = 0x12345678;
+// Bumped when the CompiledShaderState serialization format changes (e.g. the originalLocalSize
+// field added for work group size compatibility clamping).
+constexpr uint32_t kShaderCacheIdentifier = 0x12345679;
 
 // Environment variable (and associated Android property) for the path to read and write shader
 // dumps
@@ -69,16 +75,79 @@ void GetSourceImpl(const std::string &source, GLsizei bufSize, GLsizei *length, 
     }
 }
 
-// Rewrites the SPIR-V OpExecutionMode LocalSize literals in-place.  Used when the frontend
-// compatibility-clamps a compute shader's declared work group size to the device limits; the
-// declared size in the module must match the clamped size stored in the shader state so that the
-// renderer can scale dispatch group counts accordingly.
-void PatchSpirvLocalSize(sh::BinaryBlob &blob, const sh::WorkGroupSize &localSize)
-{
-    constexpr uint32_t kOpExecutionMode        = 14;
-    constexpr uint32_t kExecutionModeLocalSize = 17;  // spv::ExecutionModeLocalSize
+// Compatibility rewrites for SPIR-V compute shaders whose declared local work group size exceeds
+// the device limits.  The LocalSize execution mode is rewritten to the clamped size so the driver
+// accepts the pipeline, and the work group builtins are remapped so the shader keeps observing its
+// declared (pre-clamp) work group geometry:
+//
+//   gl_WorkGroupID          = gl_GlobalInvocationID / declaredSize
+//   gl_LocalInvocationID    = gl_GlobalInvocationID % declaredSize
+//   gl_LocalInvocationIndex = lid.x + lid.y * sizeX + lid.z * sizeX * sizeY
+//
+// gl_GlobalInvocationID is already continuous across the scaled dispatch (see
+// ContextVk::dispatchCompute), so the remapped values are exact for every in-range invocation.
+// Shader code that dereferences gl_NumWorkGroups still observes the scaled group counts.
+constexpr uint32_t kSpvMagic = 0x07230203;
 
-    size_t word = 0;
+constexpr uint32_t kOpEntryPoint        = 15;
+constexpr uint32_t kOpExecutionMode     = 16;
+constexpr uint32_t kOpTypeInt           = 21;
+constexpr uint32_t kOpTypeVector        = 23;
+constexpr uint32_t kOpTypePointer       = 32;
+constexpr uint32_t kOpConstant          = 43;
+constexpr uint32_t kOpConstantComposite = 44;
+constexpr uint32_t kOpFunction          = 54;
+constexpr uint32_t kOpFunctionParameter = 55;
+constexpr uint32_t kOpVariable          = 59;
+constexpr uint32_t kOpLoad              = 61;
+constexpr uint32_t kOpStore             = 62;
+constexpr uint32_t kOpDecorate          = 71;
+constexpr uint32_t kOpCompositeExtract  = 81;
+constexpr uint32_t kOpIAdd              = 128;
+constexpr uint32_t kOpIMul              = 132;
+constexpr uint32_t kOpUDiv              = 134;
+constexpr uint32_t kOpUMod              = 137;
+constexpr uint32_t kOpAccessChain       = 65;
+constexpr uint32_t kOpInBoundsAccessChain = 66;
+constexpr uint32_t kOpControlBarrier    = 224;
+constexpr uint32_t kOpLabel             = 248;
+
+constexpr uint32_t kStorageClassInput    = 1;
+constexpr uint32_t kStorageClassPrivate  = 6;
+constexpr uint32_t kStorageClassFunction = 7;
+
+constexpr uint32_t kDecorationBuiltIn = 11;
+
+constexpr uint32_t kBuiltInNumWorkgroups        = 24;
+constexpr uint32_t kBuiltInWorkgroupId          = 26;
+constexpr uint32_t kBuiltInLocalInvocationId    = 27;
+constexpr uint32_t kBuiltInGlobalInvocationId   = 28;
+constexpr uint32_t kBuiltInLocalInvocationIndex = 29;
+
+constexpr uint32_t kExecutionModelGLCompute = 5;
+constexpr uint32_t kExecutionModeLocalSize  = 17;
+
+struct SpirvInst
+{
+    uint32_t offset;  // Word offset of the instruction in the module.
+    uint32_t length;  // Word count, including the opcode word.
+    uint32_t opcode;
+};
+
+// Result flags of PatchSpirvForClampedLocalSize for caller-side diagnostics.
+struct SpirvClampPatchResult
+{
+    bool hasControlBarrier = false;  // Module contains OpControlBarrier.
+    bool usesNumWorkgroups = false;  // Shader dereferences gl_NumWorkGroups.
+    bool emulatedBuiltins  = false;  // Work group builtins were remapped.
+    bool emulationFailed   = false;  // Builtins present but could not be remapped.
+};
+
+void PatchSpirvLocalSizeWords(sh::BinaryBlob &blob, const sh::WorkGroupSize &localSize)
+{
+    // Skip the 5-word module header before the instructions.
+    constexpr uint32_t kHeaderWords = 5;
+    size_t word                     = kHeaderWords;
     while (word < blob.size())
     {
         const uint32_t wordCount = blob[word] >> 16;
@@ -97,6 +166,460 @@ void PatchSpirvLocalSize(sh::BinaryBlob &blob, const sh::WorkGroupSize &localSiz
         }
         word += wordCount;
     }
+}
+
+void PatchSpirvLocalSize(sh::BinaryBlob &blob, const sh::WorkGroupSize &localSize)
+{
+    PatchSpirvLocalSizeWords(blob, localSize);
+}
+
+// Rewrites a clamped compute shader module: rewrites the LocalSize execution modes in place and
+// remaps the work group builtins to the declared (original) geometry.  Returns diagnostics; on
+// failure the module is left with only the LocalSize rewrite applied.
+SpirvClampPatchResult PatchSpirvForClampedLocalSize(sh::BinaryBlob &blob,
+                                                    const sh::WorkGroupSize &originalLocalSize,
+                                                    const sh::WorkGroupSize &clampedLocalSize)
+{
+    SpirvClampPatchResult result;
+
+    if (blob.size() < 5 || blob[0] != kSpvMagic)
+    {
+        result.emulationFailed = true;
+        return result;
+    }
+
+    PatchSpirvLocalSizeWords(blob, clampedLocalSize);
+
+    // Scan the instructions, skipping the 5-word module header.
+    constexpr uint32_t kHeaderWords = 5;
+    std::vector<SpirvInst> insts;
+    for (uint32_t word = kHeaderWords; word < blob.size();)
+    {
+        const uint32_t wordCount = blob[word] >> 16;
+        const uint32_t opcode    = blob[word] & 0xFFFF;
+        if (wordCount == 0 || word + wordCount > blob.size())
+        {
+            result.emulationFailed = true;
+            return result;
+        }
+        insts.push_back({word, wordCount, opcode});
+        word += wordCount;
+    }
+
+    // Collect the relevant information.
+    std::unordered_map<uint32_t, uint32_t> builtinOfVar;     // var id -> builtin number
+    std::unordered_map<uint32_t, uint32_t> typeOfVar;        // var id -> result type id
+    std::unordered_map<uint32_t, uint32_t> storageOfVar;     // var id -> storage class
+    std::unordered_map<uint32_t, uint32_t> typeInstIndex;    // type id -> index in insts
+
+    for (size_t i = 0; i < insts.size(); ++i)
+    {
+        const SpirvInst &inst = insts[i];
+        switch (inst.opcode)
+        {
+            case kOpControlBarrier:
+                result.hasControlBarrier = true;
+                break;
+            case kOpDecorate:
+                if (inst.length >= 4 && blob[inst.offset + 2] == kDecorationBuiltIn)
+                {
+                    builtinOfVar[blob[inst.offset + 1]] = blob[inst.offset + 3];
+                }
+                break;
+            case kOpVariable:
+                if (inst.length >= 4)
+                {
+                    const uint32_t varId     = blob[inst.offset + 2];
+                    typeOfVar[varId]         = blob[inst.offset + 1];
+                    storageOfVar[varId]      = blob[inst.offset + 3];
+                }
+                break;
+            case kOpTypeInt:
+            case kOpTypeVector:
+            case kOpTypePointer:
+                if (inst.length >= 3)
+                {
+                    typeInstIndex[blob[inst.offset + 1]] = static_cast<uint32_t>(i);
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    // Identify the builtin input variables.
+    auto findBuiltinVar = [&](uint32_t builtin) -> uint32_t {
+        for (const auto &iter : builtinOfVar)
+        {
+            if (iter.second == builtin && storageOfVar[iter.first] == kStorageClassInput)
+            {
+                return iter.first;
+            }
+        }
+        return 0;
+    };
+
+    for (const auto &iter : builtinOfVar)
+    {
+        if (iter.second == kBuiltInNumWorkgroups && storageOfVar[iter.first] == kStorageClassInput)
+        {
+            result.usesNumWorkgroups = true;
+        }
+    }
+
+    const uint32_t globalIdVar  = findBuiltinVar(kBuiltInGlobalInvocationId);
+    const uint32_t workGroupVar = findBuiltinVar(kBuiltInWorkgroupId);
+    const uint32_t localIdVar   = findBuiltinVar(kBuiltInLocalInvocationId);
+    const uint32_t localIdxVar  = findBuiltinVar(kBuiltInLocalInvocationIndex);
+
+    if ((workGroupVar == 0 && localIdVar == 0 && localIdxVar == 0) || globalIdVar == 0)
+    {
+        // Nothing to remap, or nothing to remap from.
+        return result;
+    }
+
+    // Variables have pointer types; resolve the value type behind them.
+    const auto pointeeOf = [&](uint32_t typeId) -> uint32_t {
+        uint32_t resolved = typeId;
+        for (int depth = 0; depth < 4 && typeInstIndex.count(resolved) == 1; ++depth)
+        {
+            const SpirvInst &typeInst = insts[typeInstIndex.at(resolved)];
+            if (typeInst.opcode != kOpTypePointer || typeInst.length < 4)
+            {
+                break;
+            }
+            resolved = blob[typeInst.offset + 3];
+        }
+        return resolved;
+    };
+
+    // Derive the scalar and vector types from gl_GlobalInvocationID (expected: uvec3).
+    const auto globalIdTypeIter = typeInstIndex.find(pointeeOf(typeOfVar[globalIdVar]));
+    if (globalIdTypeIter == typeInstIndex.end())
+    {
+        result.emulationFailed = true;
+        return result;
+    }
+    const SpirvInst &vecInst = insts[globalIdTypeIter->second];
+    if (vecInst.opcode != kOpTypeVector || vecInst.length < 4 ||
+        blob[vecInst.offset + 3] != 3)
+    {
+        result.emulationFailed = true;
+        return result;
+    }
+    const uint32_t vecType = blob[vecInst.offset + 1];
+    const auto scalarTypeIter = typeInstIndex.find(blob[vecInst.offset + 2]);
+    if (scalarTypeIter == typeInstIndex.end())
+    {
+        result.emulationFailed = true;
+        return result;
+    }
+    const SpirvInst &intInst = insts[scalarTypeIter->second];
+    if (intInst.opcode != kOpTypeInt || intInst.length < 4 || blob[intInst.offset + 2] != 32 ||
+        blob[intInst.offset + 3] != 0)
+    {
+        result.emulationFailed = true;
+        return result;
+    }
+    const uint32_t scalarType = blob[intInst.offset + 1];
+
+    // The remapped builtins must use the same value types.
+    if ((workGroupVar != 0 && pointeeOf(typeOfVar[workGroupVar]) != vecType) ||
+        (localIdVar != 0 && pointeeOf(typeOfVar[localIdVar]) != vecType) ||
+        (localIdxVar != 0 && pointeeOf(typeOfVar[localIdxVar]) != scalarType))
+    {
+        result.emulationFailed = true;
+        return result;
+    }
+
+    // Allocate fresh <id>s for the injected instructions.
+    uint32_t nextId = blob[3];
+    const auto newId = [&nextId]() { return nextId++; };
+
+    const uint32_t cSizeX = newId();
+    const uint32_t cSizeY = newId();
+    const uint32_t cSizeZ = newId();
+    const uint32_t cSizeVec = newId();
+    std::unordered_map<uint32_t, uint32_t> remapVar;  // builtin var id -> private var id
+
+    // The remapped builtins may also be accessed component-wise through access chains on the
+    // input pointer.  Those chains need to be re-based onto the private variable, and their
+    // result types re-pointed at a Private-storage pointer type with the same pointee.  Collect
+    // the pointee types that need a Private pointer twin.
+    std::vector<uint32_t> accessChainPointees;
+    {
+        const auto isRemappedBuiltinVar = [&builtinOfVar](uint32_t varId) {
+            const auto iter = builtinOfVar.find(varId);
+            return iter != builtinOfVar.end() &&
+                   (iter->second == kBuiltInWorkgroupId ||
+                    iter->second == kBuiltInLocalInvocationId ||
+                    iter->second == kBuiltInLocalInvocationIndex);
+        };
+        for (const SpirvInst &inst : insts)
+        {
+            if (inst.opcode != kOpAccessChain && inst.opcode != kOpInBoundsAccessChain)
+            {
+                continue;
+            }
+            if (inst.length >= 4 && isRemappedBuiltinVar(blob[inst.offset + 3]))
+            {
+                accessChainPointees.push_back(pointeeOf(blob[inst.offset + 1]));
+            }
+        }
+    }
+
+    // Build the module-scope instructions (pointer types, constants and private variables).
+    std::vector<uint32_t> globals;
+    const auto emit = [&globals](uint32_t opcode, std::initializer_list<uint32_t> operands) {
+        globals.push_back((static_cast<uint32_t>(operands.size()) + 1) << 16 | opcode);
+        for (uint32_t operand : operands)
+        {
+            globals.push_back(operand);
+        }
+    };
+
+    // Private-storage pointer types for the remapped variables and access chains.
+    std::unordered_map<uint32_t, uint32_t> privatePtrOfType;  // pointee type -> private ptr type
+    privatePtrOfType.emplace(vecType, 0).first->second    = newId();
+    privatePtrOfType.emplace(scalarType, 0).first->second = newId();
+    for (uint32_t pointee : accessChainPointees)
+    {
+        privatePtrOfType.emplace(pointee, 0);
+    }
+    for (auto &iter : privatePtrOfType)
+    {
+        if (iter.second == 0)
+        {
+            iter.second = newId();
+        }
+    }
+    for (const auto &iter : privatePtrOfType)
+    {
+        emit(kOpTypePointer, {iter.second, kStorageClassPrivate, iter.first});
+    }
+
+    emit(kOpConstant, {scalarType, cSizeX, static_cast<uint32_t>(originalLocalSize[0])});
+    emit(kOpConstant, {scalarType, cSizeY, static_cast<uint32_t>(originalLocalSize[1])});
+    emit(kOpConstant, {scalarType, cSizeZ, static_cast<uint32_t>(originalLocalSize[2])});
+    emit(kOpConstantComposite, {vecType, cSizeVec, cSizeX, cSizeY, cSizeZ});
+
+    const bool needLocalId = localIdVar != 0 || localIdxVar != 0;
+    if (workGroupVar != 0)
+    {
+        const uint32_t var = newId();
+        remapVar[workGroupVar] = var;
+        emit(kOpVariable, {privatePtrOfType.at(vecType), var, kStorageClassPrivate});
+    }
+    if (localIdVar != 0)
+    {
+        const uint32_t var = newId();
+        remapVar[localIdVar] = var;
+        emit(kOpVariable, {privatePtrOfType.at(vecType), var, kStorageClassPrivate});
+    }
+    uint32_t cSizeXY = 0;
+    if (localIdxVar != 0)
+    {
+        const uint32_t var = newId();
+        remapVar[localIdxVar] = var;
+        emit(kOpVariable, {privatePtrOfType.at(scalarType), var, kStorageClassPrivate});
+
+        cSizeXY = newId();
+        emit(kOpConstant,
+             {scalarType, cSizeXY,
+              static_cast<uint32_t>(originalLocalSize[0] * originalLocalSize[1])});
+    }
+
+    // Build the per-entry-point computations.
+    struct EntryPointPatch
+    {
+        uint32_t insertOffset;       // Word offset to insert at.
+        std::vector<uint32_t> words;
+    };
+    std::vector<EntryPointPatch> patches;
+    bool foundFirstFunction = false;
+
+    for (size_t i = 0; i < insts.size(); ++i)
+    {
+        const SpirvInst &inst = insts[i];
+        if (inst.opcode != kOpFunction)
+        {
+            continue;
+        }
+        if (!foundFirstFunction)
+        {
+            // Module-scope instructions must precede the first function.
+            foundFirstFunction = true;
+            patches.push_back({inst.offset, std::move(globals)});
+        }
+
+        // Is this function a GLCompute entry point?
+        bool isComputeEntryPoint = false;
+        for (const SpirvInst &candidate : insts)
+        {
+            if (candidate.opcode != kOpEntryPoint)
+            {
+                continue;
+            }
+            if (blob[candidate.offset + 2] != blob[inst.offset + 2])
+            {
+                continue;
+            }
+            if (blob[candidate.offset + 1] == kExecutionModelGLCompute)
+            {
+                isComputeEntryPoint = true;
+            }
+            break;
+        }
+        if (!isComputeEntryPoint)
+        {
+            continue;
+        }
+
+        // Find the entry block: skip the function parameters, then the leading function-scope
+        // variables of the entry block, and insert the computation before the first real
+        // instruction.
+        size_t j = i + 1;
+        while (j < insts.size() && insts[j].opcode == kOpFunctionParameter)
+        {
+            ++j;
+        }
+        if (j >= insts.size() || insts[j].opcode != kOpLabel)
+        {
+            result.emulationFailed = true;
+            return result;
+        }
+        ++j;
+        while (j < insts.size() && insts[j].opcode == kOpVariable &&
+               blob[insts[j].offset + 3] == kStorageClassFunction)
+        {
+            ++j;
+        }
+        if (j >= insts.size())
+        {
+            result.emulationFailed = true;
+            return result;
+        }
+
+        EntryPointPatch patch;
+        patch.insertOffset = insts[j].offset;
+
+        const auto emitFn = [&patch](uint32_t opcode, std::initializer_list<uint32_t> operands) {
+            patch.words.push_back((static_cast<uint32_t>(operands.size()) + 1) << 16 | opcode);
+            for (uint32_t operand : operands)
+            {
+                patch.words.push_back(operand);
+            }
+        };
+
+        const uint32_t globalIdLoad = newId();
+        emitFn(kOpLoad, {vecType, globalIdLoad, globalIdVar});
+
+        if (workGroupVar != 0)
+        {
+            const uint32_t workGroupId = newId();
+            emitFn(kOpUDiv, {vecType, workGroupId, globalIdLoad, cSizeVec});
+            emitFn(kOpStore, {remapVar[workGroupVar], workGroupId});
+        }
+        if (needLocalId)
+        {
+            const uint32_t localId = newId();
+            emitFn(kOpUMod, {vecType, localId, globalIdLoad, cSizeVec});
+            if (localIdVar != 0)
+            {
+                emitFn(kOpStore, {remapVar[localIdVar], localId});
+            }
+            if (localIdxVar != 0)
+            {
+                const uint32_t localX = newId();
+                const uint32_t localY = newId();
+                const uint32_t localZ = newId();
+                const uint32_t scaledY = newId();
+                const uint32_t xyId    = newId();
+                const uint32_t scaledZ = newId();
+                const uint32_t indexId = newId();
+                emitFn(kOpCompositeExtract, {scalarType, localX, localId, 0});
+                emitFn(kOpCompositeExtract, {scalarType, localY, localId, 1});
+                emitFn(kOpCompositeExtract, {scalarType, localZ, localId, 2});
+                emitFn(kOpIMul, {scalarType, scaledY, localY, cSizeX});
+                emitFn(kOpIAdd, {scalarType, xyId, localX, scaledY});
+                emitFn(kOpIMul, {scalarType, scaledZ, localZ, cSizeXY});
+                emitFn(kOpIAdd, {scalarType, indexId, xyId, scaledZ});
+                emitFn(kOpStore, {remapVar[localIdxVar], indexId});
+            }
+        }
+        patches.push_back(std::move(patch));
+    }
+
+    if (!foundFirstFunction)
+    {
+        result.emulationFailed = true;
+        return result;
+    }
+
+    // Rebuild the module with the insertions and the OpLoad redirections.  The module header is
+    // copied verbatim first (with the <id> bound updated afterwards).
+    size_t insertedWords = 0;
+    for (const EntryPointPatch &patch : patches)
+    {
+        insertedWords += patch.words.size();
+    }
+    std::vector<uint32_t> out;
+    out.reserve(blob.size() + insertedWords);
+    out.insert(out.end(), blob.begin(), blob.begin() + kHeaderWords);
+
+    size_t patchIndex = 0;
+    std::sort(patches.begin(), patches.end(),
+              [](const EntryPointPatch &a, const EntryPointPatch &b) {
+                  return a.insertOffset < b.insertOffset;
+              });
+
+    for (const SpirvInst &inst : insts)
+    {
+        while (patchIndex < patches.size() && patches[patchIndex].insertOffset == inst.offset)
+        {
+            out.insert(out.end(), patches[patchIndex].words.begin(),
+                       patches[patchIndex].words.end());
+            ++patchIndex;
+        }
+        const size_t base = out.size();
+        out.insert(out.end(), blob.begin() + inst.offset,
+                   blob.begin() + inst.offset + inst.length);
+        if (inst.opcode == kOpLoad && inst.length >= 4)
+        {
+            const auto remapIter = remapVar.find(blob[inst.offset + 3]);
+            if (remapIter != remapVar.end())
+            {
+                out[base + 3] = remapIter->second;
+            }
+        }
+        else if ((inst.opcode == kOpAccessChain || inst.opcode == kOpInBoundsAccessChain) &&
+                 inst.length >= 4)
+        {
+            const auto remapIter = remapVar.find(blob[inst.offset + 3]);
+            if (remapIter != remapVar.end())
+            {
+                // Re-base the chain onto the private variable and re-type the result pointer.
+                out[base + 3] = remapIter->second;
+                const auto ptrIter = privatePtrOfType.find(pointeeOf(blob[inst.offset + 1]));
+                if (ptrIter != privatePtrOfType.end())
+                {
+                    out[base + 1] = ptrIter->second;
+                }
+            }
+        }
+    }
+
+    if (patchIndex != patches.size())
+    {
+        // A patch did not anchor to any instruction; the module would be invalid.
+        result.emulationFailed = true;
+        return result;
+    }
+
+    out[3] = nextId;  // Update the <id> bound in the header.
+    blob = std::move(out);
+    result.emulatedBuiltins = true;
+    return result;
 }
 
 class CompileTask final : public angle::Closure
@@ -250,6 +773,8 @@ angle::Result CompileTask::postTranslate()
     // declare, which would otherwise be rejected (or worse, crash) by the driver.
     if (mCompiledState->shaderType == ShaderType::Compute)
     {
+        const unsigned int sharedMemSize = sh::GetShaderSharedMemorySize(mCompilerHandle);
+
         // Desktop GL-style shader packs may omit the work group size declaration entirely.  The
         // translator then records (-1, -1, -1); default it to (1, 1, 1) like desktop GL.
         if (!mCompiledState->localSize.isDeclared())
@@ -337,18 +862,65 @@ angle::Result CompileTask::postTranslate()
                 << ") with dispatch group scaling.";
             AlwaysWarn(warnStream.str().c_str());
 
+            SpirvClampPatchResult patchResult;
             if (!mCompiledState->compiledBinary.empty())
             {
-                PatchSpirvLocalSize(mCompiledState->compiledBinary, mCompiledState->localSize);
+                patchResult = PatchSpirvForClampedLocalSize(
+                    mCompiledState->compiledBinary, originalLocalSize, mCompiledState->localSize);
+                if (patchResult.emulatedBuiltins)
+                {
+                    AlwaysWarn(
+                        "Compute shader compatibility: remapped gl_WorkGroupID, "
+                        "gl_LocalInvocationID and gl_LocalInvocationIndex to the declared work "
+                        "group geometry.");
+                }
+                if (patchResult.emulationFailed)
+                {
+                    AlwaysWarn(
+                        "Compute shader compatibility: could not remap work group builtins; "
+                        "gl_WorkGroupID / gl_LocalInvocationID reflect the clamped work group "
+                        "size.");
+                }
+                if (patchResult.usesNumWorkgroups)
+                {
+                    AlwaysWarn(
+                        "Compute shader compatibility: gl_NumWorkGroups reflects the scaled "
+                        "dispatch group counts.");
+                }
+            }
+
+            // A work group split across multiple hardware work groups cannot preserve shared
+            // memory semantics: barrier() only synchronizes invocations within a hardware work
+            // group, so cross-invocation data exchange through shared variables would read stale
+            // or undefined values.  Fail the compile instead of silently rendering garbage.
+            if (sharedMemSize > 0)
+            {
+                std::ostringstream sharedStream;
+                sharedStream
+                    << "\nCompute shader declares shared memory and a work group size ("
+                    << originalLocalSize[0] << ", " << originalLocalSize[1] << ", "
+                    << originalLocalSize[2] << ") exceeding the device limits (clamped to "
+                    << mCompiledState->localSize[0] << ", " << mCompiledState->localSize[1]
+                    << ", " << mCompiledState->localSize[2]
+                    << "); the logical work group would be split across hardware work "
+                       "groups, so shared memory and barrier semantics cannot be preserved.";
+                mInfoLog += sharedStream.str();
+                return angle::Result::Stop;
+            }
+            if (patchResult.hasControlBarrier)
+            {
+                AlwaysWarn(
+                    "Compute shader compatibility: the shader uses barrier() with a split work "
+                    "group; barrier only synchronizes invocations within a hardware work group "
+                    "and cross-invocation ordering is not preserved.");
             }
         }
-    }
 
-    unsigned int sharedMemSize = sh::GetShaderSharedMemorySize(mCompilerHandle);
-    if (sharedMemSize > mMaxComputeSharedMemory)
-    {
-        mInfoLog += "\nShared memory size exceeds GL_MAX_COMPUTE_SHARED_MEMORY_SIZE";
-        return angle::Result::Stop;
+        if (sharedMemSize > mMaxComputeSharedMemory)
+        {
+            mInfoLog += "\nShared memory size exceeds GL_MAX_COMPUTE_SHARED_MEMORY_SIZE";
+            return angle::Result::Stop;
+        }
     }
 
     bool substitutedTranslatedShader = false;

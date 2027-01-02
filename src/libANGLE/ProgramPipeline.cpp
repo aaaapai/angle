@@ -460,6 +460,12 @@ void ProgramPipeline::updateLinkedVaryings()
             computeExecutable->getLinkedOutputVaryings(ShaderType::Compute);
         mState.mExecutable->mLinkedInputVaryings[ShaderType::Compute] =
             computeExecutable->getLinkedInputVaryings(ShaderType::Compute);
+
+        // Carry the compute work group size (and its pre-clamp original) over to the pipeline's
+        // executable so dispatch group scaling works for program pipelines as well.
+        mState.mExecutable->mPod.computeShaderLocalSize = computeExecutable->mPod.computeShaderLocalSize;
+        mState.mExecutable->mPod.originalComputeLocalSize =
+            computeExecutable->mPod.originalComputeLocalSize;
     }
 }
 

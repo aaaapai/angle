@@ -1997,7 +1997,9 @@ void Program::linkShaders()
 
     if (isComputeShaderAttached)
     {
-        mState.mExecutable->mPod.computeShaderLocalSize = shaders[ShaderType::Compute]->localSize;
+        mState.mExecutable->mPod.computeShaderLocalSize    = shaders[ShaderType::Compute]->localSize;
+        mState.mExecutable->mPod.originalComputeLocalSize =
+            shaders[ShaderType::Compute]->originalLocalSize;
     }
     else
     {

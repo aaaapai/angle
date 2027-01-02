@@ -7577,12 +7577,14 @@ angle::Result ContextVk::dispatchCompute(const gl::Context *context,
                                          GLuint numGroupsZ)
 {
     // Emulate work group sizes that exceed the device limits: the frontend compatibility-clamps
-    // the shader's declared local size, so scale the group counts to preserve total coverage.
-    // gl_GlobalInvocationID remains contiguous; note that the hardware-provided gl_NumWorkGroups
-    // and remapped gl_WorkGroupID / gl_LocalInvocationID are approximations.
+    // the shader's declared local size, so scale the group counts to preserve total coverage, and
+    // the SPIR-V work group builtins are remapped to the declared geometry.  gl_GlobalInvocationID
+    // remains contiguous; note that the hardware-provided gl_NumWorkGroups reflects the scaled
+    // group counts.  The original size travels through ProgramExecutablePOD, which is preserved
+    // across program binary loads and program pipelines.
     GLuint groups[3] = {numGroupsX, numGroupsY, numGroupsZ};
     const sh::WorkGroupSize &originalLocalSize =
-        vk::GetImpl(mState.getProgramExecutable())->getOriginalComputeLocalSize();
+        mState.getProgramExecutable()->getOriginalComputeShaderLocalSize();
     const sh::WorkGroupSize &localSize = mState.getProgramExecutable()->getComputeShaderLocalSize();
     if (originalLocalSize.isDeclared() && localSize.isDeclared())
     {
