@@ -21,7 +21,10 @@ namespace vk
 namespace
 {
 constexpr bool kOutputVmaStatsString = false;
-constexpr VkDeviceSize kMaxBufferSuballocationGarbageSize = 15 * 1024 * 1024;  // was 15 MiB (origin: 64MiB)
+// When suballocation garbages is more than this, we may wait for GPU to finish and free up some
+// memory for allocation.  Upstream official is 64MB; lowered slightly to clean garbage a bit more
+// frequently.
+constexpr VkDeviceSize kMaxBufferSuballocationGarbageSize = 48 * 1024 * 1024;
 
 void InitializeSubmitInfo(VkSubmitInfo *submitInfo,
                           const PrimaryCommandBuffer &commandBuffer,

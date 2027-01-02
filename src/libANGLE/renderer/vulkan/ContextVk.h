@@ -246,8 +246,9 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     bool canUseMultiDrawArraysExt(const gl::Context *context,
                                   gl::PrimitiveMode mode,
                                   GLsizei drawcount) const;
-    // |perDrawBaseVertex| must be true when the emulated gl_BaseVertex uniform carries a different
-    // value for every draw, i.e. for multiDrawElementsBaseVertex.
+    // Whether the batched indexed multi-draw can be collapsed into a single
+    // vkCmdDrawMultiIndexedEXT.  Requires VK_EXT_multi_draw and the same shape constraints as
+    // |canBatchMultiDraw|.
     bool canUseMultiDrawExt(const gl::Context *context,
                             gl::PrimitiveMode mode,
                             gl::DrawElementsType type,
@@ -255,12 +256,23 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
                             const GLvoid *const *indices,
                             GLsizei drawcount,
                             bool perDrawBaseVertex) const;
+    // True when the sub-draws can all be emitted from one index buffer binding and one render
+    // pass state setup, i.e. every draw only needs a per-draw (index offset, count, base vertex)
+    // tuple.  Does not require VK_EXT_multi_draw.
+    bool canBatchMultiDraw(const gl::Context *context,
+                           gl::PrimitiveMode mode,
+                           gl::DrawElementsType type,
+                           const GLsizei *counts,
+                           const GLvoid *const *indices,
+                           GLsizei drawcount,
+                           bool perDrawBaseVertex) const;
     angle::Result multiDrawArraysExt(const gl::Context *context,
                                      gl::PrimitiveMode mode,
                                      const GLint *firsts,
                                      const GLsizei *counts,
                                      GLsizei drawcount);
-    // |baseVertices| may be null, in which case every draw uses a vertex offset of zero.
+    // Emits the batched indexed multi-draw as one vkCmdDrawMultiIndexedEXT per
+    // |maxMultiDrawCount| chunk.  Requires VK_EXT_multi_draw.
     angle::Result multiDrawElementsExt(const gl::Context *context,
                                        gl::PrimitiveMode mode,
                                        const GLsizei *counts,
@@ -268,6 +280,17 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
                                        const GLvoid *const *indices,
                                        GLsizei drawcount,
                                        const GLint *baseVertices);
+    // Emits one indexed draw per sub-draw (or per merged contiguous run) without requiring any
+    // multi-draw extension.  |baseVertices| may be null, in which case every draw uses a vertex
+    // offset of zero.  The index buffer is bound once at offset zero and per-draw byte offsets
+    // become firstIndex values, so the per-draw cost is one draw command without state rebinding.
+    angle::Result multiDrawElementsBatched(const gl::Context *context,
+                                           gl::PrimitiveMode mode,
+                                           const GLsizei *counts,
+                                           gl::DrawElementsType type,
+                                           const GLvoid *const *indices,
+                                           GLsizei drawcount,
+                                           const GLint *baseVertices);
 
 
     // Restores the index buffer state that setupIndexedDraw() normally prepares for a draw, for
@@ -1797,6 +1820,8 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     // The number of render passes since the last submission of all commands.
     VkDeviceSize mRenderPassCountSinceSubmit;
 
+    uint32_t mCommandsPendingSubmissionCount;
+
     // A mix of per-frame and per-run counters.
     angle::PerfMonitorCounterGroupsInfo mPerfMonitorCountersInfo;
     angle::PerfMonitorCounterGroups mPerfMonitorCounters;
@@ -1839,8 +1864,6 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     VulkanCacheStats mVulkanCacheStats;
 
     RangedSerialFactory mOutsideRenderPassSerialFactory;
-
-    uint32_t mCommandsPendingSubmissionCount;
 
     GraphicsDriverUniforms mGraphicsDriverUniforms;
 };

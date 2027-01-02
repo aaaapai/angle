@@ -11469,8 +11469,8 @@ void ImageHelper::pruneSupersededUpdatesForLevel(ContextVk *contextVk,
                                                  const gl::OwnerLevel level,
                                                  const PruneReason reason)
 {
-    constexpr VkDeviceSize kSubresourceUpdateSizeBeforePruning = 6 * 1024 * 1024;  // 6 MB
-    constexpr int kUpdateCountThreshold                        = 320;
+    constexpr VkDeviceSize kSubresourceUpdateSizeBeforePruning = 12 * 1024 * 1024;  // 12 MB
+    constexpr int kUpdateCountThreshold                        = 768;
     SubresourceUpdates *levelUpdates                           = getLevelUpdates(level);
     ASSERT(levelUpdates != nullptr);
 

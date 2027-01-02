@@ -10,6 +10,7 @@
 #include "libANGLE/renderer/vulkan/SurfaceVk.h"
 
 #include "common/debug.h"
+#include "common/platform_helpers.h"
 #include "common/span.h"
 #include "common/unsafe_buffers.h"
 #include "libANGLE/Context.h"
@@ -73,20 +74,6 @@ vk::PresentMode GetDesiredPresentMode(const std::vector<vk::PresentMode> &presen
 {
     ASSERT(!presentModes.empty());
 
-    // If v-sync is enabled, use FIFO, which throttles you to the display rate and is guaranteed to
-    // always be supported.
-    if (interval > 0)
-    {
-        return vk::PresentMode::FifoKHR;
-    }
-
-    // Otherwise, choose either of the following, if available, in order specified here:
-    //
-    // - Mailbox is similar to triple-buffering.
-    // - Immediate is similar to single-buffering.
-    //
-    // If neither is supported, we fallback to FIFO.
-
     bool mailboxAvailable   = false;
     bool immediateAvailable = false;
     bool sharedPresent      = false;
@@ -108,6 +95,26 @@ vk::PresentMode GetDesiredPresentMode(const std::vector<vk::PresentMode> &presen
                 break;
         }
     }
+
+    // If v-sync is enabled, presentation must stay synchronized to vertical blank and must never
+    // use Immediate (which may tear).  On Linux and Android prefer Mailbox when available: it is
+    // also tear-free, but unlike FIFO it does not block vkQueuePresentKHR/eglSwapBuffers for a
+    // full refresh interval.  CPU backpressure is preserved by throttleCPU().
+    if (interval > 0)
+    {
+        if ((IsLinux() || IsAndroid()) && mailboxAvailable)
+        {
+            return vk::PresentMode::MailboxKHR;
+        }
+        return vk::PresentMode::FifoKHR;
+    }
+
+    // Otherwise, choose either of the following, if available, in order specified here:
+    //
+    // - Mailbox is similar to triple-buffering.
+    // - Immediate is similar to single-buffering.
+    //
+    // If neither is supported, we fallback to FIFO.
 
     if (mailboxAvailable)
     {
@@ -3019,7 +3026,7 @@ angle::Result WindowSurfaceVk::throttleCPU(vk::ErrorContext *context,
     mSwapHistory.front()   = currentSubmitSerial;
     mSwapHistory.next();
 
-    /*if (swapSerial.valid() && !context->getRenderer()->hasQueueSerialFinished(swapSerial))
+    if (swapSerial.valid() && !context->getRenderer()->hasQueueSerialFinished(swapSerial))
     {
         // Make this call after unlocking the EGL lock.  Renderer::finishQueueSerial is necessarily
         // thread-safe because it can get called from any number of GL commands, which don't
@@ -3034,7 +3041,7 @@ angle::Result WindowSurfaceVk::throttleCPU(vk::ErrorContext *context,
                 ANGLE_UNUSED_VARIABLE(resultOut);
                 (void)context->getRenderer()->finishQueueSerial(context, swapSerial);
             });
-    }*/ // Should it throttle?
+    }
 
     return angle::Result::Continue;
 }

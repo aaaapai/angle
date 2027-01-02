@@ -54,18 +54,20 @@ namespace rx
 {
 namespace
 {
-// If the total size of copyBufferToImage commands in the outside command buffer reaches the
-// threshold below, the latter is flushed.
-static constexpr VkDeviceSize kMaxBufferToImageCopySize = 21 * 1024 * 1024;
-// If the number of render passes in a command buffer reaches the threshold below, it will be
-// flushed and submitted.
-static constexpr VkDeviceSize kMaxRenderPassCountPerCommandBuffer = 32;
-// The number of queueSerials we will reserve for outsideRenderPassCommands when we generate one for
-// RenderPassCommands.
-static constexpr size_t kMaxReservedOutsideRenderPassQueueSerials = 20;
-
 // Dumping the command stream is disabled by default.
 static constexpr bool kEnableCommandStreamDiagnostics = false;
+
+// If the total size of copyBufferToImage commands in the outside command buffer reaches the
+// threshold below, the latter is flushed.
+// Upstream official threshold is 64MB; lowered slightly so the outside command buffer is
+// flushed a bit more frequently.
+static constexpr VkDeviceSize kMaxBufferToImageCopySize = 48 * 1024 * 1024;
+// If the number of render passes in a command buffer reaches the threshold below, it will be
+// flushed and submitted.
+static constexpr VkDeviceSize kMaxRenderPassCountPerCommandBuffer = 96;
+// The number of queueSerials we will reserve for outsideRenderPassCommands when we generate one for
+// RenderPassCommands.
+static constexpr size_t kMaxReservedOutsideRenderPassQueueSerials = 15;
 
 // All glMemoryBarrier bits that related to texture usage
 static constexpr GLbitfield kWriteAfterAccessImageMemoryBarriers =
@@ -75,7 +77,7 @@ static constexpr GLbitfield kWriteAfterAccessMemoryBarriers =
 
 // The number of minimum commands in the command buffer to prefer submit at FBO boundary or
 // immediately submit when the device is idle after calling to flush.
-static constexpr size_t kMinCommandCountToSubmit = 80;
+static constexpr size_t kMinCommandCountToSubmit = 768;
 
 constexpr bool useVulkanSecondaryCommandBuffer()
 {
@@ -952,8 +954,8 @@ ContextVk::ContextVk(const gl::State &state, gl::ErrorSet *errorSet, vk::Rendere
       mTotalBufferToImageCopySize(0),
       mEstimatedPendingImageGarbageSize(0),
       mRenderPassCountSinceSubmit(0),
-      mShareGroupVk(vk::GetImpl(state.getShareGroup())),
       mCommandsPendingSubmissionCount(0),
+      mShareGroupVk(vk::GetImpl(state.getShareGroup())),
       mGraphicsDriverUniforms(renderer)
 {
     ANGLE_TRACE_EVENT0("gpu.angle", "ContextVk::ContextVk");
@@ -1912,15 +1914,6 @@ inline angle::Result ContextVk::setupDraw(const gl::Context *context,
         mGraphicsDirtyBits.set(DIRTY_BIT_DRIVER_UNIFORMS);
     }
 
-    if ((mRenderPassCommands->getCommandBuffer().getRenderPassWriteCommandCount() >
-                       mRenderer->getMinRenderPassWriteCommandCountToEarlySubmit()) &&
-        mCommandsPendingSubmissionCount > 0 && mImageWithTileMemory == nullptr)
-    {
-        ANGLE_TRY(
-            submitCommands(nullptr, nullptr, QueueSubmitReason::RenderPassCommandLimitReached));
-        mCommandsPendingSubmissionCount = 0;
-    }
-
     VertexArrayVk *vertexArrayVk = getVertexArray();
 
     if (vertexArrayVk->getStreamingVertexAttribsMask().any()) [[unlikely]]
@@ -1956,6 +1949,17 @@ inline angle::Result ContextVk::setupDraw(const gl::Context *context,
     if (executableVk->updateAndCheckDirtyUniforms()) [[likely]]
     {
         mGraphicsDirtyBits.set(DIRTY_BIT_UNIFORMS);
+    }
+
+    // Submit pending commands if the number of write-commands in the current render pass reaches a
+    // threshold to avoid delaying the submission too much.
+    if (ANGLE_UNLIKELY(mRenderPassCommands->getCommandBuffer().getRenderPassWriteCommandCount() >
+                       mRenderer->getMinRenderPassWriteCommandCountToEarlySubmit()) &&
+        mCommandsPendingSubmissionCount > 0 && mImageWithTileMemory == nullptr)
+    {
+        ANGLE_TRY(
+            submitCommands(nullptr, nullptr, QueueSubmitReason::RenderPassCommandLimitReached));
+        mCommandsPendingSubmissionCount = 0;
     }
 
     if (getFeatures().emulateTransformFeedback.enabled &&
@@ -4249,6 +4253,10 @@ angle::Result ContextVk::submitCommands(const vk::Semaphore *signalSemaphore,
 
     mTotalBufferToImageCopySize       = 0;
     mEstimatedPendingImageGarbageSize = 0;
+    // Reset submission-budget counters for every successful submitCommands call (including direct
+    // draw-time submissions from setupDraw that bypass flushAndSubmitCommandsImpl).
+    mRenderPassCountSinceSubmit     = 0;
+    mCommandsPendingSubmissionCount = 0;
 
     // If we have destroyed a lot of memory, also prune to ensure memory gets freed as soon as
     // possible. For example we may end here when game launches and uploads a lot of textures before
@@ -4553,7 +4561,37 @@ angle::Result ContextVk::multiDrawArrays(const gl::Context *context,
         return multiDrawArraysExt(context, mode, firsts, counts, drawcount);
     }
 
-    return rx::MultiDrawArraysGeneral(this, context, mode, firsts, counts, drawcount);
+    // Inlined MultiDrawArraysGeneral: the generic helper dispatches through the virtual
+    // ContextImpl interface once per sub-draw.  Calling the draw path directly from the
+    // concrete ContextVk instance removes that indirect call from the per-draw loop and keeps
+    // the uniform updates and no-op bookkeeping local.
+    gl::ProgramExecutable *executable = context->getState().getLinkedProgramExecutable(context);
+    const bool hasDrawID              = executable != nullptr && executable->hasDrawIDUniform();
+    bool anyDraw                      = false;
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        if (context->noopDraw(mode, counts[drawID]))
+        {
+            ANGLE_TRY(handleNoopDrawEvent());
+            continue;
+        }
+        if (hasDrawID)
+        {
+            executable->setDrawIDUniform(drawID);
+        }
+        ANGLE_TRY(drawArrays(context, mode, firsts[drawID], counts[drawID]));
+        gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], 1);
+        anyDraw = true;
+    }
+    if (hasDrawID)
+    {
+        executable->setDrawIDUniform(0);
+    }
+    if (!anyDraw)
+    {
+        ANGLE_TRY(handleNoopMultiDrawEvent());
+    }
+    return angle::Result::Continue;
 }
 
 bool ContextVk::canUseMultiDrawArraysExt(const gl::Context *context,
@@ -4642,8 +4680,35 @@ angle::Result ContextVk::multiDrawArraysInstanced(const gl::Context *context,
                                                   const GLsizei *instanceCounts,
                                                   GLsizei drawcount)
 {
-    return rx::MultiDrawArraysInstancedGeneral(this, context, mode, firsts, counts, instanceCounts,
-                                               drawcount);
+    // Inlined MultiDrawArraysInstancedGeneral; see multiDrawArrays() above.
+    gl::ProgramExecutable *executable = context->getState().getLinkedProgramExecutable(context);
+    const bool hasDrawID              = executable != nullptr && executable->hasDrawIDUniform();
+    bool anyDraw                      = false;
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        if (context->noopDrawInstanced(mode, counts[drawID], instanceCounts[drawID]))
+        {
+            ANGLE_TRY(handleNoopDrawEvent());
+            continue;
+        }
+        if (hasDrawID)
+        {
+            executable->setDrawIDUniform(drawID);
+        }
+        ANGLE_TRY(drawArraysInstanced(context, mode, firsts[drawID], counts[drawID],
+                                      instanceCounts[drawID]));
+        gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], instanceCounts[drawID]);
+        anyDraw = true;
+    }
+    if (hasDrawID)
+    {
+        executable->setDrawIDUniform(0);
+    }
+    if (!anyDraw)
+    {
+        ANGLE_TRY(handleNoopMultiDrawEvent());
+    }
+    return angle::Result::Continue;
 }
 
 angle::Result ContextVk::multiDrawArraysIndirect(const gl::Context *context,
@@ -4767,7 +4832,39 @@ angle::Result ContextVk::multiDrawElements(const gl::Context *context,
         return multiDrawElementsExt(context, mode, counts, type, indices, drawcount, nullptr);
     }
 
-    return rx::MultiDrawElementsGeneral(this, context, mode, counts, type, indices, drawcount);
+    if (canBatchMultiDraw(context, mode, type, counts, indices, drawcount, false)) [[likely]]
+    {
+        return multiDrawElementsBatched(context, mode, counts, type, indices, drawcount, nullptr);
+    }
+
+    // Inlined MultiDrawElementsGeneral; see multiDrawArrays() above.
+    gl::ProgramExecutable *executable = context->getState().getLinkedProgramExecutable(context);
+    const bool hasDrawID              = executable != nullptr && executable->hasDrawIDUniform();
+    bool anyDraw                      = false;
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        if (context->noopDraw(mode, counts[drawID]))
+        {
+            ANGLE_TRY(handleNoopDrawEvent());
+            continue;
+        }
+        if (hasDrawID)
+        {
+            executable->setDrawIDUniform(drawID);
+        }
+        ANGLE_TRY(drawElements(context, mode, counts[drawID], type, indices[drawID]));
+        gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], 1);
+        anyDraw = true;
+    }
+    if (hasDrawID)
+    {
+        executable->setDrawIDUniform(0);
+    }
+    if (!anyDraw)
+    {
+        ANGLE_TRY(handleNoopMultiDrawEvent());
+    }
+    return angle::Result::Continue;
 }
 
 angle::Result ContextVk::multiDrawElementsInstanced(const gl::Context *context,
@@ -4778,8 +4875,35 @@ angle::Result ContextVk::multiDrawElementsInstanced(const gl::Context *context,
                                                     const GLsizei *instanceCounts,
                                                     GLsizei drawcount)
 {
-    return rx::MultiDrawElementsInstancedGeneral(this, context, mode, counts, type, indices,
-                                                 instanceCounts, drawcount);
+    // Inlined MultiDrawElementsInstancedGeneral; see multiDrawArrays() above.
+    gl::ProgramExecutable *executable = context->getState().getLinkedProgramExecutable(context);
+    const bool hasDrawID              = executable != nullptr && executable->hasDrawIDUniform();
+    bool anyDraw                      = false;
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        if (context->noopDrawInstanced(mode, counts[drawID], instanceCounts[drawID]))
+        {
+            ANGLE_TRY(handleNoopDrawEvent());
+            continue;
+        }
+        if (hasDrawID)
+        {
+            executable->setDrawIDUniform(drawID);
+        }
+        ANGLE_TRY(drawElementsInstanced(context, mode, counts[drawID], type, indices[drawID],
+                                        instanceCounts[drawID]));
+        gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], instanceCounts[drawID]);
+        anyDraw = true;
+    }
+    if (hasDrawID)
+    {
+        executable->setDrawIDUniform(0);
+    }
+    if (!anyDraw)
+    {
+        ANGLE_TRY(handleNoopMultiDrawEvent());
+    }
+    return angle::Result::Continue;
 }
 
 bool ContextVk::canUseMultiDrawExt(const gl::Context *context,
@@ -4796,6 +4920,17 @@ bool ContextVk::canUseMultiDrawExt(const gl::Context *context,
         return false;
     }
 
+    return canBatchMultiDraw(context, mode, type, counts, indices, drawcount, perDrawBaseVertex);
+}
+
+bool ContextVk::canBatchMultiDraw(const gl::Context *context,
+                                  gl::PrimitiveMode mode,
+                                  gl::DrawElementsType type,
+                                  const GLsizei *counts,
+                                  const GLvoid *const *indices,
+                                  GLsizei drawcount,
+                                  bool perDrawBaseVertex) const
+{
     // A single draw is cheaper through the regular indexed path, and LineLoop requires index buffer
     // rewriting, which is incompatible with a single multi-draw command.
     if (drawcount <= 1 || mode == gl::PrimitiveMode::LineLoop) [[unlikely]]
@@ -4869,13 +5004,59 @@ angle::Result ContextVk::multiDrawElementsBaseVertex(const gl::Context *context,
                                                      GLsizei drawcount,
                                                      const GLint *baseVertices)
 {
+    // Prefer a single vkCmdDrawMultiIndexedEXT when the device exposes VK_EXT_multi_draw: it
+    // records all sub-draws in one command and avoids the per-draw command overhead.  Devices
+    // without the extension (or where the multi-draw cannot be expressed) fall back to the batched
+    // direct path, where consecutive sub-draws that are contiguous in the index buffer with the
+    // same base vertex are merged into one command.  An indirect buffer would have to be built and
+    // uploaded every call; that costs noticeably more CPU as well.
     if (canUseMultiDrawExt(context, mode, type, counts, indices, drawcount, true)) [[likely]]
     {
         return multiDrawElementsExt(context, mode, counts, type, indices, drawcount, baseVertices);
     }
 
-    return rx::MultiDrawElementsBaseVertexGeneral(this, context, mode, counts, type, indices,
-                                                  baseVertices, drawcount);
+    if (canBatchMultiDraw(context, mode, type, counts, indices, drawcount, true)) [[likely]]
+    {
+        return multiDrawElementsBatched(context, mode, counts, type, indices, drawcount,
+                                        baseVertices);
+    }
+
+    // Inlined MultiDrawElementsBaseVertexGeneral; see multiDrawArrays() above.
+    gl::ProgramExecutable *executable = context->getState().getLinkedProgramExecutable(context);
+    const bool hasDrawID  = executable != nullptr && executable->hasDrawIDUniform();
+    const bool hasBaseVert = executable != nullptr && executable->hasBaseVertexUniform();
+    ResetBaseVertexBaseInstance resetUniforms(executable, hasBaseVert, false);
+
+    bool anyDraw = false;
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        if (context->noopDraw(mode, counts[drawID]))
+        {
+            ANGLE_TRY(handleNoopDrawEvent());
+            continue;
+        }
+        if (hasDrawID)
+        {
+            executable->setDrawIDUniform(drawID);
+        }
+        if (hasBaseVert)
+        {
+            executable->setBaseVertexUniform(baseVertices[drawID]);
+        }
+        ANGLE_TRY(drawElementsBaseVertex(context, mode, counts[drawID], type, indices[drawID],
+                                         baseVertices[drawID]));
+        gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], 1);
+        anyDraw = true;
+    }
+    if (hasDrawID)
+    {
+        executable->setDrawIDUniform(0);
+    }
+    if (!anyDraw)
+    {
+        ANGLE_TRY(handleNoopMultiDrawEvent());
+    }
+    return angle::Result::Continue;
 }
 
 angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
@@ -4946,6 +5127,93 @@ angle::Result ContextVk::multiDrawElementsExt(const gl::Context *context,
         mRenderPassCommandBuffer->drawIndexedMulti(indexInfo, batchCount, 1, 0,
                                                    sizeof(VkMultiDrawIndexedInfoEXT));
     }
+
+    return angle::Result::Continue;
+}
+
+angle::Result ContextVk::multiDrawElementsBatched(const gl::Context *context,
+                                                  gl::PrimitiveMode mode,
+                                                  const GLsizei *counts,
+                                                  gl::DrawElementsType type,
+                                                  const GLvoid *const *indices,
+                                                  GLsizei drawcount,
+                                                  const GLint *baseVertices)
+{
+    VertexArrayVk *vertexArrayVk = getVertexArray();
+
+    if (type != mCurrentDrawElementsType) [[unlikely]]
+    {
+        mCurrentDrawElementsType = type;
+        ANGLE_TRY(onIndexBufferChange(nullptr));
+    }
+
+    // Every draw indexes the same element array buffer, so bind it once at offset 0 and encode
+    // the per-draw byte offsets as firstIndex values.  The generic per-draw fallback instead goes
+    // through drawElementsBaseVertex() every iteration, which rebinds the index buffer and
+    // re-runs the dirty-bit setup per sub-draw.
+    mCurrentIndexBufferOffset = 0;
+    mLastIndexBufferOffset    = nullptr;
+    mGraphicsDirtyBits.set(DIRTY_BIT_INDEX_BUFFER);
+    vertexArrayVk->updateCurrentElementArrayBuffer();
+    mCurrentIndexBuffer = vertexArrayVk->getCurrentElementArrayBuffer();
+    ASSERT(mCurrentIndexBuffer != nullptr);
+
+    ANGLE_TRY(setupDraw(context, mode, 0, 0, 0, 1, type, nullptr, mIndexedDirtyBitsMask));
+
+    const uint32_t indexShift = static_cast<uint32_t>(gl::log2(gl::GetDrawElementsTypeSize(type)));
+
+    // Adjacent sub-draws that are contiguous in the index buffer and share the same base vertex
+    // are the same GPU draw split at a CPU boundary; merge them into one command.  This is exact
+    // for independent primitives but changes strip/fan topology at the seam, so only Points,
+    // Lines and Triangles may merge.
+    const bool canMerge = mode == gl::PrimitiveMode::Points ||
+                          mode == gl::PrimitiveMode::Lines ||
+                          mode == gl::PrimitiveMode::Triangles;
+
+    uint32_t runFirstIndex = 0;
+    uint32_t runCount       = 0;
+    int32_t runVertexOffset = 0;
+
+    auto flushRun = [&]() {
+        if (runCount == 0)
+        {
+            return;
+        }
+        mRenderPassCommandBuffer->drawIndexedInstancedBaseVertexBaseInstance(runCount, 1,
+                                                                              runFirstIndex,
+                                                                              runVertexOffset, 0);
+        runCount = 0;
+    };
+
+    // Emit each valid sub-draw as a single indexed draw.  count <= 0 entries are no-ops and are
+    // skipped, matching the emulated loop (and the spec for draws with no primitives).
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        const GLsizei count = counts[drawID];
+        if (count <= 0)
+        {
+            continue;
+        }
+
+        const uint32_t firstIndex = static_cast<uint32_t>(
+            reinterpret_cast<uintptr_t>(indices[drawID]) >> indexShift);
+        const int32_t vertexOffset = baseVertices != nullptr ? baseVertices[drawID] : 0;
+
+        if (canMerge && runCount != 0 && vertexOffset == runVertexOffset &&
+            firstIndex == runFirstIndex + runCount &&
+            static_cast<uint64_t>(runCount) + static_cast<uint64_t>(count) <=
+                std::numeric_limits<uint32_t>::max())
+        {
+            runCount += static_cast<uint32_t>(count);
+            continue;
+        }
+
+        flushRun();
+        runFirstIndex   = firstIndex;
+        runCount        = static_cast<uint32_t>(count);
+        runVertexOffset = vertexOffset;
+    }
+    flushRun();
 
     return angle::Result::Continue;
 }
@@ -5089,8 +5357,43 @@ angle::Result ContextVk::multiDrawArraysInstancedBaseInstance(const gl::Context 
                                                               const GLuint *baseInstances,
                                                               GLsizei drawcount)
 {
-    return rx::MultiDrawArraysInstancedBaseInstanceGeneral(
-        this, context, mode, firsts, counts, instanceCounts, baseInstances, drawcount);
+    // Inlined MultiDrawArraysInstancedBaseInstanceGeneral; see multiDrawArrays() above.
+    gl::ProgramExecutable *executable = context->getState().getLinkedProgramExecutable(context);
+    const bool hasDrawID              = executable != nullptr && executable->hasDrawIDUniform();
+    const bool hasBaseInstance = executable != nullptr && executable->hasBaseInstanceUniform();
+    ResetBaseVertexBaseInstance resetUniforms(executable, false, hasBaseInstance);
+
+    bool anyDraw = false;
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        if (context->noopDrawInstanced(mode, counts[drawID], instanceCounts[drawID]))
+        {
+            ANGLE_TRY(handleNoopDrawEvent());
+            continue;
+        }
+        if (hasDrawID)
+        {
+            executable->setDrawIDUniform(drawID);
+        }
+        if (hasBaseInstance)
+        {
+            executable->setBaseInstanceUniform(baseInstances[drawID]);
+        }
+        ANGLE_TRY(drawArraysInstancedBaseInstance(context, mode, firsts[drawID], counts[drawID],
+                                                  instanceCounts[drawID],
+                                                  baseInstances[drawID]));
+        gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], instanceCounts[drawID]);
+        anyDraw = true;
+    }
+    if (hasDrawID)
+    {
+        executable->setDrawIDUniform(0);
+    }
+    if (!anyDraw)
+    {
+        ANGLE_TRY(handleNoopMultiDrawEvent());
+    }
+    return angle::Result::Continue;
 }
 
 angle::Result ContextVk::multiDrawElementsInstancedBaseVertexBaseInstance(
@@ -5104,9 +5407,48 @@ angle::Result ContextVk::multiDrawElementsInstancedBaseVertexBaseInstance(
     const GLuint *baseInstances,
     GLsizei drawcount)
 {
-    return rx::MultiDrawElementsInstancedBaseVertexBaseInstanceGeneral(
-        this, context, mode, counts, type, indices, instanceCounts, baseVertices, baseInstances,
-        drawcount);
+    // Inlined MultiDrawElementsInstancedBaseVertexBaseInstanceGeneral; see multiDrawArrays().
+    gl::ProgramExecutable *executable = context->getState().getLinkedProgramExecutable(context);
+    const bool hasDrawID              = executable != nullptr && executable->hasDrawIDUniform();
+    const bool hasBaseVertex = executable != nullptr && executable->hasBaseVertexUniform();
+    const bool hasBaseInstance = executable != nullptr && executable->hasBaseInstanceUniform();
+    ResetBaseVertexBaseInstance resetUniforms(executable, hasBaseVertex, hasBaseInstance);
+
+    bool anyDraw = false;
+    for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
+    {
+        if (context->noopDrawInstanced(mode, counts[drawID], instanceCounts[drawID]))
+        {
+            ANGLE_TRY(handleNoopDrawEvent());
+            continue;
+        }
+        if (hasDrawID)
+        {
+            executable->setDrawIDUniform(drawID);
+        }
+        if (hasBaseVertex)
+        {
+            executable->setBaseVertexUniform(baseVertices[drawID]);
+        }
+        if (hasBaseInstance)
+        {
+            executable->setBaseInstanceUniform(baseInstances[drawID]);
+        }
+        ANGLE_TRY(drawElementsInstancedBaseVertexBaseInstance(
+            context, mode, counts[drawID], type, indices[drawID], instanceCounts[drawID],
+            baseVertices[drawID], baseInstances[drawID]));
+        gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], instanceCounts[drawID]);
+        anyDraw = true;
+    }
+    if (hasDrawID)
+    {
+        executable->setDrawIDUniform(0);
+    }
+    if (!anyDraw)
+    {
+        ANGLE_TRY(handleNoopMultiDrawEvent());
+    }
+    return angle::Result::Continue;
 }
 
 angle::Result ContextVk::optimizeRenderPassForPresent(
@@ -8036,9 +8378,13 @@ angle::Result ContextVk::initImageAllocation(vk::ImageHelper *imageHelper,
         flags |= VK_MEMORY_PROPERTY_PROTECTED_BIT;
     }
 
+    // Do not block waiting on the GPU for garbage collection here: submit pending work so the
+    // garbage can be reclaimed once fences signal, and leave the synchronous finish to the OOM
+    // fallback path below if the allocation actually fails.
     if (hasExcessPendingGarbage()) [[unlikely]]
     {
-        ANGLE_TRY(finishInternal(QueueSubmitReason::OutOfMemory));
+        ANGLE_TRY(
+            flushAndSubmitCommands(nullptr, nullptr, QueueSubmitReason::ExcessivePendingGarbage));
     }
 
     // Get memory requirements for the allocation.
@@ -8956,9 +9302,6 @@ angle::Result ContextVk::flushCommandsAndEndRenderPassWithoutSubmit(RenderPassCl
     }
 
     flushDescriptorSetUpdates();
-    // Collect RefCountedEvent garbage before submitting to renderer
-    mRenderPassCommands->collectRefCountedEventsGarbage(
-        mRenderer, mShareGroupVk->getRefCountedEventsGarbageRecycler());
 
     // Save the queueSerial before calling flushRenderPassCommands, which may return a new
     // mRenderPassCommands
@@ -8995,6 +9338,11 @@ angle::Result ContextVk::flushCommandsAndEndRenderPassWithoutSubmit(RenderPassCl
     // flush.
     mCommandsPendingSubmissionCount +=
         mRenderPassCommands->getCommandBuffer().getRenderPassWriteCommandCount();
+
+    // Collect RefCountedEvent garbage right before flushing so that if any earlier step above
+    // fails, abandon() can still salvage mRefCountedEvents to be signaled later.
+    mRenderPassCommands->collectRefCountedEventsGarbage(
+        mRenderer, mShareGroupVk->getRefCountedEventsGarbageRecycler());
 
     ANGLE_TRY(mCommandState.flushRenderPassCommands(this, *renderPass, framebufferOverride,
                                                     &mRenderPassCommands));
