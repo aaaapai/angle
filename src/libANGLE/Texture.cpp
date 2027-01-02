@@ -2456,15 +2456,17 @@ bool Texture::isRenderable(const Context *context,
         return true;
     }
 
-    // Skip the renderability checks if it is set via glTexParameteri and current
-    // context is less than GLES3. Note that we should not skip the check if the
-    // texture is not renderable at all. Otherwise we would end up rendering to
-    // textures like compressed textures that are not really renderable.
-    if (context->getImplementation()
+    // Trust the backend's native texture caps for renderability.  The backend may expose a
+    // renderable fallback format for formats that the static GL format table marks as not
+    // renderable (e.g. RGB16_SNORM colortex targets emulated via RGBA32F on Vulkan), so the
+    // static table must not reject them.  Compressed or otherwise non-renderable formats have
+    // textureAttachment=false in the native caps and are still rejected.  Keep strict
+    // validation when requested so WebGL conformance is unaffected.
+    if (!mState.renderabilityValidation() &&
+        context->getImplementation()
             ->getNativeTextureCaps()
             .get(getAttachmentFormat(binding, imageIndex).info->sizedInternalFormat)
-            .textureAttachment &&
-        !mState.renderabilityValidation() && context->getClientVersion() < ES_3_0)
+            .textureAttachment)
     {
         return true;
     }
