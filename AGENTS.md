@@ -38,7 +38,7 @@
 优先只编译受影响文件，不做全量构建：
 
 ```bash
-clang++ -std=gnu++23 -fsyntax-only -fno-rtti -fno-exceptions \
+clang++ -std=gnu++23 -fsyntax-only -Weverything -fno-rtti -fno-exceptions \
   -DLIBANGLE_IMPLEMENTATION -DANGLE_ENABLE_VULKAN=1 -DANGLE_ENABLE_GLSL=1 \
   -DANGLE_ENABLE_ESSL=1 -DANGLE_VULKAN_ENABLED=1 -DANGLE_ENABLE_OPENGL=1 \
   -DUSE_ANGLE=1 -DANGLE_STATIC=0 \
@@ -52,6 +52,7 @@ clang++ -std=gnu++23 -fsyntax-only -fno-rtti -fno-exceptions \
 
 - **坑**：不要随手加 `-I src/libANGLE`、`-I src/common` 等子目录，否则其中的 `features.h` 会遮蔽系统 `<features.h>` 导致 glibc 头文件报错；只保留 `-I include -I src -I src/common/base` 和第三方路径即可。
 - Android 专属代码可用 NDK clang 做 `-fsyntax-only`；无完整 NDK/CMake 环境时在总结里明确说明验证范围。
+- **警告要修**：使用 `-Weverything` 检查，本次改动引入或触及的编译警告必须修复（优先改代码，不靠 `-Wno-*` 压制、不遗留），并在提交总结中说明处理结果。
 - 生成文件（`*_autogen.cpp`、静态 builtin 表等）不要手改，使用对应生成脚本（如 `scripts/run_code_generation.py`、`gen_builtin_symbols.py`）。
 
 ## 3. 工作方式（硬性要求）
@@ -59,7 +60,7 @@ clang++ -std=gnu++23 -fsyntax-only -fno-rtti -fno-exceptions \
 1. **抓主要矛盾，最小改动量**：只改与问题直接相关的文件，不做无关重构、不顺手格式化大段代码。
 2. **先定位再动手**：优先使用专用搜索/读文件工具；查历史提交只用 `git show <hash> -- <path>` 看相关 hunk，避免全量 diff 和全量编译。
 3. **速度与省上下文并重**：能 5 分钟内完成就压缩流程；为提速做的取舍要在回复里说明，做不到则说明原因。
-4. **改完才检测，然后提交**：先完成修改 → 做语法/静态检查 → 提交（不要每改一行都编译）。
+4. **改完才检测，然后提交**：先完成修改 → 用 `-Weverything` 做语法/静态检查并修掉本次涉及的警告 → 提交（不要每改一行都编译）。
 5. **每次交付必须总结**：
    - 改了什么、为什么；
    - 涉及哪些文件；
