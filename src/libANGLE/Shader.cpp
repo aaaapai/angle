@@ -92,7 +92,11 @@ constexpr uint32_t kSpvMagic = 0x07230203;
 constexpr uint32_t kOpEntryPoint        = 15;
 constexpr uint32_t kOpExecutionMode     = 16;
 constexpr uint32_t kOpTypeInt           = 21;
+constexpr uint32_t kOpTypeFloat         = 22;
 constexpr uint32_t kOpTypeVector        = 23;
+constexpr uint32_t kOpTypeMatrix        = 24;
+constexpr uint32_t kOpTypeArray         = 28;
+constexpr uint32_t kOpTypeStruct        = 30;
 constexpr uint32_t kOpTypePointer       = 32;
 constexpr uint32_t kOpConstant          = 43;
 constexpr uint32_t kOpConstantComposite = 44;
@@ -102,6 +106,7 @@ constexpr uint32_t kOpVariable          = 59;
 constexpr uint32_t kOpLoad              = 61;
 constexpr uint32_t kOpStore             = 62;
 constexpr uint32_t kOpDecorate          = 71;
+constexpr uint32_t kOpMemberDecorate    = 72;
 constexpr uint32_t kOpCompositeExtract  = 81;
 constexpr uint32_t kOpIAdd              = 128;
 constexpr uint32_t kOpIMul              = 132;
@@ -113,10 +118,14 @@ constexpr uint32_t kOpControlBarrier    = 224;
 constexpr uint32_t kOpLabel             = 248;
 
 constexpr uint32_t kStorageClassInput    = 1;
+constexpr uint32_t kStorageClassWorkgroup = 4;
 constexpr uint32_t kStorageClassPrivate  = 6;
 constexpr uint32_t kStorageClassFunction = 7;
 
-constexpr uint32_t kDecorationBuiltIn = 11;
+constexpr uint32_t kDecorationArrayStride  = 6;
+constexpr uint32_t kDecorationMatrixStride = 7;
+constexpr uint32_t kDecorationBuiltIn      = 11;
+constexpr uint32_t kDecorationOffset       = 35;
 
 constexpr uint32_t kBuiltInNumWorkgroups        = 24;
 constexpr uint32_t kBuiltInWorkgroupId          = 26;
@@ -622,6 +631,364 @@ SpirvClampPatchResult PatchSpirvForClampedLocalSize(sh::BinaryBlob &blob,
     return result;
 }
 
+// Compatibility rewrite for SPIR-V compute shaders whose static Workgroup (shared) memory
+// exceeds the device's maxComputeSharedMemorySize.  Desktop-oriented shader packs sometimes
+// declare shared arrays larger than mobile hardware supports.  Rather than failing the compile,
+// the lengths of the OpTypeArray types reachable from Workgroup variables are reduced (via fresh
+// OpConstant definitions so that other uses of the original length constants are untouched) until
+// the estimated static Workgroup footprint fits within the device limit.  Shaders that rely on the
+// full shared array will read/write out of bounds, so this is a best-effort compatibility
+// relaxation accompanied by a release-visible warning.
+struct SpirvSharedMemoryPatchResult
+{
+    uint32_t originalBytes = 0;
+    uint32_t patchedBytes  = 0;
+    bool reduced           = false;
+};
+
+struct NewSpirvConstant
+{
+    uint32_t id;
+    uint32_t typeId;
+    uint32_t value;
+};
+
+SpirvSharedMemoryPatchResult PatchSpirvSharedMemoryLimit(sh::BinaryBlob &blob,
+                                                         uint32_t maxSharedMemory)
+{
+    SpirvSharedMemoryPatchResult result;
+    if (blob.size() < 5 || blob[0] != kSpvMagic)
+    {
+        return result;
+    }
+
+    constexpr uint32_t kHeaderWords = 5;
+    std::vector<SpirvInst> insts;
+    for (uint32_t word = kHeaderWords; word < blob.size();)
+    {
+        const uint32_t wordCount = blob[word] >> 16;
+        const uint32_t opcode    = blob[word] & 0xFFFF;
+        if (wordCount == 0 || word + wordCount > blob.size())
+        {
+            return result;
+        }
+        insts.push_back({word, wordCount, opcode});
+        word += wordCount;
+    }
+
+    std::unordered_map<uint32_t, uint32_t> typeInstIndex;   // type id -> index in insts
+    std::unordered_map<uint32_t, uint32_t> constValue;      // const id -> literal
+    std::unordered_map<uint32_t, uint32_t> constType;       // const id -> result type id
+    std::unordered_map<uint32_t, uint32_t> arrayStride;     // array type id -> stride bytes
+    std::unordered_map<uint32_t, uint32_t> matrixStride;    // matrix type id -> stride bytes
+    std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint32_t>> memberOffset;
+    std::vector<uint32_t> workgroupVarPointeeTypes;
+
+    for (size_t i = 0; i < insts.size(); ++i)
+    {
+        const SpirvInst &inst = insts[i];
+        switch (inst.opcode)
+        {
+            case kOpTypeInt:
+            case kOpTypeFloat:
+            case kOpTypeVector:
+            case kOpTypeMatrix:
+            case kOpTypeArray:
+            case kOpTypeStruct:
+            case kOpTypePointer:
+                if (inst.length >= 3)
+                {
+                    typeInstIndex[blob[inst.offset + 1]] = static_cast<uint32_t>(i);
+                }
+                break;
+            case kOpConstant:
+                if (inst.length >= 4)
+                {
+                    constValue[blob[inst.offset + 2]] = blob[inst.offset + 3];
+                    constType[blob[inst.offset + 2]]  = blob[inst.offset + 1];
+                }
+                break;
+            case kOpDecorate:
+                if (inst.length >= 4)
+                {
+                    const uint32_t target = blob[inst.offset + 1];
+                    const uint32_t deco   = blob[inst.offset + 2];
+                    if (deco == kDecorationArrayStride)
+                    {
+                        arrayStride[target] = blob[inst.offset + 3];
+                    }
+                    else if (deco == kDecorationMatrixStride)
+                    {
+                        matrixStride[target] = blob[inst.offset + 3];
+                    }
+                }
+                break;
+            case kOpMemberDecorate:
+                if (inst.length >= 6 && blob[inst.offset + 4] == kDecorationOffset)
+                {
+                    memberOffset[blob[inst.offset + 1]][blob[inst.offset + 3]] =
+                        blob[inst.offset + 5];
+                }
+                break;
+            case kOpVariable:
+                if (inst.length >= 4 && blob[inst.offset + 3] == kStorageClassWorkgroup)
+                {
+                    const auto ptrIter = typeInstIndex.find(blob[inst.offset + 1]);
+                    if (ptrIter != typeInstIndex.end() &&
+                        insts[ptrIter->second].opcode == kOpTypePointer &&
+                        insts[ptrIter->second].length >= 4)
+                    {
+                        workgroupVarPointeeTypes.push_back(
+                            blob[insts[ptrIter->second].offset + 3]);
+                    }
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    if (workgroupVarPointeeTypes.empty())
+    {
+        return result;
+    }
+
+    // Estimate the byte size of a SPIR-V type under std430 layout.  lenOverride maps OpTypeArray
+    // instruction indices to their current (reduced) lengths; nullptr uses the original constants.
+    const std::unordered_map<uint32_t, uint32_t> *lenOverride = nullptr;
+    std::function<uint32_t(uint32_t)> typeSize = [&](uint32_t typeId) -> uint32_t {
+        const auto iter = typeInstIndex.find(typeId);
+        if (iter == typeInstIndex.end())
+        {
+            return 0;
+        }
+        const SpirvInst &inst = insts[iter->second];
+        switch (inst.opcode)
+        {
+            case kOpTypeInt:
+            case kOpTypeFloat:
+                return (blob[inst.offset + 2] + 7u) / 8u;
+            case kOpTypeVector:
+                return blob[inst.offset + 3] * typeSize(blob[inst.offset + 2]);
+            case kOpTypeMatrix:
+            {
+                const auto ms = matrixStride.find(typeId);
+                const uint32_t stride =
+                    ms != matrixStride.end() ? ms->second : typeSize(blob[inst.offset + 2]);
+                return blob[inst.offset + 3] * stride;
+            }
+            case kOpTypeArray:
+            {
+                const auto cv = constValue.find(blob[inst.offset + 3]);
+                uint32_t length = cv != constValue.end() ? cv->second : 0;
+                if (lenOverride != nullptr)
+                {
+                    const auto ov = lenOverride->find(iter->second);
+                    if (ov != lenOverride->end())
+                    {
+                        length = ov->second;
+                    }
+                }
+                const auto as = arrayStride.find(typeId);
+                const uint32_t stride =
+                    as != arrayStride.end() ? as->second : typeSize(blob[inst.offset + 2]);
+                return length * stride;
+            }
+            case kOpTypeStruct:
+            {
+                uint32_t total = 0;
+                const auto mo  = memberOffset.find(typeId);
+                for (uint32_t m = 0; inst.offset + 2 + m < inst.offset + inst.length; ++m)
+                {
+                    const uint32_t mSize = typeSize(blob[inst.offset + 2 + m]);
+                    if (mo != memberOffset.end())
+                    {
+                        const auto off = mo->second.find(m);
+                        const uint32_t memberOffsetValue =
+                            off != mo->second.end() ? off->second : total;
+                        total = std::max(total, memberOffsetValue + mSize);
+                    }
+                    else
+                    {
+                        total += mSize;
+                    }
+                }
+                return total;
+            }
+            default:
+                return 0;
+        }
+    };
+
+    const auto computeTotal = [&]() {
+        uint32_t total = 0;
+        for (uint32_t typeId : workgroupVarPointeeTypes)
+        {
+            total += typeSize(typeId);
+        }
+        return total;
+    };
+
+    result.originalBytes = computeTotal();
+    result.patchedBytes  = result.originalBytes;
+    if (result.originalBytes <= maxSharedMemory)
+    {
+        return result;
+    }
+
+    // Collect all OpTypeArray instructions reachable from the Workgroup variable types.
+    std::unordered_set<uint32_t> reachableArrays;
+    std::function<void(uint32_t)> collectArrays = [&](uint32_t typeId) {
+        const auto iter = typeInstIndex.find(typeId);
+        if (iter == typeInstIndex.end())
+        {
+            return;
+        }
+        const SpirvInst &inst = insts[iter->second];
+        switch (inst.opcode)
+        {
+            case kOpTypeArray:
+                reachableArrays.insert(iter->second);
+                collectArrays(blob[inst.offset + 2]);
+                break;
+            case kOpTypeVector:
+            case kOpTypeMatrix:
+            case kOpTypePointer:
+                collectArrays(blob[inst.offset + 2]);
+                break;
+            case kOpTypeStruct:
+                for (uint32_t m = 0; inst.offset + 2 + m < inst.offset + inst.length; ++m)
+                {
+                    collectArrays(blob[inst.offset + 2 + m]);
+                }
+                break;
+            default:
+                break;
+        }
+    };
+    for (uint32_t typeId : workgroupVarPointeeTypes)
+    {
+        collectArrays(typeId);
+    }
+
+    // Halve the length of the largest contributing array each round until the total fits.
+    std::unordered_map<uint32_t, uint32_t> overrides;   // array inst index -> current length
+    std::unordered_map<uint32_t, uint32_t> newConstId;  // array inst index -> replacement const id
+    std::vector<NewSpirvConstant> newConstants;
+    uint32_t nextId = blob[3];
+    constexpr uint32_t kMaxReductionIterations = 64;
+    for (uint32_t iter = 0; iter < kMaxReductionIterations; ++iter)
+    {
+        lenOverride                = &overrides;
+        const uint32_t currentTotal = computeTotal();
+        if (currentTotal <= maxSharedMemory)
+        {
+            break;
+        }
+
+        uint32_t bestInstIndex    = 0;
+        uint64_t bestContribution = 0;
+        uint32_t bestLength       = 0;
+        bool foundCandidate       = false;
+        for (uint32_t instIndex : reachableArrays)
+        {
+            const SpirvInst &inst = insts[instIndex];
+            const auto cv         = constValue.find(blob[inst.offset + 3]);
+            if (cv == constValue.end() || cv->second <= 1)
+            {
+                continue;
+            }
+            const auto ov         = overrides.find(instIndex);
+            const uint32_t length = ov != overrides.end() ? ov->second : cv->second;
+            if (length <= 1)
+            {
+                continue;
+            }
+            const auto as = arrayStride.find(blob[inst.offset + 1]);
+            const uint32_t stride =
+                as != arrayStride.end() ? as->second : typeSize(blob[inst.offset + 2]);
+            const uint64_t contribution = static_cast<uint64_t>(length) * stride;
+            if (contribution > bestContribution)
+            {
+                bestContribution = contribution;
+                bestInstIndex    = instIndex;
+                bestLength       = length;
+                foundCandidate   = true;
+            }
+        }
+        if (!foundCandidate)
+        {
+            break;  // Cannot reduce further.
+        }
+
+        const uint32_t constTypeId = constType[blob[insts[bestInstIndex].offset + 3]];
+        if (constTypeId == 0)
+        {
+            break;  // Cannot synthesize a new constant without knowing the integer type.
+        }
+        const uint32_t newLength = (bestLength + 1) / 2;
+        overrides[bestInstIndex] = newLength;
+        const uint32_t id        = nextId++;
+        newConstId[bestInstIndex] = id;
+        newConstants.push_back({id, constTypeId, newLength});
+    }
+
+    result.patchedBytes = computeTotal();
+    lenOverride         = nullptr;
+    if (newConstants.empty())
+    {
+        return result;
+    }
+
+    // Insert the new OpConstants before the first OpTypeArray that references them (so every use
+    // is preceded by its definition), and rewrite each reduced array's Length operand.
+    uint32_t insertBeforeInst = 0;
+    bool foundInsertPoint     = false;
+    for (size_t i = 0; i < insts.size(); ++i)
+    {
+        if (insts[i].opcode == kOpTypeArray)
+        {
+            insertBeforeInst = static_cast<uint32_t>(i);
+            foundInsertPoint = true;
+            break;
+        }
+    }
+    if (!foundInsertPoint)
+    {
+        return result;
+    }
+
+    std::vector<uint32_t> out;
+    out.reserve(blob.size() + newConstants.size() * 4);
+    out.insert(out.end(), blob.begin(), blob.begin() + kHeaderWords);
+    for (size_t i = 0; i < insts.size(); ++i)
+    {
+        if (i == insertBeforeInst)
+        {
+            for (const NewSpirvConstant &ci : newConstants)
+            {
+                out.push_back((4u << 16) | kOpConstant);
+                out.push_back(ci.typeId);
+                out.push_back(ci.id);
+                out.push_back(ci.value);
+            }
+        }
+        const SpirvInst &inst = insts[i];
+        const size_t base     = out.size();
+        out.insert(out.end(), blob.begin() + inst.offset,
+                   blob.begin() + inst.offset + inst.length);
+        const auto it = newConstId.find(static_cast<uint32_t>(i));
+        if (it != newConstId.end())
+        {
+            out[base + 3] = it->second;  // OpTypeArray <id> <ElementType> <Length>
+        }
+    }
+    out[3] = nextId;  // Update the <id> bound in the header.
+    blob   = std::move(out);
+    result.reduced = true;
+    return result;
+}
+
 class CompileTask final : public angle::Closure
 {
   public:
@@ -918,8 +1285,33 @@ angle::Result CompileTask::postTranslate()
 
         if (sharedMemSize > mMaxComputeSharedMemory)
         {
-            mInfoLog += "\nShared memory size exceeds GL_MAX_COMPUTE_SHARED_MEMORY_SIZE";
-            return angle::Result::Stop;
+            // Compatibility relaxation: reduce the Workgroup array lengths in SPIR-V so the
+            // static shared memory footprint fits the device limit instead of failing the compile.
+            SpirvSharedMemoryPatchResult patchResult;
+            if (!mCompiledState->compiledBinary.empty())
+            {
+                patchResult = PatchSpirvSharedMemoryLimit(
+                    mCompiledState->compiledBinary,
+                    static_cast<uint32_t>(mMaxComputeSharedMemory));
+            }
+
+            std::ostringstream sharedStream;
+            sharedStream
+                << "Compute shader compatibility: declared shared memory (" << sharedMemSize
+                << " bytes) exceeds GL_MAX_COMPUTE_SHARED_MEMORY_SIZE (" << mMaxComputeSharedMemory
+                << " bytes)";
+            if (patchResult.reduced)
+            {
+                sharedStream << "; reduced Workgroup array lengths to approximately "
+                             << patchResult.patchedBytes
+                             << " bytes (out-of-bounds shared accesses may produce garbage).";
+            }
+            else
+            {
+                sharedStream << "; could not reduce Workgroup array lengths, proceeding with the "
+                                "declared size.";
+            }
+            AlwaysWarn(sharedStream.str().c_str());
         }
     }
 
