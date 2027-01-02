@@ -4,14 +4,13 @@
 
 ## 1. 项目概览
 
-- **项目**：ANGLE（Almost Native Graphics Layer Engine）定制 fork，仓库路径 `/home/aaaapai/项目/angle/angle`。
+- **项目**：ANGLE（Almost Native Graphics Layer Engine）定制 fork
 - **主要用途**：在 Android/Linux/iOS 上为 Minecraft/启动器场景提供 Vulkan/GL/Metal 后端兼容性与性能优化。
 - **语言/工具链**：C++23（部分脚本 Python 3 / Bash 3.2 兼容），Clang（Android NDK / LLVM libc++ / 系统 libc++ 均可能用到）。
 - **构建体系**：已从 gclient + GN 迁移为 CMake，生成器为 `scripts/gen_cmake.py`（从 GN 定义与 `args.gn` 属性生成 `CMakeLists.txt`）。
-- **当前主要分支**：`feat/cmake_build`（当前工作分支）；`main`/`develop` 为演进/上游合并线，另有多条 `feat/*` 专题分支。改动前先确认分支，不要跨分支乱 cherry-pick。
-- **有意的 fork 行为（不要当 bug 改回去）**：
-  - `src/libANGLE/Display.cpp` 默认后端保持“只要编译了 Vulkan 就优先 Vulkan”。
-  - 宽松校验/兼容补丁（FBO 完备性警告继续、纹理完备性与 shader 编译容错、GLES fallback 等）是为实际设备兼容保留的。
+- **分支模型（因兼容改动而分叉）**：`feat/cmake_build`（当前工作分支）只管 CMake 构建；兼容性改动集中在 `feat/vulkan_caps_compat` 分支，另有 `feat/vulkan_submission`、`feat/gl_hotpath`、`feat/perf_tracker`、`feat/frontend_compat` 等专题分支，各自独立演进，不要跨分支乱 cherry-pick 或混改。
+- **兼容性归属（不要当 bug 改回去或随意跨分支扩散）**：
+  - 兼容补丁（设备兼容放宽、宽松校验、纹理/FBO 完备性容错、GLES fallback、Adreno 619 阴影 workaround 等）由 `feat/vulkan_caps_compat` 引入，当前 `feat/cmake_build` 分支不应混入或回滚它们；确需移植先与用户确认。
   - perf_tracker / ReleaseBenchmark 性能追踪在 `feat/perf_tracker` 专题分支开发，当前 `feat/cmake_build` 基线已移除相关代码（`ba429e8031`），不要误加回。
 
 ## 2. 构建与验证命令（优先靠前使用）
@@ -32,7 +31,7 @@
   ```bash
   python3 scripts/gen_cmake.py --platform android --arch arm64 --mode release --out build/CMakeLists.txt
   ```
-- NDK 默认路径：`/home/aaaapai/项目/OpenJDK-Builder/android-ndk`（可用 `NDK_ROOT` 覆盖）。本地默认 `JOBS=nproc+2`。
+- NDK 默认路径：`/usr/local/lib/android/sdk/ndk`（可用 `NDK_ROOT` 覆盖）。本地默认 `JOBS=nproc+2`。
 
 ### 2.2 快速语法检查（本地无完整构建环境时）
 
@@ -83,7 +82,7 @@ clang++ -std=gnu++23 -fsyntax-only -fno-rtti -fno-exceptions \
 - **声明与实现同步**：跨分支 cherry-pick/合并后要检查头文件常量名与成员声明。曾出现 `CommandQueue.cpp` 仍用旧常量名、`ContextVk.h` 丢掉 `mRenderPassBatchBudget` 导致编译失败。
 - **限额语义**：`CommandQueue` 使用 `kDefaultInFlightCommandsLimit` / `kDefaultMaxFinishedCommandsLimit`；自适应预算从 1 开始翻倍至 `kMaxRenderPassBatchBudget`（4），改动前先看头文件定义。
 - **CMake 改动联动**：改 `gen_cmake.py` 参数或模式时同步 `local_build.bash` 和 `.github/workflows/build-cmake.yml` 的输入/分支逻辑。
-- **兼容改动不能误回滚**：性能改动避免一次混改多个变量；涉及设备兼容（如 Adreno 619 阴影相关 workaround）时保留窄范围条件，不要扩大成全局放宽。
+- **兼容改动按分支隔离**：兼容性问题/补丁属于 `feat/vulkan_caps_compat`，在 `feat/cmake_build` 等其它分支不要自行引入、回滚或扩大成全局放宽；性能改动避免一次混改多个变量，`feat/vulkan_caps_compat` 内的设备 workaround 保持窄范围条件。
 - **上游合并**：合并 google/angle 时保留本地兼容补丁与 CMake 构建链路，冲突解决后必须跑语法检查并记录取舍。
 
 ## 6. 边界
