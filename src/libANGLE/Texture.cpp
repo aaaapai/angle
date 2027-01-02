@@ -9,6 +9,7 @@
 #include "libANGLE/Texture.h"
 #include "common/unsafe_buffers.h"
 
+#include "common/log_utils.h"
 #include "common/mathutil.h"
 #include "common/utilities.h"
 #include "libANGLE/Config.h"
@@ -2011,7 +2012,18 @@ angle::Result Texture::setStorageMultisample(Context *context,
 
     // Potentially adjust "samples" to a supported value
     const TextureCaps &formatCaps = context->getTextureCaps().get(internalFormat);
-    GLsizei samples               = formatCaps.sampleCounts.getNearestSamples(samplesIn);
+    GLsizei samples               = static_cast<GLsizei>(
+        formatCaps.sampleCounts.getNearestSamples(static_cast<GLuint>(samplesIn)));
+    if (samples == 0 && samplesIn > 0)
+    {
+        // Adreno compatibility: fall back to the largest supported sample count instead of
+        // leaving a multisample texture with zero samples when the requested count is unsupported.
+        const GLuint maxSamples = formatCaps.sampleCounts.getMaxSamples();
+        samples = maxSamples > 0 ? static_cast<GLsizei>(maxSamples) : 1;
+        ALWAYS_WARN_ONCE("Texture::setStorageMultisample: requested samples "
+                         << samplesIn << " is unsupported for format 0x" << std::hex
+                         << internalFormat << std::dec << "; clamping to " << samples);
+    }
 
     mState.mImmutableFormat = true;
     mState.mImmutableLevels = static_cast<GLuint>(1);
