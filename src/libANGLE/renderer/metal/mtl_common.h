@@ -176,10 +176,12 @@ constexpr uint32_t kUBOArgumentBufferBindingIndex = kTransformFeedbackBindingInd
 // Binding index start for SSBOs.
 constexpr uint32_t kSSBOBindingIndexStart = kUBOArgumentBufferBindingIndex + 1;
 constexpr uint32_t kMaxShaderSSBOs        = kMaxShaderBuffers - kSSBOBindingIndexStart;
-// Emulated atomic counter buffers are bound through a single storage buffer at the last SSBO
-// slot, so that slot is not advertised as a user SSBO binding.
+// The last two SSBO slots are reserved for emulated atomic counters and the SSBO length array
+// backing array.length(). The remaining slots are user SSBO bindings.
 constexpr uint32_t kAtomicCounterBindingIndex = kSSBOBindingIndexStart + kMaxShaderSSBOs - 1;
-constexpr uint32_t kMaxShaderStorageBuffers   = kMaxShaderSSBOs - 1;
+constexpr uint32_t kSSBOLengthBindingIndex    = kAtomicCounterBindingIndex - 1;
+constexpr uint32_t kMaxShaderStorageBuffers   = kMaxShaderSSBOs - 2;
+static_assert(kMaxShaderStorageBuffers >= 4, "ES 3.1 requires at least four SSBO bindings");
 
 constexpr uint32_t kStencilMaskAll = 0xff;  // Only 8 bits stencil is supported
 

@@ -72,6 +72,8 @@ class DriverUniform
     TIntermTyped *getSwapXY() const;
     TIntermTyped *getBaseInstance() const;
     TIntermTyped *getAdvancedBlendEquation() const;
+    TIntermTyped *getDualSourceBlend() const;
+    TIntermTyped *getBlendColor() const;
     TIntermTyped *getNumSamples() const;
     TIntermTyped *getClipDistancesEnabled() const;
     TIntermTyped *getLastPreRasterizationStage() const;
