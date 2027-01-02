@@ -996,6 +996,9 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     void addToPendingImageGarbage(vk::ResourceUse use, VkDeviceSize size);
 
     bool hasExcessPendingGarbage() const;
+    // True once half of the pending-garbage budget is spent; switches submission thresholds to
+    // the conservative set (see ContextVk.cpp aggressive constants).
+    bool isGarbageBudgetHalfSpent() const;
 
     angle::Result onFrameBoundary(const gl::Context *contextGL);
 
