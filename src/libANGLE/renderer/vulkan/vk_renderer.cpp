@@ -6581,7 +6581,7 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
 
     // The number of minimum write commands in the command buffer to trigger one submission of
     // pending commands at draw call time
-    mMinRPWriteCommandCountToEarlySubmit = isARMProprietary ? 96 : 768;
+    mMinRPWriteCommandCountToEarlySubmit = 96;
 
     // In order to support immutable samplers tied to external formats, we need to overallocate
     // descriptor counts for such immutable samplers

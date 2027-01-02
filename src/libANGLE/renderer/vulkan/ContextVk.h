@@ -280,10 +280,10 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
                                        const GLvoid *const *indices,
                                        GLsizei drawcount,
                                        const GLint *baseVertices);
-    // Emits one indexed draw per sub-draw (or per merged contiguous run) without requiring any
-    // multi-draw extension.  |baseVertices| may be null, in which case every draw uses a vertex
-    // offset of zero.  The index buffer is bound once at offset zero and per-draw byte offsets
-    // become firstIndex values, so the per-draw cost is one draw command without state rebinding.
+    // Emits one indexed draw per sub-draw without requiring any multi-draw extension.
+    // |baseVertices| may be null, in which case every draw uses a vertex offset of zero.  The index
+    // buffer is bound once at offset zero and per-draw byte offsets become firstIndex values, so the
+    // per-draw cost is one draw command without state rebinding.
     angle::Result multiDrawElementsBatched(const gl::Context *context,
                                            gl::PrimitiveMode mode,
                                            const GLsizei *counts,

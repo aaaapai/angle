@@ -5027,9 +5027,9 @@ angle::Result ContextVk::multiDrawElementsBaseVertex(const gl::Context *context,
     // Prefer a single vkCmdDrawMultiIndexedEXT when the device exposes VK_EXT_multi_draw: it
     // records all sub-draws in one command and avoids the per-draw command overhead.  Devices
     // without the extension (or where the multi-draw cannot be expressed) fall back to the batched
-    // direct path, where consecutive sub-draws that are contiguous in the index buffer with the
-    // same base vertex are merged into one command.  An indirect buffer would have to be built and
-    // uploaded every call; that costs noticeably more CPU as well.
+    // direct path, which binds the index buffer once and emits one command per sub-draw.  An
+    // indirect buffer would have to be built and uploaded every call; that costs noticeably more
+    // CPU as well.
     if (canUseMultiDrawExt(context, mode, type, counts, indices, drawcount, true)) [[likely]]
     {
         return multiDrawElementsExt(context, mode, counts, type, indices, drawcount, baseVertices);
@@ -5182,36 +5182,15 @@ angle::Result ContextVk::multiDrawElementsBatched(const gl::Context *context,
 
     const uint32_t indexShift = static_cast<uint32_t>(gl::log2(gl::GetDrawElementsTypeSize(type)));
 
-    // Adjacent sub-draws that are contiguous in the index buffer and share the same base vertex
-    // are the same GPU draw split at a CPU boundary; merge them into one command.  This is exact
-    // for independent primitives but changes strip/fan topology at the seam, so only Points,
-    // Lines and Triangles may merge.
-    const bool canMerge = mode == gl::PrimitiveMode::Points ||
-                          mode == gl::PrimitiveMode::Lines ||
-                          mode == gl::PrimitiveMode::Triangles;
-
-    uint32_t runFirstIndex = 0;
-    uint32_t runCount       = 0;
-    int32_t runVertexOffset = 0;
-
-    auto flushRun = [&]() {
-        if (runCount == 0)
-        {
-            return;
-        }
-        mRenderPassCommandBuffer->drawIndexedInstancedBaseVertexBaseInstance(runCount, 1,
-                                                                              runFirstIndex,
-                                                                              runVertexOffset, 0);
-        runCount = 0;
-    };
-
-    // Emit each valid sub-draw as a single indexed draw.  count <= 0 entries are no-ops and are
-    // skipped, matching the emulated loop (and the spec for draws with no primitives).
+    // Emit one indexed draw per valid sub-draw.  Merging adjacent sub-draws is intentionally not
+    // done: counts that are not multiples of the primitive vertex count would change which indices
+    // form each primitive, violating the emulated multi-draw semantics.
+    bool anyDraw = false;
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
-        const GLsizei count = counts[drawID];
-        if (count <= 0)
+        if (context->noopDraw(mode, counts[drawID]))
         {
+            ANGLE_TRY(handleNoopDrawEvent());
             continue;
         }
 
@@ -5219,21 +5198,16 @@ angle::Result ContextVk::multiDrawElementsBatched(const gl::Context *context,
             reinterpret_cast<uintptr_t>(indices[drawID]) >> indexShift);
         const int32_t vertexOffset = baseVertices != nullptr ? baseVertices[drawID] : 0;
 
-        if (canMerge && runCount != 0 && vertexOffset == runVertexOffset &&
-            firstIndex == runFirstIndex + runCount &&
-            static_cast<uint64_t>(runCount) + static_cast<uint64_t>(count) <=
-                std::numeric_limits<uint32_t>::max())
-        {
-            runCount += static_cast<uint32_t>(count);
-            continue;
-        }
-
-        flushRun();
-        runFirstIndex   = firstIndex;
-        runCount        = static_cast<uint32_t>(count);
-        runVertexOffset = vertexOffset;
+        mRenderPassCommandBuffer->drawIndexedInstancedBaseVertexBaseInstance(
+            counts[drawID], 1, firstIndex, vertexOffset, 0);
+        gl::MarkTransformFeedbackBufferUsage(context, counts[drawID], 1);
+        gl::MarkShaderStorageUsage(context);
+        anyDraw = true;
     }
-    flushRun();
+    if (!anyDraw)
+    {
+        ANGLE_TRY(handleNoopMultiDrawEvent());
+    }
 
     return angle::Result::Continue;
 }

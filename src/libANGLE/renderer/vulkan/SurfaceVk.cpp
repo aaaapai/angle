@@ -9,6 +9,8 @@
 
 #include "libANGLE/renderer/vulkan/SurfaceVk.h"
 
+#include <cstdlib>
+
 #include "common/debug.h"
 #include "common/platform_helpers.h"
 #include "common/span.h"
@@ -96,13 +98,15 @@ vk::PresentMode GetDesiredPresentMode(const std::vector<vk::PresentMode> &presen
         }
     }
 
-    // If v-sync is enabled, presentation must stay synchronized to vertical blank and must never
-    // use Immediate (which may tear).  On Linux and Android prefer Mailbox when available: it is
-    // also tear-free, but unlike FIFO it does not block vkQueuePresentKHR/eglSwapBuffers for a
-    // full refresh interval.  CPU backpressure is preserved by throttleCPU().
+    // If v-sync is enabled, use FIFO by default: it throttles to the display rate, provides
+    // natural backpressure (vkQueuePresentKHR blocks until vblank), and is guaranteed to be
+    // supported.  Mailbox does not block on vblank, so without display-paced backpressure it can
+    // let the CPU/GPU run ahead and increase power usage; it is available only behind an explicit
+    // opt-in switch for Linux/Android experiments.
     if (interval > 0)
     {
-        if ((IsLinux() || IsAndroid()) && mailboxAvailable)
+        if ((IsLinux() || IsAndroid()) && mailboxAvailable &&
+            std::getenv("ANGLE_VULKAN_PREFER_MAILBOX_WITH_VSYNC") != nullptr)
         {
             return vk::PresentMode::MailboxKHR;
         }
@@ -3026,7 +3030,11 @@ angle::Result WindowSurfaceVk::throttleCPU(vk::ErrorContext *context,
     mSwapHistory.front()   = currentSubmitSerial;
     mSwapHistory.next();
 
-    if (swapSerial.valid() && !context->getRenderer()->hasQueueSerialFinished(swapSerial))
+    // NOTE: The finishQueueSerial tail call below is intentionally left disabled, matching
+    // upstream.  Upstream commented it out because it waits on a queue serial (not vblank),
+    // which can throttle throughput on games that rely on display pacing; re-enabling it is a
+    // separate experiment and must be evaluated against target frame rate and power usage.
+    /*if (swapSerial.valid() && !context->getRenderer()->hasQueueSerialFinished(swapSerial))
     {
         // Make this call after unlocking the EGL lock.  Renderer::finishQueueSerial is necessarily
         // thread-safe because it can get called from any number of GL commands, which don't
@@ -3041,7 +3049,7 @@ angle::Result WindowSurfaceVk::throttleCPU(vk::ErrorContext *context,
                 ANGLE_UNUSED_VARIABLE(resultOut);
                 (void)context->getRenderer()->finishQueueSerial(context, swapSerial);
             });
-    }
+    }*/
 
     return angle::Result::Continue;
 }

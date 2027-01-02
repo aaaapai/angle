@@ -480,8 +480,11 @@ int main(int argc, char **argv)
                     VK_CHECK(vkAllocateMemory(device, &smai, NULL, &smem));
                     VK_CHECK(vkBindBufferMemory(device, src, smem, 0));
 
+                    // Only wait when recycling a slot of the 8-entry ring; do not wait right after
+                    // submit, which would serialize all submissions and hide the non-blocking path.
                     if (!cbRecording)
                     {
+                        cb = cbs[cbIndex];
                         VK_CHECK(vkWaitForFences(device, 1, &fences[cbIndex], VK_TRUE, UINT64_MAX));
                         VK_CHECK(vkResetFences(device, 1, &fences[cbIndex]));
                         VK_CHECK(vkResetCommandBuffer(cb, 0));
@@ -498,6 +501,7 @@ int main(int argc, char **argv)
                     VK_CHECK(vkQueueSubmit(queue, 1, &si, fences[cbIndex]));
                     totalSubmits++;
                     cbRecording = 0;
+                    cbIndex     = (cbIndex + 1) % 8;
 
                     // Old buffer becomes garbage; it stays alive until GPU use completes.
                     ring[tail].buffer  = src;
