@@ -214,6 +214,9 @@
         "L32_FLOAT": {
             "image": "R32_FLOAT"
         },
+        "R11G11B10_FLOAT": {
+            "image": "R16G16B16A16_FLOAT"
+        },
         "L16A16_FLOAT": {
             "image": "R16G16_FLOAT"
         },

@@ -300,6 +300,12 @@
       "GL_HALF_FLOAT": "LoadRGB16FToRG11B10F",
       "GL_FLOAT": "LoadRGB32FToRG11B10F",
       "GL_HALF_FLOAT_OES": "LoadRGB16FToRG11B10F"
+    },
+    "R16G16B16A16_FLOAT": {
+      "GL_UNSIGNED_INT_10F_11F_11F_REV": "LoadRG11B10FToRGBA16F",
+      "GL_HALF_FLOAT": "LoadToNative3To4<GLhalf, gl::Float16One>",
+      "GL_FLOAT": "LoadRGB32FToRGBA16F",
+      "GL_HALF_FLOAT_OES": "LoadToNative3To4<GLhalf, gl::Float16One>"
     }
   },
   "GL_RGB8": {

@@ -2417,6 +2417,24 @@ LoadImageFunctionInfo R11F_G11F_B10F_to_R11G11B10_FLOAT(GLenum type)
     }
 }
 
+LoadImageFunctionInfo R11F_G11F_B10F_to_R16G16B16A16_FLOAT(GLenum type)
+{
+    switch (type)
+    {
+        case GL_FLOAT:
+            return LoadImageFunctionInfo(LoadRGB32FToRGBA16F, true);
+        case GL_HALF_FLOAT:
+            return LoadImageFunctionInfo(LoadToNative3To4<GLhalf, gl::Float16One>, true);
+        case GL_HALF_FLOAT_OES:
+            return LoadImageFunctionInfo(LoadToNative3To4<GLhalf, gl::Float16One>, true);
+        case GL_UNSIGNED_INT_10F_11F_11F_REV:
+            return LoadImageFunctionInfo(LoadRG11B10FToRGBA16F, true);
+        default:
+            UNREACHABLE();
+            return LoadImageFunctionInfo(UnreachableLoadFunction, true);
+    }
+}
+
 LoadImageFunctionInfo R16F_to_R16_FLOAT(GLenum type)
 {
     switch (type)
@@ -4803,6 +4821,8 @@ LoadFunctionMap GetLoadFunctionsMap(GLenum internalFormat, FormatID angleFormat)
             {
                 case FormatID::R11G11B10_FLOAT:
                     return R11F_G11F_B10F_to_R11G11B10_FLOAT;
+                case FormatID::R16G16B16A16_FLOAT:
+                    return R11F_G11F_B10F_to_R16G16B16A16_FLOAT;
                 default:
                     break;
             }

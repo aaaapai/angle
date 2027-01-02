@@ -6,7 +6,7 @@
   "src/libANGLE/renderer/vulkan/gen_vk_format_table.py":
     "6747362884dd1b3793afa75f61152ba6",
   "src/libANGLE/renderer/vulkan/vk_format_map.json":
-    "2bc5f0e84b355f85c4ceb716a18d4351",
+    "31fbd2b1ef91d6324a1c25a066909c6d",
   "src/libANGLE/renderer/vulkan/vk_format_table_autogen.cpp":
-    "da1c1f9cf049fc4017fe17521def7cac"
+    "8dfb6fbd3982efa2e340bf688510e276"
 }

@@ -175,16 +175,17 @@ void Format::initImageFallback(Renderer *renderer, angle::Span<const ImageFormat
     mImageInitializerFunction      = info[i].initializer;
 
     // Set renderable format.
-    if (testFunction != HasNonFilterableTextureFormatSupport &&
-        !(format.isSnorm() && format.channelCount == 3) && !format.isBlock)
+    if (testFunction != HasNonFilterableTextureFormatSupport && !format.isBlock)
     {
         if (renderer->getFeatures().forceRenderableFallbackFormat.enabled)
         {
             skip = 1;
         }
 
-        // Rendering to RGB SNORM textures is not supported on Android.
-        // Compressed textures also need to perform this check.
+        // Rendering to RGB SNORM textures is not supported on Android, so try the fallback
+        // chain (e.g. R16G16B16_SNORM -> R16G16B16A16_SNORM) which skips formats without full
+        // renderable support. If none of the candidates supports rendering, the primary format
+        // is kept and the format stays non-renderable as before.
         testFunction                   = HasFullTextureFormatSupport;
         i                              = FindSupportedFormat(renderer, info, skip, testFunction);
         mActualRenderableImageFormatID = info[i].format;

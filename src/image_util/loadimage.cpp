@@ -1661,6 +1661,37 @@ void LoadRGB32FToRG11B10F(const ImageLoadContext &context,
     }
 }
 
+void LoadRG11B10FToRGBA16F(const ImageLoadContext &context,
+                           size_t width,
+                           size_t height,
+                           size_t depth,
+                           const uint8_t *input,
+                           size_t inputRowPitch,
+                           size_t inputDepthPitch,
+                           uint8_t *output,
+                           size_t outputRowPitch,
+                           size_t outputDepthPitch)
+{
+    for (size_t z = 0; z < depth; z++)
+    {
+        for (size_t y = 0; y < height; y++)
+        {
+            const uint32_t *source =
+                priv::OffsetDataPointer<uint32_t>(input, y, z, inputRowPitch, inputDepthPitch);
+            uint16_t *dest =
+                priv::OffsetDataPointer<uint16_t>(output, y, z, outputRowPitch, outputDepthPitch);
+            for (size_t x = 0; x < width; x++)
+            {
+                const uint32_t word = source[x];
+                dest[x * 4 + 0] = gl::float32ToFloat16(gl::float11ToFloat32(word & 0x7FF));
+                dest[x * 4 + 1] = gl::float32ToFloat16(gl::float11ToFloat32((word >> 11) & 0x7FF));
+                dest[x * 4 + 2] = gl::float32ToFloat16(gl::float10ToFloat32((word >> 22) & 0x3FF));
+                dest[x * 4 + 3] = gl::Float16One;
+            }
+        }
+    }
+}
+
 void LoadD24S8ToS8D24(const ImageLoadContext &context,
                       size_t width,
                       size_t height,

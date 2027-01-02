@@ -1828,13 +1828,19 @@ void Format::initialize(Renderer *renderer, const angle::Format &angleFormat)
             break;
 
         case angle::FormatID::R11G11B10_FLOAT:
-            mIntendedGLFormat              = GL_R11F_G11F_B10F;
-            mActualSampleOnlyImageFormatID = angle::FormatID::R11G11B10_FLOAT;
-            mImageInitializerFunction      = nullptr;
-            mActualBufferFormatID          = angle::FormatID::R11G11B10_FLOAT;
-            mVkBufferFormatIsPacked        = true;
-            mVertexLoadFunction            = CopyNativeVertexData<GLuint, 1, 1, 0>;
-            mVertexLoadRequiresConversion  = false;
+            mIntendedGLFormat = GL_R11F_G11F_B10F;
+            {
+                static constexpr ImageFormatInitInfo kInfo[] = {
+                    {angle::FormatID::R11G11B10_FLOAT, nullptr},
+                    {angle::FormatID::R16G16B16A16_FLOAT,
+                     Initialize4ComponentData<GLhalf, 0x0000, 0x0000, 0x0000, gl::Float16One>},
+                };
+                initImageFallback(renderer, kInfo);
+            }
+            mActualBufferFormatID         = angle::FormatID::R11G11B10_FLOAT;
+            mVkBufferFormatIsPacked       = true;
+            mVertexLoadFunction           = CopyNativeVertexData<GLuint, 1, 1, 0>;
+            mVertexLoadRequiresConversion = false;
             break;
 
         case angle::FormatID::R16G16B16A16_FLOAT:
