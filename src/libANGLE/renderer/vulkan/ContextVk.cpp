@@ -7576,9 +7576,33 @@ angle::Result ContextVk::dispatchCompute(const gl::Context *context,
                                          GLuint numGroupsY,
                                          GLuint numGroupsZ)
 {
+    // Emulate work group sizes that exceed the device limits: the frontend compatibility-clamps
+    // the shader's declared local size, so scale the group counts to preserve total coverage.
+    // gl_GlobalInvocationID remains contiguous; note that the hardware-provided gl_NumWorkGroups
+    // and remapped gl_WorkGroupID / gl_LocalInvocationID are approximations.
+    GLuint groups[3] = {numGroupsX, numGroupsY, numGroupsZ};
+    const sh::WorkGroupSize &originalLocalSize =
+        vk::GetImpl(mState.getProgramExecutable())->getOriginalComputeLocalSize();
+    const sh::WorkGroupSize &localSize = mState.getProgramExecutable()->getComputeShaderLocalSize();
+    if (originalLocalSize.isDeclared() && localSize.isDeclared())
+    {
+        for (size_t dim = 0; dim < 3; ++dim)
+        {
+            const uint64_t originalDim = static_cast<uint64_t>(originalLocalSize[dim]);
+            const uint64_t actualDim   = static_cast<uint64_t>(localSize[dim]);
+            if (originalDim > actualDim && actualDim > 0)
+            {
+                const uint64_t scaled =
+                    (static_cast<uint64_t>(groups[dim]) * originalDim + actualDim - 1) / actualDim;
+                groups[dim] =
+                    static_cast<GLuint>(std::min<uint64_t>(scaled, std::numeric_limits<GLuint>::max()));
+            }
+        }
+    }
+
     ANGLE_TRY(setupDispatch(context));
 
-    mOutsideRenderPassCommands->getCommandBuffer().dispatch(numGroupsX, numGroupsY, numGroupsZ);
+    mOutsideRenderPassCommands->getCommandBuffer().dispatch(groups[0], groups[1], groups[2]);
     // Track completion of compute.
     mOutsideRenderPassCommands->flushSetEvents(this);
 

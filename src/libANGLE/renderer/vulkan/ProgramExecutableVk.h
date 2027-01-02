@@ -376,6 +376,18 @@ class ProgramExecutableVk : public ProgramExecutableImpl
         SpvAssignAllLocations(options, programState, resources, &mVariableInfoMap);
     }
 
+    // The compute shader's local work group size as declared in the source, before the frontend's
+    // device-limit compatibility clamping.  If no clamping happened (or the program was loaded
+    // from a binary), it equals the effective (clamped) size and dispatch scaling is a no-op.
+    void setOriginalComputeLocalSize(const sh::WorkGroupSize &originalLocalSize)
+    {
+        mOriginalComputeLocalSize = originalLocalSize;
+    }
+    const sh::WorkGroupSize &getOriginalComputeLocalSize() const
+    {
+        return mOriginalComputeLocalSize;
+    }
+
   private:
     class WarmUpTaskCommon;
     class WarmUpComputeTask;
@@ -615,6 +627,8 @@ class ProgramExecutableVk : public ProgramExecutableImpl
     vk::DescriptorSetLayoutDesc mShaderResourceSetDesc;
     vk::DescriptorSetLayoutDesc mTextureSetDesc;
     vk::DescriptorSetLayoutDesc mDefaultUniformAndXfbSetDesc;
+
+    sh::WorkGroupSize mOriginalComputeLocalSize{1};
 
     gl::AttachmentsMask mCurrentInputAttachmentsMask;
 };

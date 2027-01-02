@@ -458,6 +458,15 @@ struct FeaturesVk : FeatureSetBase
         &members,
     };
 
+    // Whether update-after-bind descriptor sets can be used for combined image sampler bindings.
+    // Allows raising MAX_TEXTURE_IMAGE_UNITS above the base per-stage sampler limit on devices
+    // with descriptor indexing support.
+    FeatureInfo supportsUpdateAfterBindCombinedImageSampler = {
+        "supportsUpdateAfterBindCombinedImageSampler",
+        FeatureCategory::VulkanFeatures,
+        &members,
+    };
+
     FeatureInfo forceMaxUniformBufferSize16KB = {
         "forceMaxUniformBufferSize16KB",
         FeatureCategory::VulkanWorkarounds,

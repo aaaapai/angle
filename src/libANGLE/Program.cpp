@@ -1874,12 +1874,14 @@ bool Program::linkValidateShaders()
     {
         ASSERT(shaders[ShaderType::Compute]->shaderType == ShaderType::Compute);
 
-        // GLSL ES 3.10, 4.4.1.1 Compute Shader Inputs
-        // If the work group size is not specified, a link time error should occur.
+        // GLSL ES 3.10, 4.4.1.1 Compute Shader Inputs requires a link error when the work group
+        // size is not specified, but desktop GL-style shader packs rely on a default.  Keep
+        // linking with a default of (1,1,1) for compatibility.
         if (!shaders[ShaderType::Compute]->localSize.isDeclared())
         {
-            mState.mInfoLog << "Work group size is not specified.";
-            if (!std::getenv("ANGLE_ALLOW_UNSPECIFIED_WORK_GROUP_SIZE")) return false;
+            AlwaysWarn(
+                "Program link compatibility: compute shader work group size is not specified; "
+                "defaulting to (1, 1, 1).");
         }
     }
     else

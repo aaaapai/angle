@@ -4706,11 +4706,12 @@ void DescriptorSetLayoutDesc::addBinding(uint32_t bindingIndex,
                                          VkDescriptorType descriptorType,
                                          uint32_t count,
                                          VkShaderStageFlags stages,
-                                         const Sampler *immutableSampler)
+                                         const Sampler *immutableSampler,
+                                         bool updateAfterBind)
 {
     ASSERT(static_cast<uint8_t>(descriptorType) != PackedDescriptorSetBinding::kInvalidType);
     ASSERT(static_cast<size_t>(descriptorType) < std::numeric_limits<uint8_t>::max());
-    ASSERT(count < std::numeric_limits<uint16_t>::max());
+    ASSERT(count < (1u << 14));  // Packed into 14 bits.
     ASSERT(bindingIndex < std::numeric_limits<uint16_t>::max());
 
     if (bindingIndex >= mDescriptorSetLayoutBindings.size())
@@ -4725,6 +4726,7 @@ void DescriptorSetLayoutDesc::addBinding(uint32_t bindingIndex,
     SetBitField(packedBinding.type, descriptorType);
     SetBitField(packedBinding.count, count);
     SetBitField(packedBinding.stages, stages);
+    SetBitField(packedBinding.updateAfterBind, updateAfterBind ? 1 : 0);
     SetBitField(packedBinding.hasImmutableSampler, 0);
 
     if (immutableSampler)
@@ -4740,7 +4742,10 @@ void DescriptorSetLayoutDesc::addBinding(uint32_t bindingIndex,
     }
 }
 
-void DescriptorSetLayoutDesc::unpackBindings(DescriptorSetLayoutBindingVector *bindings) const
+void DescriptorSetLayoutDesc::unpackBindings(
+    DescriptorSetLayoutBindingVector *bindings,
+    angle::FastVector<VkDescriptorBindingFlags, kDefaultDescriptorSetLayoutBindingsCount>
+        *bindingFlagsOut) const
 {
     // Unpack all valid descriptor set layout bindings
     for (size_t bindingIndex = 0; bindingIndex < mDescriptorSetLayoutBindings.size();
@@ -4768,6 +4773,12 @@ void DescriptorSetLayoutDesc::unpackBindings(DescriptorSetLayoutBindingVector *b
         }
 
         bindings->push_back(binding);
+        if (bindingFlagsOut != nullptr)
+        {
+            bindingFlagsOut->push_back(packedBinding.updateAfterBind
+                                           ? VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT
+                                           : static_cast<VkDescriptorBindingFlags>(0));
+        }
     }
 }
 
@@ -8345,13 +8356,37 @@ angle::Result DescriptorSetLayoutCache::getDescriptorSetLayout(
     mCacheStats.missAndIncrementSize();
     // We must unpack the descriptor set layout description.
     vk::DescriptorSetLayoutBindingVector bindingVector;
-    desc.unpackBindings(&bindingVector);
+    angle::FastVector<VkDescriptorBindingFlags, vk::kDefaultDescriptorSetLayoutBindingsCount>
+        bindingFlags;
+    desc.unpackBindings(&bindingVector, &bindingFlags);
 
     VkDescriptorSetLayoutCreateInfo createInfo = {};
     createInfo.sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     createInfo.flags        = 0;
     createInfo.bindingCount = static_cast<uint32_t>(bindingVector.size());
     createInfo.pBindings    = bindingVector.data();
+
+    // Bindings flagged update-after-bind require a VkDescriptorSetLayoutBindingFlagsCreateInfo
+    // extension struct describing the per-binding flags.
+    bool hasUpdateAfterBind = false;
+    for (VkDescriptorBindingFlags flags : bindingFlags)
+    {
+        if ((flags & VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT) != 0)
+        {
+            hasUpdateAfterBind = true;
+            break;
+        }
+    }
+
+    VkDescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsInfo = {};
+    if (hasUpdateAfterBind)
+    {
+        bindingFlagsInfo.sType =
+            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
+        bindingFlagsInfo.bindingCount = static_cast<uint32_t>(bindingFlags.size());
+        bindingFlagsInfo.pBindingFlags = bindingFlags.data();
+        vk::AddToPNextChain(&createInfo, &bindingFlagsInfo);
+    }
 
     vk::DescriptorSetLayoutPtr newLayout =
         vk::DescriptorSetLayoutPtr::MakeShared(context->getDevice());

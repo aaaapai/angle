@@ -189,6 +189,15 @@ angle::Result LinkTaskVk::linkImpl(const gl::ProgramLinkedResources &resources,
     ANGLE_TRACE_EVENT0("gpu.angle", "LinkTaskVk::linkImpl");
     ProgramExecutableVk *executableVk = vk::GetImpl(mExecutable);
 
+    // Remember the compute shader's declared local size before the frontend's compatibility
+    // clamping, so dispatch group counts can be scaled to emulate the excess coverage.
+    const gl::SharedCompiledShaderState &computeState =
+        mState.getAttachedShaders()[gl::ShaderType::Compute];
+    if (computeState != nullptr)
+    {
+        executableVk->setOriginalComputeLocalSize(computeState->originalLocalSize);
+    }
+
     // Link resources before calling GetShaderSource to make sure they are ready for the set/binding
     // assignment done in that function.
     linkResources(resources);

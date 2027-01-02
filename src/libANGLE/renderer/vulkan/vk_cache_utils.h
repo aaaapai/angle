@@ -1138,9 +1138,13 @@ class DescriptorSetLayoutDesc final
                     VkDescriptorType descriptorType,
                     uint32_t count,
                     VkShaderStageFlags stages,
-                    const Sampler *immutableSampler);
+                    const Sampler *immutableSampler,
+                    bool updateAfterBind = false);
 
-    void unpackBindings(DescriptorSetLayoutBindingVector *bindings) const;
+    void unpackBindings(
+        DescriptorSetLayoutBindingVector *bindings,
+        angle::FastVector<VkDescriptorBindingFlags, kDefaultDescriptorSetLayoutBindingsCount>
+            *bindingFlagsOut = nullptr) const;
 
     bool empty() const { return mDescriptorSetLayoutBindings.empty(); }
 
@@ -1156,7 +1160,8 @@ class DescriptorSetLayoutDesc final
         {
             uint8_t type;                      // Stores a packed VkDescriptorType descriptorType.
             uint8_t stages;                    // Stores a packed VkShaderStageFlags.
-            uint16_t count : 15;               // Stores a packed uint32_t descriptorCount
+            uint16_t count : 14;               // Stores a packed uint32_t descriptorCount
+            uint16_t updateAfterBind : 1;      // Whether this binding is update-after-bind
             uint16_t hasImmutableSampler : 1;  // Whether this binding has an immutable sampler
         };
         uint32_t value;

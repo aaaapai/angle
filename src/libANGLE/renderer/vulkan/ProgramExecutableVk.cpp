@@ -1398,6 +1398,11 @@ angle::Result ProgramExecutableVk::addTextureDescriptorSetDesc(
     const std::vector<GLuint> &samplerBoundTextureUnits =
         mExecutable->getSamplerBoundTextureUnits();
 
+    // Combined image sampler bindings may exceed the device's base per-stage sampler limit.
+    // When update-after-bind is supported, flag them so the raised limits apply.
+    const bool updateAfterBindTextures =
+        context->getFeatures().supportsUpdateAfterBindCombinedImageSampler.enabled;
+
     for (uint32_t samplerIndex = 0; samplerIndex < samplerBindings.size(); ++samplerIndex)
     {
         uint32_t uniformIndex = mExecutable->getUniformIndexFromSamplerIndex(samplerIndex);
@@ -1445,7 +1450,7 @@ angle::Result ProgramExecutableVk::addTextureDescriptorSetDesc(
             const TextureVk *textureVk          = (*activeTextures)[textureUnit];
             const vk::Sampler &immutableSampler = textureVk->getSampler(isSamplerExternalY2Y).get();
             descOut->addBinding(info.binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, arraySize,
-                                activeStages, &immutableSampler);
+                                activeStages, &immutableSampler, updateAfterBindTextures);
             const vk::ImageHelper &image = textureVk->getImage();
             const vk::YcbcrConversionDesc ycbcrConversionDesc =
                 isSamplerExternalY2Y ? image.getY2YConversionDesc()
@@ -1482,7 +1487,9 @@ angle::Result ProgramExecutableVk::addTextureDescriptorSetDesc(
             const VkDescriptorType descType = samplerBinding.textureType == gl::TextureType::Buffer
                                                   ? VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER
                                                   : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            descOut->addBinding(info.binding, descType, arraySize, activeStages, nullptr);
+            descOut->addBinding(
+                info.binding, descType, arraySize, activeStages, nullptr,
+                updateAfterBindTextures && descType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
         }
     }
 

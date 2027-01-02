@@ -257,6 +257,7 @@ CompiledShaderState::CompiledShaderState(gl::ShaderType type)
       inputCullDistanceSize(0)
 {
     localSize.fill(-1);
+    originalLocalSize.fill(-1);
 }
 
 CompiledShaderState::~CompiledShaderState() {}

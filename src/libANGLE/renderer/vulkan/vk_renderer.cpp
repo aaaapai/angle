@@ -3565,6 +3565,12 @@ void Renderer::appendDeviceExtensionFeaturesPromotedTo12(
     {
         vk::AddToPNextChain(deviceFeatures, &mShaderAtomicInt64Features);
     }
+
+    if (ExtensionFound(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME, deviceExtensionNames))
+    {
+        vk::AddToPNextChain(deviceFeatures, &mDescriptorIndexingFeatures);
+        vk::AddToPNextChain(deviceProperties, &mDescriptorIndexingProperties);
+    }
 }
 
 // The following features and properties used by ANGLE have been promoted to Vulkan 1.3:
@@ -3937,6 +3943,14 @@ void Renderer::queryDeviceExtensionFeatures(const vk::ExtensionNameList &deviceE
     mBlendOperationAdvancedFeatures.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BLEND_OPERATION_ADVANCED_FEATURES_EXT;
 
+    mDescriptorIndexingFeatures = {};
+    mDescriptorIndexingFeatures.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
+
+    mDescriptorIndexingProperties = {};
+    mDescriptorIndexingProperties.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES;
+
     mVariablePointersFeatures = {};
     mVariablePointersFeatures.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VARIABLE_POINTERS_FEATURES_KHR;
@@ -4103,6 +4117,8 @@ void Renderer::queryDeviceExtensionFeatures(const vk::ExtensionNameList &deviceE
     m16BitStorageFeatures.pNext                       = nullptr;
     mSynchronization2Features.pNext                   = nullptr;
     mBlendOperationAdvancedFeatures.pNext             = nullptr;
+    mDescriptorIndexingFeatures.pNext                 = nullptr;
+    mDescriptorIndexingProperties.pNext               = nullptr;
     mVariablePointersFeatures.pNext                   = nullptr;
     mFloatControlProperties.pNext                     = nullptr;
     mImageCompressionControlFeatures.pNext            = nullptr;
@@ -4296,6 +4312,12 @@ void Renderer::enableDeviceExtensionsNotPromoted(const vk::ExtensionNameList &de
     {
         mEnabledDeviceExtensions.push_back(VK_EXT_BLEND_OPERATION_ADVANCED_EXTENSION_NAME);
         vk::AddToPNextChain(&mEnabledFeatures, &mBlendOperationAdvancedFeatures);
+    }
+
+    if (mFeatures.supportsUpdateAfterBindCombinedImageSampler.enabled)
+    {
+        mEnabledDeviceExtensions.push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+        vk::AddToPNextChain(&mEnabledFeatures, &mDescriptorIndexingFeatures);
     }
 
     if (mFeatures.supportsExtendedDynamicState3.enabled)
@@ -6247,6 +6269,13 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
         &mFeatures, supportsBlendOperationAdvanced,
         ExtensionFound(VK_EXT_BLEND_OPERATION_ADVANCED_EXTENSION_NAME, deviceExtensionNames) &&
             !(isQualcommProprietary && (isAdreno622 || isAdreno702)));
+
+    // Update-after-bind descriptor sets allow raising the per-stage texture image unit limit
+    // above the base sampler limit on devices with descriptor indexing support.
+    ANGLE_FEATURE_CONDITION(
+        &mFeatures, supportsUpdateAfterBindCombinedImageSampler,
+        ExtensionFound(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME, deviceExtensionNames) &&
+            mDescriptorIndexingFeatures.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE);
 
     ANGLE_FEATURE_CONDITION(
         &mFeatures, supportsFormatFeatureFlags2,

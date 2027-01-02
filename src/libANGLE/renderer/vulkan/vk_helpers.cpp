@@ -3746,6 +3746,11 @@ angle::Result DescriptorPoolHelper::init(ErrorContext *context,
     VkDescriptorPoolCreateInfo descriptorPoolInfo = {};
     descriptorPoolInfo.sType                      = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     descriptorPoolInfo.flags                      = 0;
+    // Pools allocating sets from layouts with update-after-bind bindings must opt in.
+    if (renderer->getFeatures().supportsUpdateAfterBindCombinedImageSampler.enabled)
+    {
+        descriptorPoolInfo.flags |= VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
+    }
     descriptorPoolInfo.maxSets                    = maxSets;
     descriptorPoolInfo.poolSizeCount              = static_cast<uint32_t>(poolSizes.size());
     descriptorPoolInfo.pPoolSizes                 = poolSizes.data();

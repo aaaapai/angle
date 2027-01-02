@@ -69,6 +69,36 @@ void GetSourceImpl(const std::string &source, GLsizei bufSize, GLsizei *length, 
     }
 }
 
+// Rewrites the SPIR-V OpExecutionMode LocalSize literals in-place.  Used when the frontend
+// compatibility-clamps a compute shader's declared work group size to the device limits; the
+// declared size in the module must match the clamped size stored in the shader state so that the
+// renderer can scale dispatch group counts accordingly.
+void PatchSpirvLocalSize(sh::BinaryBlob &blob, const sh::WorkGroupSize &localSize)
+{
+    constexpr uint32_t kOpExecutionMode        = 14;
+    constexpr uint32_t kExecutionModeLocalSize = 17;  // spv::ExecutionModeLocalSize
+
+    size_t word = 0;
+    while (word < blob.size())
+    {
+        const uint32_t wordCount = blob[word] >> 16;
+        const uint32_t opcode    = blob[word] & 0xFFFF;
+        if (wordCount == 0)
+        {
+            // Invalid instruction; bail out instead of looping forever.
+            break;
+        }
+        if (opcode == kOpExecutionMode && wordCount >= 6 && word + 6 <= blob.size() &&
+            blob[word + 2] == kExecutionModeLocalSize)
+        {
+            blob[word + 3] = static_cast<uint32_t>(localSize[0]);
+            blob[word + 4] = static_cast<uint32_t>(localSize[1]);
+            blob[word + 5] = static_cast<uint32_t>(localSize[2]);
+        }
+        word += wordCount;
+    }
+}
+
 class CompileTask final : public angle::Closure
 {
   public:
@@ -82,10 +112,12 @@ class CompileTask final : public angle::Closure
                 const SharedCompiledShaderState &compiledState,
                 size_t maxComputeWorkGroupInvocations,
                 size_t maxComputeSharedMemory,
+                const std::array<GLint, 3> &maxComputeWorkGroupSize,
                 std::shared_ptr<rx::ShaderTranslateTask> &&translateTask)
         : mFrontendFeatures(frontendFeatures),
           mMaxComputeWorkGroupInvocations(maxComputeWorkGroupInvocations),
           mMaxComputeSharedMemory(maxComputeSharedMemory),
+          mMaxComputeWorkGroupSize(maxComputeWorkGroupSize),
           mCompilerHandle(compilerHandle),
           mOutputType(outputType),
           mOptions(options),
@@ -134,6 +166,7 @@ class CompileTask final : public angle::Closure
     const angle::FrontendFeatures &mFrontendFeatures;
     size_t mMaxComputeWorkGroupInvocations = 0;
     size_t mMaxComputeSharedMemory         = 0;
+    std::array<GLint, 3> mMaxComputeWorkGroupSize = {0, 0, 0};
 
     // Access to the compile information.  Note that the compiler instance is kept alive until
     // resolveCompile.
@@ -210,20 +243,104 @@ angle::Result CompileTask::postTranslate()
 
     ASSERT(!mCompiledState->translatedSource->empty() || !mCompiledState->compiledBinary.empty());
 
-    // Validation checks for compute shaders
-    if (mCompiledState->shaderType == ShaderType::Compute && mCompiledState->localSize.isDeclared())
+    // Compatibility-clamp the compute shader local size to the device limits.  The excess
+    // coverage is emulated by scaling dispatch group counts (see ContextVk::dispatchCompute), so
+    // the SPIR-V module's LocalSize must be rewritten to the clamped values as well.  This keeps
+    // pipelines valid on devices whose limits are lower than what desktop-oriented shader packs
+    // declare, which would otherwise be rejected (or worse, crash) by the driver.
+    if (mCompiledState->shaderType == ShaderType::Compute)
     {
-        angle::CheckedNumeric<size_t> checked_local_size_product(mCompiledState->localSize[0]);
-        checked_local_size_product *= mCompiledState->localSize[1];
-        checked_local_size_product *= mCompiledState->localSize[2];
-
-        if (!checked_local_size_product.IsValid() ||
-            checked_local_size_product.ValueOrDie() > mMaxComputeWorkGroupInvocations)
+        // Desktop GL-style shader packs may omit the work group size declaration entirely.  The
+        // translator then records (-1, -1, -1); default it to (1, 1, 1) like desktop GL.
+        if (!mCompiledState->localSize.isDeclared())
         {
-            mInfoLog +=
-                "\nThe total number of invocations within a work group exceeds "
-                "MAX_COMPUTE_WORK_GROUP_INVOCATIONS.";
-            if (!getenv("ANGLE_ALLOW_OUT_OF_SHADERLIMITS")) return angle::Result::Stop;
+            mCompiledState->localSize.fill(1);
+            mCompiledState->originalLocalSize = mCompiledState->localSize;
+
+            AlwaysWarn(
+                "Compute shader compatibility: local work group size is not specified; "
+                "defaulting to (1, 1, 1).");
+
+            if (!mCompiledState->compiledBinary.empty())
+            {
+                PatchSpirvLocalSize(mCompiledState->compiledBinary, mCompiledState->localSize);
+            }
+        }
+
+        const size_t maxWorkGroupSize[3] = {
+            static_cast<size_t>(mMaxComputeWorkGroupSize[0]),
+            static_cast<size_t>(mMaxComputeWorkGroupSize[1]),
+            static_cast<size_t>(mMaxComputeWorkGroupSize[2]),
+        };
+
+        size_t workGroupSize[3] = {static_cast<size_t>(mCompiledState->localSize[0]),
+                                   static_cast<size_t>(mCompiledState->localSize[1]),
+                                   static_cast<size_t>(mCompiledState->localSize[2])};
+        bool clamped            = false;
+
+        // Clamp each dimension to the device max work group size.
+        for (size_t dim = 0; dim < 3; ++dim)
+        {
+            if (maxWorkGroupSize[dim] > 0 && workGroupSize[dim] > maxWorkGroupSize[dim])
+            {
+                workGroupSize[dim] = maxWorkGroupSize[dim];
+                clamped            = true;
+            }
+        }
+
+        // Reduce the product until it fits within the device invocation limit, halving the
+        // largest dimension each round.  Total coverage is restored by dispatch scaling.
+        constexpr size_t kMaxReductionIterations = 64;
+        for (size_t iter = 0; iter < kMaxReductionIterations; ++iter)
+        {
+            const uint64_t product = workGroupSize[0] * workGroupSize[1] * workGroupSize[2];
+            if (mMaxComputeWorkGroupInvocations == 0 ||
+                product <= mMaxComputeWorkGroupInvocations)
+            {
+                break;
+            }
+            size_t largestDim = 0;
+            for (size_t dim = 1; dim < 3; ++dim)
+            {
+                if (workGroupSize[dim] > workGroupSize[largestDim])
+                {
+                    largestDim = dim;
+                }
+            }
+            if (workGroupSize[largestDim] <= 1)
+            {
+                break;  // Cannot reduce further.
+            }
+            workGroupSize[largestDim] = (workGroupSize[largestDim] + 1) / 2;
+            clamped                   = true;
+        }
+
+        if (clamped)
+        {
+            const sh::WorkGroupSize originalLocalSize = mCompiledState->localSize;
+            for (size_t dim = 0; dim < 3; ++dim)
+            {
+                mCompiledState->localSize[dim] = static_cast<int>(workGroupSize[dim]);
+            }
+            mCompiledState->originalLocalSize = originalLocalSize;
+
+            std::ostringstream warnStream;
+            warnStream
+                << "Compute shader compatibility: declared local work group size ("
+                << originalLocalSize[0] << ", " << originalLocalSize[1] << ", "
+                << originalLocalSize[2] << ") exceeds device limits (max size "
+                << mMaxComputeWorkGroupSize[0] << " x " << mMaxComputeWorkGroupSize[1] << " x "
+                << mMaxComputeWorkGroupSize[2] << ", max invocations "
+                << mMaxComputeWorkGroupInvocations << "); clamped to ("
+                << mCompiledState->localSize[0] << ", " << mCompiledState->localSize[1] << ", "
+                << mCompiledState->localSize[2]
+                << ") with dispatch group scaling.";
+            AlwaysWarn(warnStream.str().c_str());
+
+            if (!mCompiledState->compiledBinary.empty())
+            {
+                PatchSpirvLocalSize(mCompiledState->compiledBinary, mCompiledState->localSize);
+            }
         }
     }
 
@@ -231,7 +348,7 @@ angle::Result CompileTask::postTranslate()
     if (sharedMemSize > mMaxComputeSharedMemory)
     {
         mInfoLog += "\nShared memory size exceeds GL_MAX_COMPUTE_SHARED_MEMORY_SIZE";
-        if (!getenv("ANGLE_ALLOW_OUT_OF_SHADERLIMITS")) return angle::Result::Stop;
+        return angle::Result::Stop;
     }
 
     bool substitutedTranslatedShader = false;
@@ -744,7 +861,8 @@ void Shader::compile(const Context *context, angle::JobResultExpectancy resultEx
         new CompileTask(context->getFrontendFeatures(), compilerInstance.getHandle(),
                         compilerInstance.getShaderOutputType(), options, mState.mSource,
                         mState.mSourceHash, mState.mCompiledState, maxComputeWorkGroupInvocations,
-                        maxComputeSharedMemory, std::move(translateTask)));
+                        maxComputeSharedMemory, context->getCaps().maxComputeWorkGroupSize,
+                        std::move(translateTask)));
 
     // The GL backend relies on the driver's internal parallel compilation, and thus does not use a
     // thread to compile.  A front-end feature selects whether the single-threaded pool must be

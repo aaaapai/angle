@@ -74,6 +74,11 @@ struct CompiledShaderState
     sh::BinaryBlob compiledBinary;
     sh::WorkGroupSize localSize;
 
+    // The local size as declared in the shader source, before any device-limit compatibility
+    // clamping applied by the frontend.  Not serialized: it is only needed in-session, to let the
+    // renderer scale dispatch group counts for the clamped local size.
+    sh::WorkGroupSize originalLocalSize;
+
     std::vector<sh::ShaderVariable> inputVaryings;
     std::vector<sh::ShaderVariable> outputVaryings;
     std::vector<sh::ShaderVariable> uniforms;
