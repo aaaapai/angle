@@ -28,17 +28,22 @@ typedef struct Policy
     size_t earlySubmitWriteCmdCount;       // early submit in setupDraw
     uint64_t maxBufferToImageCopyBytes;    // outside cmdbuffer copy flush threshold
     float garbageSizeLimitCoefficient;     // pending garbage limit = heap * coefficient
+    int adaptive;                          // 1 = pick aggressive/conservative set by live pressure
 } Policy;
 
 static const Policy kPolicies[] = {
     // New scheme: official values scaled ~75% for garbage cleanup and early submission only.
-    {"new", 768, 96, 96, 48ull * 1024 * 1024, 0.15f},
+    {"new", 768, 96, 96, 48ull * 1024 * 1024, 0.15f, 0},
     // Candidate: same as new but early submit lowered from 96 to 64 (closer to main's overlap).
-    {"new64", 768, 96, 64, 48ull * 1024 * 1024, 0.15f},
+    {"new64", 768, 96, 64, 48ull * 1024 * 1024, 0.15f, 0},
+    // Candidate: pressure-adaptive hybrid.  Low pressure uses main's aggressive set (fast
+    // overlap); once pending garbage reaches half the limit it falls back to the new
+    // conservative set so cleanup waits stay rare under memory pressure.
+    {"adapt", 768, 96, 96, 48ull * 1024 * 1024, 0.15f, 1},
     // Upstream google/angle official thresholds.
-    {"official", 1024, 128, 128, 64ull * 1024 * 1024, 0.20f},
+    {"official", 1024, 128, 128, 64ull * 1024 * 1024, 0.20f, 0},
     // Fork main thresholds.
-    {"main", 80, 32, 32, 21ull * 1024 * 1024, 0.08f},
+    {"main", 80, 32, 32, 21ull * 1024 * 1024, 0.08f, 0},
 };
 
 typedef struct GhostEntry
@@ -165,16 +170,27 @@ static Stats run_policy(VkDevice device,
             if (f >= warmup && pendingGarbage + curBatchGarbage > maxPendingGarbage)
                 maxPendingGarbage = pendingGarbage + curBatchGarbage;
 
+            // Pressure-adaptive thresholds: aggressive (main-like) while the garbage budget
+            // is comfortable, conservative (new-like) once it is half spent.
+            const int pressure      = pol->adaptive && pendingGarbage >= garbageLimit / 2;
+            const size_t earlySubmit =
+                pressure ? 96 : (pol->adaptive ? 32 : pol->earlySubmitWriteCmdCount);
+            const size_t minCmd =
+                pressure ? 768 : (pol->adaptive ? 80 : pol->minCommandCountToSubmit);
+            const size_t maxRP = pressure ? 96 : (pol->adaptive ? 32 : pol->maxRenderPassCountPerCB);
+            const size_t copyLimit = pressure ? (size_t)(48ull * 1024 * 1024)
+                                              : (pol->adaptive ? (size_t)(21ull * 1024 * 1024)
+                                                               : (size_t)pol->maxBufferToImageCopyBytes);
+
             int submit = 0;
             // setupDraw early submit threshold (write commands in current render pass).
-            if (writeInRp > pol->earlySubmitWriteCmdCount)
+            if (writeInRp > earlySubmit)
                 submit = 1;
             // Outside command buffer copy flush threshold.
-            if (copyBytes >= (size_t)pol->maxBufferToImageCopyBytes)
+            if (copyBytes >= copyLimit)
                 submit = 1;
             // Render pass count / min command threshold at FBO boundary (approximated every 16 cmds).
-            if ((c % 16) == 0 && (rpInCb >= pol->maxRenderPassCountPerCB ||
-                                  cmdsInCb >= pol->minCommandCountToSubmit))
+            if ((c % 16) == 0 && (rpInCb >= maxRP || cmdsInCb >= minCmd))
                 submit = 1;
 
             if (submit)
