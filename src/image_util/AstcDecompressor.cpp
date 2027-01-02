@@ -59,7 +59,7 @@ AstcencContextUniquePtr MakeDecoderContext(uint32_t blockWidth,
     }
 
     astcenc_context *context;
-    *error = astcenc_context_alloc(&config, MaxThreads(), &context);
+    *error = astcenc_context_alloc(&config, MaxThreads(), &context, nullptr);
     if (*error != ASTCENC_SUCCESS)
     {
         return nullptr;
