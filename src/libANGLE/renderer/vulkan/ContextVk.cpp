@@ -1777,7 +1777,7 @@ angle::Result ContextVk::flushImpl(const gl::Context *context)
     uint32_t currentRPCommandCount =
         mRenderPassCommands->getCommandBuffer().getRenderPassWriteCommandCount() +
         mCommandsPendingSubmissionCount;
-    if (currentRPCommandCount >= (isGarbageBudgetHalfSpent() ? kMinCommandCountToSubmit
+    if (currentRPCommandCount >= (isGarbageBudgetUnderPressure() ? kMinCommandCountToSubmit
                                                              : kMinCommandCountToSubmitAggressive))
     {
         if (!mRenderer->isInFlightCommandsEmpty())
@@ -1963,7 +1963,7 @@ inline angle::Result ContextVk::setupDraw(const gl::Context *context,
     // Submit pending commands if the number of write-commands in the current render pass reaches a
     // threshold to avoid delaying the submission too much.
     if (ANGLE_UNLIKELY(mRenderPassCommands->getCommandBuffer().getRenderPassWriteCommandCount() >
-                       (isGarbageBudgetHalfSpent()
+                       (isGarbageBudgetUnderPressure()
                             ? mRenderer->getMinRenderPassWriteCommandCountToEarlySubmit()
                             : kMinRPWriteCommandCountToEarlySubmitAggressive)) &&
         mCommandsPendingSubmissionCount > 0 && mImageWithTileMemory == nullptr)
@@ -4289,7 +4289,7 @@ angle::Result ContextVk::onCopyUpdate(VkDeviceSize size, bool *commandBufferWasF
     // If the copy size exceeds the specified threshold, submit the outside command buffer. When
     // there are images with tile memory in use, avoid submission by trying to avoid triggering tile
     // memory fallback.
-    if (mTotalBufferToImageCopySize >= (isGarbageBudgetHalfSpent() ? kMaxBufferToImageCopySize
+    if (mTotalBufferToImageCopySize >= (isGarbageBudgetUnderPressure() ? kMaxBufferToImageCopySize
                                                                    : kMaxBufferToImageCopySizeAggressive) &&
         mImageWithTileMemory == nullptr)
     {
@@ -4308,11 +4308,18 @@ void ContextVk::addToPendingImageGarbage(vk::ResourceUse use, VkDeviceSize size)
     }
 }
 
-bool ContextVk::isGarbageBudgetHalfSpent() const
+bool ContextVk::isGarbageBudgetUnderPressure() const
 {
+    const VkDeviceSize budget = mRenderer->getPendingGarbageSizeLimit();
     VkDeviceSize trackedPendingGarbage =
         mRenderer->getPendingSuballocationGarbageSize() + mEstimatedPendingImageGarbageSize;
-    return trackedPendingGarbage >= mRenderer->getPendingGarbageSizeLimit() / 2;
+
+    // Switch to the conservative submission thresholds once enough of the garbage budget is
+    // spent.  On large budgets (>= 32MB, i.e. healthy heaps) switch at 3/4 to keep aggressive
+    // submission overlap longer; on small budgets switch early at 1/2 so cleanup waits stay
+    // rare.  Benchmarked with scripts/vk_submit_policy_bench.c "adaptby" profile.
+    const VkDeviceSize switchAt = budget >= (32 * 1024 * 1024) ? budget * 3 / 4 : budget / 2;
+    return trackedPendingGarbage >= switchAt;
 }
 
 bool ContextVk::hasExcessPendingGarbage() const
@@ -6864,7 +6871,7 @@ angle::Result ContextVk::syncState(const gl::Context *context,
 
                 bool shouldSubmitAtFBOBoundary =
                     getFeatures().preferSubmitAtFBOBoundary.enabled &&
-                    (currentRPCommandCount >= (isGarbageBudgetHalfSpent()
+                    (currentRPCommandCount >= (isGarbageBudgetUnderPressure()
                                                    ? kMinCommandCountToSubmit
                                                    : kMinCommandCountToSubmitAggressive) ||
                      allowExceptionForSubmitAtBoundary);
@@ -9405,7 +9412,7 @@ angle::Result ContextVk::flushCommandsAndEndRenderPass(RenderPassClosureReason r
         submitReason = QueueSubmitReason::ExcessivePendingGarbage;
     }
     else if (mRenderPassCountSinceSubmit >=
-             (isGarbageBudgetHalfSpent() ? kMaxRenderPassCountPerCommandBuffer
+             (isGarbageBudgetUnderPressure() ? kMaxRenderPassCountPerCommandBuffer
                                          : kMaxRenderPassCountPerCommandBufferAggressive))
     {
         // If there are too many render passes in the command buffer, perform a flush now.
