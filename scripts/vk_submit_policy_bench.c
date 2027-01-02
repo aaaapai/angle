@@ -28,7 +28,7 @@ typedef struct Policy
     size_t earlySubmitWriteCmdCount;       // early submit in setupDraw
     uint64_t maxBufferToImageCopyBytes;    // outside cmdbuffer copy flush threshold
     float garbageSizeLimitCoefficient;     // pending garbage limit = heap * coefficient
-    int adaptive;                          // 1 = pick aggressive/conservative set by live pressure
+    int adaptive;                          // 1 = switch at half budget, 2 = switch at 3/4 budget
 } Policy;
 
 static const Policy kPolicies[] = {
@@ -40,6 +40,8 @@ static const Policy kPolicies[] = {
     // overlap); once pending garbage reaches half the limit it falls back to the new
     // conservative set so cleanup waits stay rare under memory pressure.
     {"adapt", 768, 96, 96, 48ull * 1024 * 1024, 0.15f, 1},
+    // Candidate: same hybrid but switch to conservative only at 3/4 of the garbage budget.
+    {"adapt75", 768, 96, 96, 48ull * 1024 * 1024, 0.15f, 2},
     // Upstream google/angle official thresholds.
     {"official", 1024, 128, 128, 64ull * 1024 * 1024, 0.20f, 0},
     // Fork main thresholds.
@@ -172,7 +174,9 @@ static Stats run_policy(VkDevice device,
 
             // Pressure-adaptive thresholds: aggressive (main-like) while the garbage budget
             // is comfortable, conservative (new-like) once it is half spent.
-            const int pressure      = pol->adaptive && pendingGarbage >= garbageLimit / 2;
+            const int pressure      = pol->adaptive &&
+                                  pendingGarbage >= (pol->adaptive == 2 ? garbageLimit * 3 / 4
+                                                                          : garbageLimit / 2);
             const size_t earlySubmit =
                 pressure ? 96 : (pol->adaptive ? 32 : pol->earlySubmitWriteCmdCount);
             const size_t minCmd =
