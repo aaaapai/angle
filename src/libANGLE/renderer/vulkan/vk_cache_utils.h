@@ -2155,9 +2155,9 @@ class SamplerHelper final : angle::NonCopyable
 
 using SharedSamplerPtr = SharedPtr<SamplerHelper>;
 
-// Returns the sampler helper used for a texture unit.  Only the single-mip Minecraft Improved
-// Transparency depth sampler (compare mode NONE, NEAREST + NEAREST_MIPMAP_LINEAR) is remapped to
-// a cached nearest sampler so Vulkan never requests unsupported depth filtering.
+// Returns the sampler helper used for a texture unit.  Non-point depth/stencil samplers with
+// compare mode NONE are remapped to a cached nearest sampler so Vulkan never requests unsupported
+// depth filtering (matching Mesa desktop GL depth-texture completeness behavior).
 angle::Result GetTextureSamplerHelper(ContextVk *contextVk,
                                       TextureVk *textureVk,
                                       const gl::Sampler *sampler,

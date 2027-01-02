@@ -6083,22 +6083,23 @@ angle::Result GetTextureSamplerHelper(ContextVk *contextVk,
     const VkImageAspectFlags aspects = textureVk->getImage().getAspectFlags();
     const bool isDepthStencil =
         (aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
-    const gl::TextureState &textureState = textureVk->getState();
 
-    // Only the exact sampler that Minecraft's Improved Transparency uses on single-mip depth
-    // textures is remapped (matching the narrow completeness exception in Texture.cpp).  Vulkan
-    // depth formats generally do not support linear/mipmap filtering, so bind a cached
-    // nearest-filtered sampler for that case and leave every other sampler untouched.
-    if (isDepthStencil && samplerState.getCompareMode() == GL_NONE &&
+    // Mesa's desktop GL compatibility behavior allows non-point filtering on depth textures
+    // (compare mode NONE), matching Texture.cpp completeness.  Vulkan depth formats generally
+    // do not support linear/mipmap filtering, so bind a cached nearest-filtered sampler for
+    // non-point depth/stencil samplers.  Shadow compare samplers are left untouched.
+    const bool isPointSampled =
         samplerState.getMagFilter() == GL_NEAREST &&
-        samplerState.getMinFilter() == GL_NEAREST_MIPMAP_LINEAR &&
-        textureState.getEffectiveBaseLevel() == textureState.getEffectiveMaxLevel())
+        (samplerState.getMinFilter() == GL_NEAREST ||
+         samplerState.getMinFilter() == GL_NEAREST_MIPMAP_NEAREST);
+    if (isDepthStencil && samplerState.getCompareMode() == GL_NONE && !isPointSampled)
     {
         gl::SamplerState nearestState = samplerState;
         nearestState.setMinFilter(GL_NEAREST);
         nearestState.setMagFilter(GL_NEAREST);
 
-        const vk::SamplerDesc desc(contextVk, nearestState, textureState.isStencilMode(), nullptr,
+        const vk::SamplerDesc desc(contextVk, nearestState,
+                                   textureVk->getState().isStencilMode(), nullptr,
                                    textureVk->getImage().getIntendedFormatID());
         ANGLE_TRY(contextVk->getSamplerCache().getSampler(contextVk, desc, keepAliveOut));
         *samplerHelperOut = keepAliveOut->get();

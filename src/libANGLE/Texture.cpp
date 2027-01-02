@@ -444,50 +444,16 @@ bool TextureState::computeSamplerCompleteness(const SamplerState &samplerState,
         return info->filterSupport(state.getClientVersion(), state.getExtensions());
     }
 
-    // The effective internal format specified for the texture images
-    // is a sized internal depth or depth and stencil format (see table 8.11),
-    // and the value of TEXTURE_COMPARE_MODE is NONE.
-    if (info->depthBits > 0 && samplerState.getCompareMode() == GL_NONE)
+    // Follow Mesa's desktop OpenGL compatibility behavior (GL 4.6 section 8.17,
+    // _mesa_is_texture_complete): depth textures, including the depth aspect of
+    // depth/stencil textures, may use linear/mipmap filtering when compare mode is NONE.
+    // Only stencil sampling keeps the point-sampling filter restriction.
+    const bool isStencilSampling =
+        info->stencilBits > 0 &&
+        (info->depthBits == 0 || mDepthStencilTextureMode == GL_STENCIL_INDEX);
+    if (isStencilSampling)
     {
-        // Note: we restrict this validation to sized types. For the OES_depth_textures
-        // extension, due to some underspecification problems, we must allow linear filtering
-        // for legacy compatibility with WebGL 1.0.
-        // See http://crbug.com/649200
-        if (state.getClientVersion() >= ES_3_0 && info->sized)
-        {
-            // Minecraft 26.x Improved Transparency maps a GL_NEAREST depth sampler to
-            // GL_NEAREST_MIPMAP_LINEAR.  On a single-mip depth texture sampling is still point
-            // sampling, but the strict GLES rule marks the texture incomplete (sampling 0.0,
-            // i.e. infinitely far in reversed-Z) and clouds render through blocks.  Accept only
-            // this exact single-mip case; all other non-point depth/stencil filters stay
-            // incomplete as required by GLES.
-            if (samplerState.getMagFilter() == GL_NEAREST &&
-                samplerState.getMinFilter() == GL_NEAREST_MIPMAP_LINEAR &&
-                getEffectiveBaseLevel() == getEffectiveMaxLevel())
-            {
-                return true;
-            }
-            return false;
-        }
-    }
-
-    if (info->stencilBits > 0)
-    {
-        if (info->depthBits > 0)
-        {
-            // The internal format of the texture is DEPTH_STENCIL,
-            // and the value of DEPTH_STENCIL_TEXTURE_MODE for the
-            // texture is STENCIL_INDEX.
-            if (mDepthStencilTextureMode == GL_STENCIL_INDEX)
-            {
-                return false;
-            }
-        }
-        else
-        {
-            // The internal format is STENCIL_INDEX.
-            return false;
-        }
+        return false;
     }
 
     return true;
