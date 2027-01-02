@@ -33,6 +33,8 @@ typedef struct Policy
 static const Policy kPolicies[] = {
     // New scheme: official values scaled ~75% for garbage cleanup and early submission only.
     {"new", 768, 96, 96, 48ull * 1024 * 1024, 0.15f},
+    // Candidate: same as new but early submit lowered from 96 to 64 (closer to main's overlap).
+    {"new64", 768, 96, 64, 48ull * 1024 * 1024, 0.15f},
     // Upstream google/angle official thresholds.
     {"official", 1024, 128, 128, 64ull * 1024 * 1024, 0.20f},
     // Fork main thresholds.
