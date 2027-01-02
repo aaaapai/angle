@@ -109,11 +109,7 @@ angle_extra_cflags = [
   "-fmerge-all-constants",
   "-pipe",
   "-integrated-as",
-  "-mllvm",
-  "-inline-threshold=350",
-  "-mllvm",
-  "-inlinehint-threshold=500",
-  "-flto",
+  "-flto=thin",
   "-D_FILE_OFFSET_BITS=64",
   "-D__USE_BSD",
   "-D_ALLBSD_SOURCE",
@@ -133,11 +129,7 @@ angle_extra_cflags_cc = [
   "-fmerge-all-constants",
   "-pipe",
   "-integrated-as",
-  "-mllvm",
-  "-inline-threshold=350",
-  "-mllvm",
-  "-inlinehint-threshold=500",
-  "-flto",
+  "-flto=thin",
   "-D_FILE_OFFSET_BITS=64",
   "-D__USE_BSD",
   "-D_ALLBSD_SOURCE",
@@ -148,8 +140,7 @@ angle_extra_cflags_cc = [
 angle_extra_ldflags = [
   "-fuse-ld=lld",
   "-Wl,--gc-sections",
-  "-flto",
-  "-Wl,--lto-O3",
+  "-flto=thin",
   "-Wl,-O3",
   "-Wl,--as-needed",
 ]
@@ -297,9 +288,11 @@ ios_enable_code_signing = false
 enable_unused_resource_stripping = false
 ios_deployment_target = "12.0"
 
-# 保持 Chromium 自带 libc++（base 的 use_custom_libcxx = true）。
-# 关掉它会让 bundled libc++abi 在缺少 -nostdinc++ / -isystem 的情况下继续参与编译，
-# 从而落到 Xcode SDK 的旧 cxxabi.h 上（__ptrauth_cxxabi_* 等宏缺失，编译失败）。
+# iOS 不支持 bundled libc++（libcxx unstable），统一使用 Xcode 工具链自带的 libc++。
+# base 中的 use_custom_libcxx / libcxx_abi_unstable 在此显式关闭，
+# 避免 CMake 拉取并编译 third_party/libc++ 造成编译失败。
+use_custom_libcxx = false
+libcxx_abi_unstable = false
 
 # 本段的参数只对 iOS 生效（真机 + 模拟器，release/debug/fastdebug 都一样）。
 # Android/Linux 的后端开关不受影响：它们走各自的 platform-android /
@@ -348,7 +341,6 @@ angle_enable_swiftshader = false
 angle_enable_glsl = true
 angle_enable_essl = true
 
-
 # iOS 不 strip framework，保留完整符号
 enable_stripping = false
 strip_debug_info = false
@@ -356,7 +348,7 @@ strip_debug_info = false
 # iOS ldflags
 angle_extra_ldflags = [
   "-fuse-ld=lld",
-  "-flto",
+  "-flto=thin",
   "-Wl,-O3",
 ]
 
@@ -390,6 +382,13 @@ use_ozone = false
 
 # ==SECTION:arch-arm64==
 target_cpu = "arm64"
+arm_use_neon = true
+arm_version = 8
+
+
+# ==SECTION:arch-arm64e==
+# Apple pointer-authentication ABI (pac-ret / ptrauth); iOS device only.
+target_cpu = "arm64e"
 arm_use_neon = true
 arm_version = 8
 
