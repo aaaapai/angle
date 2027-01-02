@@ -85,7 +85,9 @@ Thread *AllocateCurrentThread()
 
 }  // anonymous namespace
 
-// ANGLE_USE_STD_THREAD_LOCAL 绕过 Apple 的 pthread TLS 兼容实现，改用标准 thread_local。
+// VFL: ANGLE_USE_STD_THREAD_LOCAL 绕过 Apple pthread TLS 兼容路径并去掉 thread_local
+// （VMM/VFL hook 环境 pthread_getspecific 不可靠，GetDisplayTLS() 会返回 NULL），
+// 改用非 static 全局变量，与 extern 声明保持一致。
 #if defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)
 // TODO(http://anglebug.com/42264979): Due to a bug in Apple's dyld loader, `thread_local` will
 // cause excessive memory use. Temporarily avoid it by using pthread's thread local storage instead.
@@ -124,7 +126,11 @@ void SetCurrentThreadTLS(Thread *thread)
     gCurrentThread = thread;
 }
 #else
+#if defined(ANGLE_USE_STD_THREAD_LOCAL)
+Thread *gCurrentThread = nullptr;
+#else
 thread_local Thread *gCurrentThread = nullptr;
+#endif
 #endif
 
 gl::Context *GetGlobalLastContext()

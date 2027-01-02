@@ -36,7 +36,11 @@ class Thread;
 extern Thread *GetCurrentThreadTLS();
 extern void SetCurrentThreadTLS(Thread *thread);
 #else
+#if defined(ANGLE_USE_STD_THREAD_LOCAL)
+extern Thread *gCurrentThread;
+#else
 extern thread_local Thread *gCurrentThread;
+#endif
 #endif
 
 gl::Context *GetGlobalLastContext();
