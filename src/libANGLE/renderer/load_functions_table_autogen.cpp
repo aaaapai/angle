@@ -3401,6 +3401,18 @@ LoadImageFunctionInfo RGB8UI_to_R8G8B8_UINT(GLenum type)
     }
 }
 
+LoadImageFunctionInfo RGB8_SNORM_to_R32G32B32A32_FLOAT(GLenum type)
+{
+    switch (type)
+    {
+        case GL_BYTE:
+            return LoadImageFunctionInfo(LoadToFloat<GLbyte, 3, 4, true>, true);
+        default:
+            UNREACHABLE();
+            return LoadImageFunctionInfo(UnreachableLoadFunction, true);
+    }
+}
+
 LoadImageFunctionInfo RGB8_SNORM_to_R8G8B8A8_SNORM(GLenum type)
 {
     switch (type)
@@ -5362,6 +5374,8 @@ LoadFunctionMap GetLoadFunctionsMap(GLenum internalFormat, FormatID angleFormat)
         {
             switch (angleFormat)
             {
+                case FormatID::R32G32B32A32_FLOAT:
+                    return RGB8_SNORM_to_R32G32B32A32_FLOAT;
                 case FormatID::R8G8B8A8_SNORM:
                     return RGB8_SNORM_to_R8G8B8A8_SNORM;
                 case FormatID::R8G8B8_SNORM:

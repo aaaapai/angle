@@ -2726,6 +2726,9 @@ void Format::initialize(Renderer *renderer, const angle::Format &angleFormat)
                     {angle::FormatID::R8G8B8_SNORM, nullptr},
                     {angle::FormatID::R8G8B8A8_SNORM,
                      Initialize4ComponentData<GLbyte, 0x00, 0x00, 0x00, 0x7F>},
+                    {angle::FormatID::R32G32B32A32_FLOAT,
+                     Initialize4ComponentData<GLfloat, 0x00000000, 0x00000000, 0x00000000,
+                                              gl::Float32One>},
                 };
                 initImageFallback(renderer, kInfo);
             }

@@ -346,6 +346,9 @@
     },
     "R8G8B8_SNORM": {
       "GL_BYTE": "LoadToNative<GLbyte, 3>"
+    },
+    "R32G32B32A32_FLOAT": {
+      "GL_BYTE": "LoadToFloat<GLbyte, 3, 4, true>"
     }
   },
   "GL_RG32F": {
