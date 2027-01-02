@@ -6271,11 +6271,26 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
             !(isQualcommProprietary && (isAdreno622 || isAdreno702)));
 
     // Update-after-bind descriptor sets allow raising the per-stage texture image unit limit
-    // above the base sampler limit on devices with descriptor indexing support.
+    // above the base sampler limit on devices with descriptor indexing support.  Only enable
+    // this when UAB actually raises the limit: when the UAB limit equals the base limit there is
+    // nothing to gain, but every combined image sampler binding would be forced onto the
+    // UAB (+ PARTIALLY_BOUND) driver path.  On some mobile drivers (e.g. Mali-G57) that path
+    // yields undefined descriptor values for dynamically used texture units, causing randomly
+    // missing textured draws (e.g. inventory items rendered as air in Minecraft 26.3).
+    const auto uabRaisesTextureUnitLimit = [this]() -> bool {
+        const VkPhysicalDeviceLimits &limits = mPhysicalDeviceProperties.limits;
+        const uint32_t baseTextures =
+            std::min(limits.maxPerStageDescriptorSamplers, limits.maxPerStageDescriptorSampledImages);
+        const uint32_t uabTextures =
+            std::min(mDescriptorIndexingProperties.maxPerStageDescriptorUpdateAfterBindSamplers,
+                     mDescriptorIndexingProperties.maxPerStageDescriptorUpdateAfterBindSampledImages);
+        return uabTextures > baseTextures;
+    };
     ANGLE_FEATURE_CONDITION(
         &mFeatures, supportsUpdateAfterBindCombinedImageSampler,
         ExtensionFound(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME, deviceExtensionNames) &&
-            mDescriptorIndexingFeatures.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE);
+            mDescriptorIndexingFeatures.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE &&
+            uabRaisesTextureUnitLimit());
 
     ANGLE_FEATURE_CONDITION(
         &mFeatures, supportsFormatFeatureFlags2,
