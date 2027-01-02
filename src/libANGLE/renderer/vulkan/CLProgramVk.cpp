@@ -716,8 +716,7 @@ bool CLProgramVk::buildInternal(const cl::DevicePtrs &devices,
                 mShader.reset();
             }
             if (IsError(vk::InitShaderModule(mContext, &mShader, spvBlobPtr->data(),
-                                             spvBlobPtr->size() * sizeof(uint32_t),
-                                             gl::ShaderType::Compute)))
+                                             spvBlobPtr->size() * sizeof(uint32_t))))
             {
                 ERR() << "Failed to init Vulkan Shader Module!";
                 deviceProgramData.buildStatus = CL_BUILD_ERROR;
