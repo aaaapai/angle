@@ -7596,8 +7596,19 @@ angle::Result ContextVk::dispatchCompute(const gl::Context *context,
             {
                 const uint64_t scaled =
                     (static_cast<uint64_t>(groups[dim]) * originalDim + actualDim - 1) / actualDim;
-                groups[dim] =
-                    static_cast<GLuint>(std::min<uint64_t>(scaled, std::numeric_limits<GLuint>::max()));
+                const GLint maxGroupCount = context->getCaps().maxComputeWorkGroupCount[dim];
+                const uint64_t limit      = maxGroupCount > 0
+                                                ? static_cast<uint64_t>(maxGroupCount)
+                                                : static_cast<uint64_t>(std::numeric_limits<GLuint>::max());
+                if (scaled > limit)
+                {
+                    gl::AlwaysWarn(
+                        "Compute shader compatibility: dispatch group scaling exceeds the device's "
+                        "maxComputeWorkGroupCount; clamping group count and coverage will be "
+                        "incomplete.");
+                }
+                groups[dim] = static_cast<GLuint>(
+                    std::min<uint64_t>(scaled, std::min<uint64_t>(limit, std::numeric_limits<GLuint>::max())));
             }
         }
     }

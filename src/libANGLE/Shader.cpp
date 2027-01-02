@@ -100,6 +100,7 @@ constexpr uint32_t kOpTypeStruct        = 30;
 constexpr uint32_t kOpTypePointer       = 32;
 constexpr uint32_t kOpConstant          = 43;
 constexpr uint32_t kOpConstantComposite = 44;
+constexpr uint32_t kOpSpecConstant      = 50;
 constexpr uint32_t kOpFunction          = 54;
 constexpr uint32_t kOpFunctionParameter = 55;
 constexpr uint32_t kOpVariable          = 59;
@@ -220,10 +221,17 @@ SpirvClampPatchResult PatchSpirvForClampedLocalSize(sh::BinaryBlob &blob,
     std::unordered_map<uint32_t, uint32_t> typeOfVar;        // var id -> result type id
     std::unordered_map<uint32_t, uint32_t> storageOfVar;     // var id -> storage class
     std::unordered_map<uint32_t, uint32_t> typeInstIndex;    // type id -> index in insts
+    std::unordered_map<uint32_t, uint32_t> inputPtrOfPointee;  // pointee type -> Input ptr type
+    uint32_t firstTypeOffset = 0;  // Word offset of the first OpType* (end of the annotation section).
 
     for (size_t i = 0; i < insts.size(); ++i)
     {
         const SpirvInst &inst = insts[i];
+        // OpTypeVoid (19) through OpTypeFunction (33) are the type-definition opcodes.
+        if (firstTypeOffset == 0 && inst.opcode >= 19 && inst.opcode <= 33)
+        {
+            firstTypeOffset = inst.offset;
+        }
         switch (inst.opcode)
         {
             case kOpControlBarrier:
@@ -249,6 +257,11 @@ SpirvClampPatchResult PatchSpirvForClampedLocalSize(sh::BinaryBlob &blob,
                 if (inst.length >= 3)
                 {
                     typeInstIndex[blob[inst.offset + 1]] = static_cast<uint32_t>(i);
+                }
+                if (inst.opcode == kOpTypePointer && inst.length >= 4 &&
+                    blob[inst.offset + 2] == kStorageClassInput)
+                {
+                    inputPtrOfPointee[blob[inst.offset + 3]] = blob[inst.offset + 1];
                 }
                 break;
             default:
@@ -276,16 +289,22 @@ SpirvClampPatchResult PatchSpirvForClampedLocalSize(sh::BinaryBlob &blob,
         }
     }
 
-    const uint32_t globalIdVar  = findBuiltinVar(kBuiltInGlobalInvocationId);
+    uint32_t globalIdVar       = findBuiltinVar(kBuiltInGlobalInvocationId);
     const uint32_t workGroupVar = findBuiltinVar(kBuiltInWorkgroupId);
     const uint32_t localIdVar   = findBuiltinVar(kBuiltInLocalInvocationId);
     const uint32_t localIdxVar  = findBuiltinVar(kBuiltInLocalInvocationIndex);
 
-    if ((workGroupVar == 0 && localIdVar == 0 && localIdxVar == 0) || globalIdVar == 0)
+    if (workGroupVar == 0 && localIdVar == 0 && localIdxVar == 0)
     {
-        // Nothing to remap, or nothing to remap from.
+        // Nothing to remap.
         return result;
     }
+
+    // glslang only emits an Input variable for builtins the shader actually references.  A shader
+    // can use gl_WorkGroupID / gl_LocalInvocationID without ever using gl_GlobalInvocationID, in
+    // which case we must synthesize the GlobalInvocationId input variable ourselves (including its
+    // decoration and entry point interface entry) to drive the remapping.
+    const bool injectGlobalIdVar = (globalIdVar == 0);
 
     // Variables have pointer types; resolve the value type behind them.
     const auto pointeeOf = [&](uint32_t typeId) -> uint32_t {
@@ -302,8 +321,12 @@ SpirvClampPatchResult PatchSpirvForClampedLocalSize(sh::BinaryBlob &blob,
         return resolved;
     };
 
-    // Derive the scalar and vector types from gl_GlobalInvocationID (expected: uvec3).
-    const auto globalIdTypeIter = typeInstIndex.find(pointeeOf(typeOfVar[globalIdVar]));
+    // Derive the uvec3 value type from gl_GlobalInvocationID when present, otherwise from the
+    // vector-valued work group builtins that are present.
+    const uint32_t vecVarId = injectGlobalIdVar
+                                  ? (workGroupVar != 0 ? workGroupVar : localIdVar)
+                                  : globalIdVar;
+    const auto globalIdTypeIter = typeInstIndex.find(pointeeOf(typeOfVar[vecVarId]));
     if (globalIdTypeIter == typeInstIndex.end())
     {
         result.emulationFailed = true;
@@ -349,6 +372,12 @@ SpirvClampPatchResult PatchSpirvForClampedLocalSize(sh::BinaryBlob &blob,
     const uint32_t cSizeY = newId();
     const uint32_t cSizeZ = newId();
     const uint32_t cSizeVec = newId();
+    if (injectGlobalIdVar)
+    {
+        globalIdVar = newId();
+    }
+    const uint32_t newInputVecPtrType =
+        injectGlobalIdVar && inputPtrOfPointee.count(vecType) == 0 ? newId() : 0;
     std::unordered_map<uint32_t, uint32_t> remapVar;  // builtin var id -> private var id
 
     // The remapped builtins may also be accessed component-wise through access chains on the
@@ -386,6 +415,22 @@ SpirvClampPatchResult PatchSpirvForClampedLocalSize(sh::BinaryBlob &blob,
             globals.push_back(operand);
         }
     };
+
+    if (injectGlobalIdVar)
+    {
+        uint32_t inputVecPtrType = 0;
+        const auto inputPtrIter  = inputPtrOfPointee.find(vecType);
+        if (inputPtrIter != inputPtrOfPointee.end())
+        {
+            inputVecPtrType = inputPtrIter->second;
+        }
+        else
+        {
+            inputVecPtrType = newInputVecPtrType;
+            emit(kOpTypePointer, {inputVecPtrType, kStorageClassInput, vecType});
+        }
+        emit(kOpVariable, {inputVecPtrType, globalIdVar, kStorageClassInput});
+    }
 
     // Private-storage pointer types for the remapped variables and access chains.
     std::unordered_map<uint32_t, uint32_t> privatePtrOfType;  // pointee type -> private ptr type
@@ -435,7 +480,8 @@ SpirvClampPatchResult PatchSpirvForClampedLocalSize(sh::BinaryBlob &blob,
         cSizeXY = newId();
         emit(kOpConstant,
              {scalarType, cSizeXY,
-              static_cast<uint32_t>(originalLocalSize[0] * originalLocalSize[1])});
+              static_cast<uint32_t>(originalLocalSize[0]) *
+                  static_cast<uint32_t>(originalLocalSize[1])});
     }
 
     // Build the per-entry-point computations.
@@ -446,6 +492,23 @@ SpirvClampPatchResult PatchSpirvForClampedLocalSize(sh::BinaryBlob &blob,
     };
     std::vector<EntryPointPatch> patches;
     bool foundFirstFunction = false;
+
+    if (injectGlobalIdVar)
+    {
+        if (firstTypeOffset == 0)
+        {
+            result.emulationFailed = true;
+            return result;
+        }
+        // OpDecorate must be placed in the annotation section, before any type definition.
+        EntryPointPatch annotatePatch;
+        annotatePatch.insertOffset = firstTypeOffset;
+        annotatePatch.words        = {(4u << 16) | kOpDecorate,
+                                      globalIdVar,
+                                      kDecorationBuiltIn,
+                                      kBuiltInGlobalInvocationId};
+        patches.push_back(std::move(annotatePatch));
+    }
 
     for (size_t i = 0; i < insts.size(); ++i)
     {
@@ -593,6 +656,13 @@ SpirvClampPatchResult PatchSpirvForClampedLocalSize(sh::BinaryBlob &blob,
         const size_t base = out.size();
         out.insert(out.end(), blob.begin() + inst.offset,
                    blob.begin() + inst.offset + inst.length);
+        if (injectGlobalIdVar && inst.opcode == kOpEntryPoint && inst.length >= 4 &&
+            blob[inst.offset + 1] == kExecutionModelGLCompute)
+        {
+            // Expose the synthesized GlobalInvocationId input to the entry point.
+            out.push_back(globalIdVar);
+            out[base] = (inst.length + 1) << 16 | kOpEntryPoint;
+        }
         if (inst.opcode == kOpLoad && inst.length >= 4)
         {
             const auto remapIter = remapVar.find(blob[inst.offset + 3]);
@@ -702,6 +772,7 @@ SpirvSharedMemoryPatchResult PatchSpirvSharedMemoryLimit(sh::BinaryBlob &blob,
                 }
                 break;
             case kOpConstant:
+            case kOpSpecConstant:
                 if (inst.length >= 4)
                 {
                     constValue[blob[inst.offset + 2]] = blob[inst.offset + 3];
@@ -755,8 +826,9 @@ SpirvSharedMemoryPatchResult PatchSpirvSharedMemoryLimit(sh::BinaryBlob &blob,
 
     // Estimate the byte size of a SPIR-V type under std430 layout.  lenOverride maps OpTypeArray
     // instruction indices to their current (reduced) lengths; nullptr uses the original constants.
+    // Use 64-bit accumulators so huge declared arrays cannot wrap around and appear small.
     const std::unordered_map<uint32_t, uint32_t> *lenOverride = nullptr;
-    std::function<uint32_t(uint32_t)> typeSize = [&](uint32_t typeId) -> uint32_t {
+    std::function<uint64_t(uint32_t)> typeSize = [&](uint32_t typeId) -> uint64_t {
         const auto iter = typeInstIndex.find(typeId);
         if (iter == typeInstIndex.end())
         {
@@ -767,20 +839,21 @@ SpirvSharedMemoryPatchResult PatchSpirvSharedMemoryLimit(sh::BinaryBlob &blob,
         {
             case kOpTypeInt:
             case kOpTypeFloat:
-                return (blob[inst.offset + 2] + 7u) / 8u;
+                return (static_cast<uint64_t>(blob[inst.offset + 2]) + 7u) / 8u;
             case kOpTypeVector:
-                return blob[inst.offset + 3] * typeSize(blob[inst.offset + 2]);
+                return static_cast<uint64_t>(blob[inst.offset + 3]) *
+                       typeSize(blob[inst.offset + 2]);
             case kOpTypeMatrix:
             {
                 const auto ms = matrixStride.find(typeId);
-                const uint32_t stride =
+                const uint64_t stride =
                     ms != matrixStride.end() ? ms->second : typeSize(blob[inst.offset + 2]);
-                return blob[inst.offset + 3] * stride;
+                return static_cast<uint64_t>(blob[inst.offset + 3]) * stride;
             }
             case kOpTypeArray:
             {
                 const auto cv = constValue.find(blob[inst.offset + 3]);
-                uint32_t length = cv != constValue.end() ? cv->second : 0;
+                uint64_t length = cv != constValue.end() ? cv->second : 0;
                 if (lenOverride != nullptr)
                 {
                     const auto ov = lenOverride->find(iter->second);
@@ -790,21 +863,21 @@ SpirvSharedMemoryPatchResult PatchSpirvSharedMemoryLimit(sh::BinaryBlob &blob,
                     }
                 }
                 const auto as = arrayStride.find(typeId);
-                const uint32_t stride =
+                const uint64_t stride =
                     as != arrayStride.end() ? as->second : typeSize(blob[inst.offset + 2]);
                 return length * stride;
             }
             case kOpTypeStruct:
             {
-                uint32_t total = 0;
+                uint64_t total = 0;
                 const auto mo  = memberOffset.find(typeId);
                 for (uint32_t m = 0; inst.offset + 2 + m < inst.offset + inst.length; ++m)
                 {
-                    const uint32_t mSize = typeSize(blob[inst.offset + 2 + m]);
+                    const uint64_t mSize = typeSize(blob[inst.offset + 2 + m]);
                     if (mo != memberOffset.end())
                     {
                         const auto off = mo->second.find(m);
-                        const uint32_t memberOffsetValue =
+                        const uint64_t memberOffsetValue =
                             off != mo->second.end() ? off->second : total;
                         total = std::max(total, memberOffsetValue + mSize);
                     }
@@ -821,7 +894,7 @@ SpirvSharedMemoryPatchResult PatchSpirvSharedMemoryLimit(sh::BinaryBlob &blob,
     };
 
     const auto computeTotal = [&]() {
-        uint32_t total = 0;
+        uint64_t total = 0;
         for (uint32_t typeId : workgroupVarPointeeTypes)
         {
             total += typeSize(typeId);
@@ -829,7 +902,11 @@ SpirvSharedMemoryPatchResult PatchSpirvSharedMemoryLimit(sh::BinaryBlob &blob,
         return total;
     };
 
-    result.originalBytes = computeTotal();
+    const auto saturateToUint32 = [](uint64_t value) {
+        return static_cast<uint32_t>(
+            std::min<uint64_t>(value, std::numeric_limits<uint32_t>::max()));
+    };
+    result.originalBytes = saturateToUint32(computeTotal());
     result.patchedBytes  = result.originalBytes;
     if (result.originalBytes <= maxSharedMemory)
     {
@@ -880,7 +957,7 @@ SpirvSharedMemoryPatchResult PatchSpirvSharedMemoryLimit(sh::BinaryBlob &blob,
     for (uint32_t iter = 0; iter < kMaxReductionIterations; ++iter)
     {
         lenOverride                = &overrides;
-        const uint32_t currentTotal = computeTotal();
+        const uint64_t currentTotal = computeTotal();
         if (currentTotal <= maxSharedMemory)
         {
             break;
@@ -905,7 +982,7 @@ SpirvSharedMemoryPatchResult PatchSpirvSharedMemoryLimit(sh::BinaryBlob &blob,
                 continue;
             }
             const auto as = arrayStride.find(blob[inst.offset + 1]);
-            const uint32_t stride =
+            const uint64_t stride =
                 as != arrayStride.end() ? as->second : typeSize(blob[inst.offset + 2]);
             const uint64_t contribution = static_cast<uint64_t>(length) * stride;
             if (contribution > bestContribution)
@@ -933,7 +1010,7 @@ SpirvSharedMemoryPatchResult PatchSpirvSharedMemoryLimit(sh::BinaryBlob &blob,
         newConstants.push_back({id, constTypeId, newLength});
     }
 
-    result.patchedBytes = computeTotal();
+    result.patchedBytes = saturateToUint32(computeTotal());
     lenOverride         = nullptr;
     if (newConstants.empty())
     {
@@ -1170,22 +1247,59 @@ angle::Result CompileTask::postTranslate()
                                    static_cast<size_t>(mCompiledState->localSize[2])};
         bool clamped            = false;
 
-        // Clamp each dimension to the device max work group size.
+        // Every clamped dimension must remain a divisor of the declared dimension.  Otherwise the
+        // hardware work group boundaries no longer align with the emulated logical work groups:
+        // dispatch scaling would over/under-shoot and gl_WorkGroupID / gl_LocalInvocationID (derived
+        // from the contiguous gl_GlobalInvocationID) would be misassigned across invocations.
+        // Keeping divisor alignment makes both the dispatch scaling and the builtin remapping exact.
+        const auto largestDivisorUpTo = [](size_t value, size_t limit) -> size_t {
+            if (value == 0)
+            {
+                return 1;
+            }
+            if (limit == 0 || value <= limit)
+            {
+                return value;
+            }
+            for (size_t k = (value + limit - 1) / limit; k <= value; ++k)
+            {
+                if (value % k == 0)
+                {
+                    return value / k;
+                }
+            }
+            return 1;
+        };
+        const auto largestProperDivisor = [](size_t value) -> size_t {
+            for (size_t k = 2; k <= value; ++k)
+            {
+                if (value % k == 0)
+                {
+                    return value / k;
+                }
+            }
+            return 1;
+        };
+
+        // Clamp each dimension to the device max work group size, staying on a divisor.
         for (size_t dim = 0; dim < 3; ++dim)
         {
-            if (maxWorkGroupSize[dim] > 0 && workGroupSize[dim] > maxWorkGroupSize[dim])
+            const size_t adjusted = largestDivisorUpTo(workGroupSize[dim], maxWorkGroupSize[dim]);
+            if (adjusted != workGroupSize[dim])
             {
-                workGroupSize[dim] = maxWorkGroupSize[dim];
+                workGroupSize[dim] = adjusted;
                 clamped            = true;
             }
         }
 
-        // Reduce the product until it fits within the device invocation limit, halving the
-        // largest dimension each round.  Total coverage is restored by dispatch scaling.
+        // Reduce the product until it fits within the device invocation limit, replacing the
+        // largest dimension with its largest proper divisor each round.  Total coverage is restored
+        // by dispatch scaling.
         constexpr size_t kMaxReductionIterations = 64;
         for (size_t iter = 0; iter < kMaxReductionIterations; ++iter)
         {
-            const uint64_t product = workGroupSize[0] * workGroupSize[1] * workGroupSize[2];
+            const uint64_t product = static_cast<uint64_t>(workGroupSize[0]) * workGroupSize[1] *
+                                     workGroupSize[2];
             if (mMaxComputeWorkGroupInvocations == 0 ||
                 product <= mMaxComputeWorkGroupInvocations)
             {
@@ -1203,7 +1317,7 @@ angle::Result CompileTask::postTranslate()
             {
                 break;  // Cannot reduce further.
             }
-            workGroupSize[largestDim] = (workGroupSize[largestDim] + 1) / 2;
+            workGroupSize[largestDim] = largestProperDivisor(workGroupSize[largestDim]);
             clamped                   = true;
         }
 

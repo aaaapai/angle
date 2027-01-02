@@ -376,7 +376,8 @@ class ProgramExecutableVk : public ProgramExecutableImpl
         SpvAssignAllLocations(options, programState, resources, &mVariableInfoMap);
     }
 
-  private:    class WarmUpTaskCommon;
+  private:
+    class WarmUpTaskCommon;
     class WarmUpComputeTask;
     class WarmUpGraphicsTask;
 
