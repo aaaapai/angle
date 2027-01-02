@@ -1562,6 +1562,7 @@ bool ValidateBindImageTexture(const Context *context,
         case GL_R32I:
         case GL_RGBA8:
         case GL_RGBA8_SNORM:
+        case GL_R11F_G11F_B10F:
             break;
         default:
             ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kInvalidImageFormat);
