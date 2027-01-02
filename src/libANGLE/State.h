@@ -597,7 +597,7 @@ class PrivateState : angle::NonCopyable
 
     // State query functions
     void getBooleanv(GLenum pname, GLboolean *params) const;
-    void getFloatv(GLenum pname, GLfloat *params) const;
+    void getFloatv(GLenum pname, GLfloat *params, unsigned int numParams) const;
     void getIntegerv(GLenum pname, GLint *params) const;
     void getIntegeri_v(GLenum target, GLuint index, GLint *data) const;
     void getBooleani_v(GLenum target, GLuint index, GLboolean *data) const;
@@ -873,7 +873,13 @@ class State : angle::NonCopyable
 
     bool isWebGL() const { return mPrivateState.isWebGL(); }
     bool isWebGL1() const { return mPrivateState.isWebGL1(); }
-    bool isGLES1() const { return mPrivateState.isGLES1(); }
+    bool isGLES1() const
+    {
+        // Compatibility profile: ES2+ contexts that have touched GLES1 state and have no ES2
+        // program executable behave as fixed-function GLES1.
+        return mPrivateState.isGLES1() ||
+               (mPrivateState.gles1().wasUsed() && mExecutable == nullptr);
+    }
 
     const Caps &getCaps() const { return mPrivateState.getCaps(); }
     const TextureCapsMap &getTextureCaps() const { return mPrivateState.getTextureCaps(); }
@@ -1145,7 +1151,7 @@ class State : angle::NonCopyable
 
     // State query functions
     void getBooleanv(GLenum pname, GLboolean *params) const;
-    void getFloatv(GLenum pname, GLfloat *params) const { mPrivateState.getFloatv(pname, params); }
+    void getFloatv(GLenum pname, GLfloat *params) const;
     angle::Result getIntegerv(const Context *context, GLenum pname, GLint *params) const;
     void getPointerv(const Context *context, GLenum pname, void **params) const;
     void getIntegeri_v(GLenum target, GLuint index, GLint *data) const;

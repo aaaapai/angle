@@ -9,8 +9,8 @@
 //   Implements ANGLE-specific enums classes for CLenums and functions operating
 //   on them.
 
-#include "common/PackedCLEnums_autogen.h"
 #include "common/debug.h"
+#include "common/PackedCLEnums_autogen.h"
 
 namespace cl
 {

@@ -225,7 +225,6 @@ class SymbolEnv
 
     angle::HashMap<VarField, AddressSpace> mPointers;
     angle::HashMap<VarField, AddressSpace> mReferences;
-    angle::HashMap<VarField, AddressSpace> mAddressSpaces;
     angle::HashSet<const TField *> mPackedFields;
     angle::HashSet<VarField> mUboFields;
 };

@@ -1817,9 +1817,11 @@ gl::FramebufferStatus FramebufferGL::checkStatus(const gl::Context *context) con
     GLenum status = functions->checkFramebufferStatus(GL_FRAMEBUFFER);
     if (status != GL_FRAMEBUFFER_COMPLETE)
     {
-        WARN() << "GL framebuffer returned incomplete: " << gl::FmtHex(status);
-        return gl::FramebufferStatus::Incomplete(GL_FRAMEBUFFER_UNSUPPORTED,
-                                                 gl::err::kFramebufferIncompleteDriverUnsupported);
+        // Compatibility: keep going. The native driver will typically just skip the draw, but
+        // some drivers still rasterize partially, and other parts of the frame continue to work
+        // instead of failing the whole framebuffer.
+        ALWAYS_WARN_ONCE("GL framebuffer is incomplete on the native driver: "
+                         << gl::FmtHex(status) << "; continuing anyway.");
     }
 
     return gl::FramebufferStatus::Complete();

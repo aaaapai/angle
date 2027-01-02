@@ -211,9 +211,6 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     // Used by both glDispatchCompute and glDispatchComputeIndirect.
     angle::Result bindShaderStorageBuffers(ContextMtl *context,
                                            mtl::ComputeCommandEncoder *cmdEncoder);
-    angle::Result bindShaderStorageBuffers(ContextMtl *context,
-                                           mtl::RenderCommandEncoder *cmdEncoder);
-    angle::Result prepareShaderStorageLengths(ContextMtl *context, mtl::BufferSlice *sliceOut);
     angle::Result bindAtomicCounterBuffer(ContextMtl *context,
                                           mtl::ComputeCommandEncoder *cmdEncoder);
     friend class ProgramMtl;

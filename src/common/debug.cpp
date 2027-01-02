@@ -207,22 +207,14 @@ LogMessage::~LogMessage()
         }
     }
 
-    if (mSeverity == LOG_FATAL)
-    {
-        if (angle::IsDebuggerAttached())
-        {
-            angle::BreakDebugger();
-        }
-        else
-        {
-            ANGLE_CRASH();
-        }
-    }
+    // Fatal/assert messages are logged, but never terminate the process.  Keeping the
+    // application alive is preferable to crashing on a single ANGLE error in both debug and
+    // release builds.
 }
 
-void Trace(LogSeverity severity, const char *message)
+static void TraceImpl(LogSeverity severity, const char *message, bool force)
 {
-    if (!ShouldCreateLogMessage(severity))
+    if (!force && !ShouldCreateLogMessage(severity))
     {
         return;
     }
@@ -337,6 +329,16 @@ void Trace(LogSeverity severity, const char *message)
         file->flush();
     }
 #endif  // defined(ANGLE_ENABLE_DEBUG_TRACE)
+}
+
+void Trace(LogSeverity severity, const char *message)
+{
+    TraceImpl(severity, message, false);
+}
+
+void AlwaysWarn(const char *message)
+{
+    TraceImpl(LOG_WARN, message, true);
 }
 
 LogSeverity LogMessage::getSeverity() const

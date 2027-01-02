@@ -58,7 +58,9 @@
         "Normal": "GL_NORMAL_ARRAY",
         "PointSize": "GL_POINT_SIZE_ARRAY_OES",
         "TextureCoord": "GL_TEXTURE_COORD_ARRAY",
-        "Vertex": "GL_VERTEX_ARRAY"
+        "Vertex": "GL_VERTEX_ARRAY",
+        "MatrixIndex": "GL_MATRIX_INDEX_ARRAY_OES",
+        "Weight": "GL_WEIGHT_ARRAY_OES"
     },
     "ClipOrigin":
     {
@@ -128,7 +130,8 @@
     {
         "Modelview": "GL_MODELVIEW",
         "Projection": "GL_PROJECTION",
-        "Texture": "GL_TEXTURE"
+        "Texture": "GL_TEXTURE",
+        "MatrixPalette": "GL_MATRIX_PALETTE_OES"
     },
     "MemoryTrimLevel":
     {
@@ -180,7 +183,8 @@
         "BorderColor": "GL_TEXTURE_BORDER_COLOR",
         "MaxAnisotropy": "GL_TEXTURE_MAX_ANISOTROPY_EXT",
         "SrgbDecode": "GL_TEXTURE_SRGB_DECODE_EXT",
-        "LodBiasQCOM": "GL_TEXTURE_LOD_BIAS_QCOM"
+        "LodBiasQCOM": "GL_TEXTURE_LOD_BIAS_QCOM",
+        "ReductionMode": "GL_TEXTURE_REDUCTION_MODE_EXT"
     },
     "ShaderParameter":
     {
@@ -333,7 +337,9 @@
         "Normal": "GL_NORMAL_ARRAY",
         "PointSize": "GL_POINT_SIZE_ARRAY_OES",
         "TextureCoord": "GL_TEXTURE_COORD_ARRAY",
-        "Vertex": "GL_VERTEX_ARRAY"
+        "Vertex": "GL_VERTEX_ARRAY",
+        "MatrixIndex": "GL_MATRIX_INDEX_ARRAY_OES",
+        "Weight": "GL_WEIGHT_ARRAY_OES"
     },
     "MaterialParameter":
     {

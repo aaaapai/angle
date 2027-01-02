@@ -24,14 +24,105 @@
 
 namespace sh
 {
+
+const char kEmulatedClipDistanceVaryingName[] = "ANGLE_EmulatedClipDistance";
+const char kEmulatedCullDistanceVaryingName[] = "ANGLE_EmulatedCullDistance";
+
 namespace
 {
 
 using ClipCullDistanceIdxSet = angle::BitSet<32>;
 
+// Reference to an array variable that holds clip/cull distances.  When |packed| is true, the
+// variable is a vec4[2] varying and element |index| is stored in vector (index / 4), component
+// (index % 4).  Otherwise it is a plain float array.
+struct ElementRef
+{
+    ElementRef(TIntermSymbol *symbolIn, bool packedIn) : symbol(symbolIn), packed(packedIn) {}
+
+    TIntermSymbol *symbol;
+    bool packed;
+};
+
+TIntermTyped *CreateElementAccess(const ElementRef &ref, const unsigned int index)
+{
+    if (ref.packed)
+    {
+        ASSERT(index < 8);
+        TIntermBinary *vector = new TIntermBinary(
+            EOpIndexDirect, ref.symbol->deepCopy(), CreateIndexNode(index / 4));
+        TVector<uint32_t> swizzle;
+        swizzle.push_back(index % 4);
+        return new TIntermSwizzle(vector, swizzle);
+    }
+    return new TIntermBinary(EOpIndexDirect, ref.symbol->deepCopy(), CreateIndexNode(index));
+}
+
+// Find the declaration of an internal varying added for clip/cull distance emulation.
+const TVariable *FindEmulatedVarying(TIntermBlock *root, const char *name)
+{
+    const ImmutableString variableName(name);
+    for (TIntermNode *node : *root->getSequence())
+    {
+        TIntermDeclaration *decl = node->getAsDeclarationNode();
+        if (decl == nullptr || decl->getSequence()->size() != 1)
+        {
+            continue;
+        }
+        TIntermSymbol *symbol = decl->getSequence()->front()->getAsSymbolNode();
+        if (symbol != nullptr && symbol->getName() == variableName)
+        {
+            return &symbol->variable();
+        }
+    }
+    return nullptr;
+}
+
+const TVariable *GetOrDeclareEmulatedVarying(TCompiler *compiler,
+                                             TIntermBlock *root,
+                                             TSymbolTable *symbolTable,
+                                             const char *name,
+                                             const GLenum shaderType)
+{
+    if (const TVariable *existing = FindEmulatedVarying(root, name))
+    {
+        return existing;
+    }
+
+    const TQualifier qualifier = shaderType == GL_FRAGMENT_SHADER ? EvqFragmentIn : EvqVertexOut;
+    TType *type = new TType(EbtFloat, EbpHigh, qualifier, 4, 1);
+    type->makeArray(2);
+
+    TVariable *variable =
+        new TVariable(symbolTable, ImmutableString(name), type, SymbolType::AngleInternal);
+    TIntermDeclaration *decl = new TIntermDeclaration();
+    decl->appendDeclarator(new TIntermSymbol(variable));
+    root->insertStatement(0, decl);
+    return variable;
+}
+
+void RemoveTopLevelDeclarationOfVariable(TIntermBlock *root, const TVariable *variable)
+{
+    TIntermSequence *sequence = root->getSequence();
+    for (TIntermSequence::iterator it = sequence->begin(); it != sequence->end(); ++it)
+    {
+        TIntermDeclaration *decl = (*it)->getAsDeclarationNode();
+        if (decl == nullptr || decl->getSequence()->size() != 1)
+        {
+            continue;
+        }
+        TIntermSymbol *symbol = decl->getSequence()->front()->getAsSymbolNode();
+        if (symbol != nullptr && &symbol->variable() == variable)
+        {
+            sequence->erase(it);
+            return;
+        }
+    }
+}
+
 typedef TIntermNode *AssignFunc(const unsigned int index,
-                                TIntermSymbol *left,
-                                TIntermSymbol *right,
+                                const ElementRef &left,
+                                const ElementRef &right,
                                 const TIntermTyped *enableFlags,
                                 const TIntermTyped *isLastPreRasterizationStage);
 
@@ -214,28 +305,26 @@ class ReplaceVariableExceptOneTraverser : public TIntermTraverser
 };
 
 TIntermNode *simpleAssignFunc(const unsigned int index,
-                              TIntermSymbol *leftSymbol,
-                              TIntermSymbol *rightSymbol,
+                              const ElementRef &leftSymbol,
+                              const ElementRef &rightSymbol,
                               const TIntermTyped * /*enableFlags*/,
                               const TIntermTyped * /*isLastPreRasterizationStage*/)
 {
-    if (!rightSymbol)
+    if (!rightSymbol.symbol)
         return nullptr;
 
     // leftSymbol[index] = rightSymbol[index]
     // E.g., ANGLEClipDistance[index] = gl_ClipDistance[index]
-    TIntermBinary *left =
-        new TIntermBinary(EOpIndexDirect, leftSymbol->deepCopy(), CreateIndexNode(index));
-    TIntermBinary *right =
-        new TIntermBinary(EOpIndexDirect, rightSymbol->deepCopy(), CreateIndexNode(index));
+    TIntermTyped *left  = CreateElementAccess(leftSymbol, index);
+    TIntermTyped *right = CreateElementAccess(rightSymbol, index);
 
     return new TIntermBinary(EOpAssign, left, right);
 }
 
 // This is only used for gl_ClipDistance
 TIntermNode *assignFuncWithEnableFlags(const unsigned int index,
-                                       TIntermSymbol *leftSymbol,
-                                       TIntermSymbol *rightSymbol,
+                                       const ElementRef &leftSymbol,
+                                       const ElementRef &rightSymbol,
                                        const TIntermTyped *enableFlags,
                                        const TIntermTyped *isLastPreRasterizationStage)
 {
@@ -257,13 +346,11 @@ TIntermNode *assignFuncWithEnableFlags(const unsigned int index,
         nonZero = new TIntermBinary(EOpLogicalOr, notLastStage, nonZero);
     }
 
-    TIntermBinary *left =
-        new TIntermBinary(EOpIndexDirect, leftSymbol->deepCopy(), CreateIndexNode(index));
+    TIntermTyped *left      = CreateElementAccess(leftSymbol, index);
     TIntermBlock *trueBlock = new TIntermBlock();
-    if (rightSymbol)
+    if (rightSymbol.symbol)
     {
-        TIntermBinary *right =
-            new TIntermBinary(EOpIndexDirect, rightSymbol->deepCopy(), CreateIndexNode(index));
+        TIntermTyped *right = CreateElementAccess(rightSymbol, index);
         TIntermBinary *assignment = new TIntermBinary(EOpAssign, left, right);
         trueBlock->appendStatement(assignment);
     }
@@ -279,8 +366,8 @@ TIntermNode *assignFuncWithEnableFlags(const unsigned int index,
 // This is only used for gl_ClipDistance, in shader stages that write gl_ClipDistance directly
 // (i.e. without going through ANGLEClipDistance).
 TIntermNode *assignFuncZeroDisabledBits(const unsigned int index,
-                                        TIntermSymbol *leftSymbol,
-                                        TIntermSymbol * /*rightSymbol*/,
+                                        const ElementRef &leftSymbol,
+                                        const ElementRef & /*rightSymbol*/,
                                         const TIntermTyped *enableFlags,
                                         const TIntermTyped *isLastPreRasterizationStage)
 {
@@ -300,8 +387,7 @@ TIntermNode *assignFuncZeroDisabledBits(const unsigned int index,
         zero = new TIntermBinary(EOpLogicalAnd, isLastPreRasterizationStage->deepCopy(), zero);
     }
 
-    TIntermBinary *left =
-        new TIntermBinary(EOpIndexDirect, leftSymbol->deepCopy(), CreateIndexNode(index));
+    TIntermTyped *left = CreateElementAccess(leftSymbol, index);
 
     TIntermBinary *zeroAssignment =
         new TIntermBinary(EOpAssign, left, CreateFloatNode(0, EbpMedium));
@@ -318,12 +404,14 @@ class ReplaceClipCullDistanceAssignments : angle::NonCopyable
                                        TIntermBlock *root,
                                        TSymbolTable *symbolTable,
                                        const TVariable *glClipCullDistanceVar,
+                                       bool glVarPacked,
                                        const ImmutableString &angleVarName,
                                        unsigned int enabledDistances)
         : mCompiler(compiler),
           mRoot(root),
           mSymbolTable(symbolTable),
           mGlVar(glClipCullDistanceVar),
+          mGlVarPacked(glVarPacked),
           mANGLEVarName(angleVarName),
           mEnabledDistances(enabledDistances)
     {}
@@ -351,6 +439,7 @@ class ReplaceClipCullDistanceAssignments : angle::NonCopyable
     TSymbolTable *mSymbolTable;
 
     const TVariable *mGlVar;
+    const bool mGlVarPacked;
     const ImmutableString mANGLEVarName;
 
     const unsigned int mEnabledDistances;
@@ -387,14 +476,14 @@ bool ReplaceClipCullDistanceAssignments::assignOriginalValueToANGLEVariableImpl(
 {
     ASSERT(mEnabledDistances > 0);
 
-    TIntermBlock *readBlock                 = new TIntermBlock;
-    TIntermSymbol *glClipCullDistanceSymbol = new TIntermSymbol(mGlVar);
-    TIntermSymbol *clipCullDistanceSymbol   = new TIntermSymbol(mANGLEVar);
+    TIntermBlock *readBlock       = new TIntermBlock;
+    ElementRef glClipCullDistance = ElementRef(new TIntermSymbol(mGlVar), mGlVarPacked);
+    ElementRef clipCullDistance   = ElementRef(new TIntermSymbol(mANGLEVar), false);
 
     for (unsigned int i = 0; i < mEnabledDistances; i++)
     {
-        readBlock->appendStatement(simpleAssignFunc(i, clipCullDistanceSymbol,
-                                                    glClipCullDistanceSymbol, nullptr, nullptr));
+        readBlock->appendStatement(
+            simpleAssignFunc(i, clipCullDistance, glClipCullDistance, nullptr, nullptr));
     }
 
     return RunAtTheBeginningOfShader(mCompiler, mRoot, readBlock);
@@ -410,9 +499,9 @@ bool ReplaceClipCullDistanceAssignments::assignValueToOriginalVariableImpl(
 {
     ASSERT(mEnabledDistances > 0);
 
-    TIntermBlock *assignBlock               = new TIntermBlock;
-    TIntermSymbol *glClipCullDistanceSymbol = new TIntermSymbol(mGlVar);
-    TIntermSymbol *clipCullDistanceSymbol   = mANGLEVar ? new TIntermSymbol(mANGLEVar) : nullptr;
+    TIntermBlock *assignBlock = new TIntermBlock;
+    ElementRef glClipCullDistance(new TIntermSymbol(mGlVar), mGlVarPacked);
+    ElementRef clipCullDistance(mANGLEVar ? new TIntermSymbol(mANGLEVar) : nullptr, false);
 
     // The array size is decided by either redeclaring the variable or accessing the variable with a
     // integral constant index. And this size is the count of the enabled value. So, if the index
@@ -422,9 +511,8 @@ bool ReplaceClipCullDistanceAssignments::assignValueToOriginalVariableImpl(
     {
         for (unsigned int i = 0; i < mEnabledDistances; ++i)
         {
-            assignBlock->appendStatement(assignFunc(i, glClipCullDistanceSymbol,
-                                                    clipCullDistanceSymbol, enableFlags,
-                                                    isLastPreRasterizationStage));
+            assignBlock->appendStatement(assignFunc(i, glClipCullDistance, clipCullDistance,
+                                                    enableFlags, isLastPreRasterizationStage));
         }
     }
     else
@@ -436,15 +524,13 @@ bool ReplaceClipCullDistanceAssignments::assignValueToOriginalVariableImpl(
         {
             if (constIndices->test(i))
             {
-                assignBlock->appendStatement(assignFunc(i, glClipCullDistanceSymbol,
-                                                        clipCullDistanceSymbol, enableFlags,
-                                                        isLastPreRasterizationStage));
+                assignBlock->appendStatement(assignFunc(i, glClipCullDistance, clipCullDistance,
+                                                    enableFlags, isLastPreRasterizationStage));
             }
             else
             {
                 // gl_Clip/CullDistance[i] = 0;
-                TIntermBinary *left = new TIntermBinary(
-                    EOpIndexDirect, glClipCullDistanceSymbol->deepCopy(), CreateIndexNode(i));
+                TIntermTyped *left = CreateElementAccess(glClipCullDistance, i);
                 TIntermBinary *zeroAssignment =
                     new TIntermBinary(EOpAssign, left, CreateFloatNode(0, EbpMedium));
                 assignBlock->appendStatement(zeroAssignment);
@@ -562,7 +648,8 @@ bool ReplaceClipCullDistanceAssignments::assignValueToOriginalVariableImpl(
     const TIntermTyped *isLastPreRasterizationStage,
     const char *builtInName,
     const char *replacementName,
-    TQualifier builtInQualifier)
+    TQualifier builtInQualifier,
+    bool emulateClipCullDistance)
 {
     // gl_ClipDistance is not available in compute shaders.
     if (shaderType == GL_COMPUTE_SHADER)
@@ -615,9 +702,25 @@ bool ReplaceClipCullDistanceAssignments::assignValueToOriginalVariableImpl(
         return false;
     }
 
-    ReplaceClipCullDistanceAssignments replacementUtils(compiler, root, symbolTable, builtInVar,
-                                                        ImmutableString(replacementName),
-                                                        enabledClipDistances);
+    // When native clip/cull distance support is not available, gl_ClipDistance/gl_CullDistance is
+    // passed between the vertex and fragment shaders through an internal vec4[2] varying.  The
+    // redeclared gl_PerVertex block case is left to the native path.
+    const bool emulate = emulateClipCullDistance &&
+                         (shaderType == GL_VERTEX_SHADER || shaderType == GL_FRAGMENT_SHADER) &&
+                         !(isRedeclared && !isRedeclaredAsPlainArray);
+    const TVariable *emulatedVarying = nullptr;
+    if (emulate)
+    {
+        const char *name = builtInQualifier == EvqClipDistance
+                               ? kEmulatedClipDistanceVaryingName
+                               : kEmulatedCullDistanceVaryingName;
+        emulatedVarying =
+            GetOrDeclareEmulatedVarying(compiler, root, symbolTable, name, shaderType);
+    }
+
+    ReplaceClipCullDistanceAssignments replacementUtils(
+        compiler, root, symbolTable, emulate ? emulatedVarying : builtInVar, emulate,
+        ImmutableString(replacementName), enabledClipDistances);
 
     // In vertex and fragment shaders, gl_ClipDistance is replaced with ANGLEClipDistance. Other
     // stages write gl_ClipDistance directly.
@@ -636,6 +739,13 @@ bool ReplaceClipCullDistanceAssignments::assignValueToOriginalVariableImpl(
             return false;
         }
 
+        if (emulate && isRedeclaredAsPlainArray)
+        {
+            // The user-redeclared built-in would still be emitted as a SPIR-V BuiltIn variable.
+            // The values are passed through the emulated varying instead, so drop the declaration.
+            RemoveTopLevelDeclarationOfVariable(root, builtInVar);
+        }
+
         // Read gl_ClipDistance to ANGLEClipDistance for getting original data
         if (!replacementUtils.assignOriginalValueToANGLEVariable(shaderType))
         {
@@ -652,7 +762,7 @@ bool ReplaceClipCullDistanceAssignments::assignValueToOriginalVariableImpl(
     }
 
     // If not redeclared, replace the built-in with one that is appropriately sized
-    if (!isRedeclared)
+    if (!isRedeclared && !emulate)
     {
         TType *resizedType = new TType(builtInVar->getType());
         resizedType->setArraySize(0, enabledClipDistances);
@@ -678,21 +788,24 @@ bool ReplaceClipCullDistanceAssignments::assignValueToOriginalVariableImpl(
                                                   TSymbolTable *symbolTable,
                                                   const GLenum shaderType,
                                                   const TIntermTyped *clipDistanceEnableFlags,
-                                                  const TIntermTyped *isLastPreRasterizationStage)
+                                                  const TIntermTyped *isLastPreRasterizationStage,
+                                                  bool emulateClipCullDistance)
 {
     return ReplaceClipCullDistanceAssignmentsImpl(
         compiler, root, symbolTable, shaderType, clipDistanceEnableFlags,
-        isLastPreRasterizationStage, "gl_ClipDistance", "ANGLEClipDistance", EvqClipDistance);
+        isLastPreRasterizationStage, "gl_ClipDistance", "ANGLEClipDistance", EvqClipDistance,
+        emulateClipCullDistance);
 }
 
 [[nodiscard]] bool ReplaceCullDistanceAssignments(TCompiler *compiler,
                                                   TIntermBlock *root,
                                                   TSymbolTable *symbolTable,
-                                                  const GLenum shaderType)
+                                                  const GLenum shaderType,
+                                                  bool emulateClipCullDistance)
 {
     return ReplaceClipCullDistanceAssignmentsImpl(compiler, root, symbolTable, shaderType, nullptr,
                                                   nullptr, "gl_CullDistance", "ANGLECullDistance",
-                                                  EvqCullDistance);
+                                                  EvqCullDistance, emulateClipCullDistance);
 }
 
 [[nodiscard]] bool ZeroDisabledClipDistanceAssignments(TCompiler *compiler,
@@ -703,7 +816,77 @@ bool ReplaceClipCullDistanceAssignments::assignValueToOriginalVariableImpl(
 {
     return ReplaceClipCullDistanceAssignmentsImpl(compiler, root, symbolTable, shaderType,
                                                   clipDistanceEnableFlags, nullptr,
-                                                  "gl_ClipDistance", nullptr, EvqClipDistance);
+                                                  "gl_ClipDistance", nullptr, EvqClipDistance,
+                                                  false);
+}
+
+[[nodiscard]] bool EmulateClipCullDistance(TCompiler *compiler,
+                                           TIntermBlock *root,
+                                           TSymbolTable *symbolTable,
+                                           const GLenum shaderType,
+                                           const TIntermTyped *clipDistanceEnableFlags)
+{
+    if (shaderType != GL_VERTEX_SHADER && shaderType != GL_FRAGMENT_SHADER)
+    {
+        return true;
+    }
+
+    const TVariable *clipVar = GetOrDeclareEmulatedVarying(
+        compiler, root, symbolTable, kEmulatedClipDistanceVaryingName, shaderType);
+    const TVariable *cullVar = GetOrDeclareEmulatedVarying(
+        compiler, root, symbolTable, kEmulatedCullDistanceVaryingName, shaderType);
+
+    ElementRef clipRef(new TIntermSymbol(clipVar), true);
+    ElementRef cullRef(new TIntermSymbol(cullVar), true);
+
+    TIntermBlock *block = new TIntermBlock();
+
+    if (shaderType == GL_VERTEX_SHADER)
+    {
+        // Initialize all distances so that values not written by the shader are well-defined.
+        for (unsigned int i = 0; i < 8; ++i)
+        {
+            block->appendStatement(new TIntermBinary(EOpAssign, CreateElementAccess(clipRef, i),
+                                                     CreateFloatNode(0.0f, EbpHigh)));
+            block->appendStatement(new TIntermBinary(EOpAssign, CreateElementAccess(cullRef, i),
+                                                     CreateFloatNode(0.0f, EbpHigh)));
+        }
+    }
+    else
+    {
+        ASSERT(clipDistanceEnableFlags != nullptr);
+
+        // Discard fragments outside any enabled clip plane.
+        for (unsigned int i = 0; i < 8; ++i)
+        {
+            TIntermTyped *enabledBit =
+                new TIntermBinary(EOpBitwiseAnd, clipDistanceEnableFlags->deepCopy(),
+                                  CreateUIntNode(1u << i));
+            TIntermTyped *enabled =
+                new TIntermBinary(EOpNotEqual, enabledBit, CreateUIntNode(0u));
+            TIntermTyped *negative =
+                new TIntermBinary(EOpLessThan, CreateElementAccess(clipRef, i),
+                                  CreateFloatNode(0.0f, EbpHigh));
+            TIntermTyped *discardCondition = new TIntermBinary(EOpLogicalAnd, enabled, negative);
+
+            TIntermBlock *thenBlock = new TIntermBlock();
+            thenBlock->appendStatement(new TIntermBranch(EOpKill, nullptr));
+            block->appendStatement(new TIntermIfElse(discardCondition, thenBlock, nullptr));
+        }
+
+        // Discard fragments with a negative cull distance.
+        for (unsigned int i = 0; i < 8; ++i)
+        {
+            TIntermTyped *negative =
+                new TIntermBinary(EOpLessThan, CreateElementAccess(cullRef, i),
+                                  CreateFloatNode(0.0f, EbpHigh));
+            TIntermBlock *thenBlock = new TIntermBlock();
+            thenBlock->appendStatement(new TIntermBranch(EOpKill, nullptr));
+            block->appendStatement(new TIntermIfElse(negative, thenBlock, nullptr));
+        }
+    }
+
+    return RunAtTheBeginningOfShader(compiler, root, block);
 }
 
 }  // namespace sh

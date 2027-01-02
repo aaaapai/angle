@@ -16,6 +16,7 @@
 #include "libANGLE/Context.h"
 #include "libANGLE/Shader.h"
 #include "libANGLE/features.h"
+#include "common/hash_containers.h"
 
 namespace gl
 {
@@ -1989,7 +1990,7 @@ bool LinkValidateProgramGlobalNames(InfoLog &infoLog,
         // If a uniform variable name is declared in one stage (e.g., a vertex shader)
         // but not in another (e.g., a fragment shader), then that name is still
         // available in the other stage for a different use.
-        std::unordered_set<std::string> uniforms;
+        angle::HashSet<std::string> uniforms;
         for (const sh::ShaderVariable &uniform : linkingVariables.uniforms[ShaderType::Vertex])
         {
             uniforms.insert(uniform.name);
@@ -2027,7 +2028,12 @@ bool LinkValidateInOutNumberMatching(const std::vector<sh::ShaderVariable> &outp
                                      int backShaderVersion,
                                      gl::InfoLog &infoLog)
 {
-    ASSERT(frontShaderVersion == backShaderVersion);
+    if (frontShaderVersion != backShaderVersion)
+    {
+        ALWAYS_WARN_ONCE("LinkValidateVaryings: shader version mismatch front="
+                         << frontShaderVersion << ", back=" << backShaderVersion
+                         << "; continuing with front version");
+    }
 
     std::vector<const sh::ShaderVariable *> filteredInputVaryings;
     std::vector<const sh::ShaderVariable *> filteredOutputVaryings;
@@ -2063,7 +2069,12 @@ bool LinkValidateShaderInterfaceMatching(const std::vector<sh::ShaderVariable> &
                                          bool isSeparable,
                                          gl::InfoLog &infoLog)
 {
-    //ASSERT(frontShaderVersion == backShaderVersion);
+    if (frontShaderVersion != backShaderVersion)
+    {
+        ALWAYS_WARN_ONCE("LinkValidateBuiltInVaryings/interface: shader version mismatch front="
+                         << frontShaderVersion << ", back=" << backShaderVersion
+                         << "; continuing with front version");
+    }
 
     std::vector<const sh::ShaderVariable *> filteredInputVaryings;
     std::vector<const sh::ShaderVariable *> filteredOutputVaryings;
@@ -2283,7 +2294,12 @@ bool LinkValidateBuiltInVaryings(const std::vector<sh::ShaderVariable> &outputVa
                                  const uint8_t inputCullDistanceSize,
                                  InfoLog &infoLog)
 {
-    //ASSERT(outputShaderVersion == inputShaderVersion);
+    if (outputShaderVersion != inputShaderVersion)
+    {
+        ALWAYS_WARN_ONCE("LinkValidateBuiltInVaryings: shader version mismatch output="
+                         << outputShaderVersion << ", input=" << inputShaderVersion
+                         << "; continuing with output version");
+    }
 
     // Only ESSL 1.0 has restrictions on matching input and output invariance
     if (inputShaderVersion == 100 && outputShaderType == ShaderType::Vertex &&

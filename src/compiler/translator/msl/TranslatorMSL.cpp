@@ -1592,6 +1592,16 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
         return false;
     }
 
+    if (getShaderType() == GL_COMPUTE_SHADER)
+    {
+        const TVariable *atomicCounters = nullptr;
+        // Metal has no atomic counter storage class; lower them into a single storage buffer.
+        if (!RewriteAtomicCounters(this, root, &getSymbolTable(), nullptr, &atomicCounters,
+                                   /*singleBinding=*/true))
+        {
+            return false;
+        }
+    }
     if (!FixTypeConstructors(*this, symbolEnv, *root))
     {
         return false;

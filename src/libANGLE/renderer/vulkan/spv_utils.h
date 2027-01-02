@@ -37,6 +37,7 @@ struct SpvSourceOptions
     bool supportsTransformFeedbackEmulation = false;
     bool enableTransformFeedbackEmulation   = false;
     bool supportsDepthStencilInputAttachments = false;
+    bool emulateClipCullDistance              = false;
 };
 
 SpvSourceOptions SpvCreateSourceOptions(const angle::FeaturesVk &features,

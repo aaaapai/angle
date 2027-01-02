@@ -4,7 +4,7 @@
   "src/compiler/translator/Operator_autogen.h":
     "6dec66d814e685588cbca8b1324fdc33",
   "src/compiler/translator/SymbolTable_autogen.cpp":
-    "b2e78381f3a9e631e4251cfc7adcf6b8",
+    "b2ef5f07bb717ae144b95b381054c17d",
   "src/compiler/translator/SymbolTable_autogen.h":
     "8709e98be42d29901420ff11c9b5a4d0",
   "src/compiler/translator/builtin_function_declarations.txt":
@@ -12,7 +12,7 @@
   "src/compiler/translator/builtin_variables.json":
     "3522b60a694c7cd716f073118964bc85",
   "src/compiler/translator/gen_builtin_symbols.py":
-    "2631ca55b1b65a02c2d21769bfda4b27",
+    "9543e4e884d41fe205ac19a5e6e46367",
   "src/compiler/translator/tree_util/BuiltIn_autogen.h":
     "bcd6f4bba457829329058abbde4a8f1b",
   "src/tests/compiler_tests/ImmutableString_test_autogen.cpp":

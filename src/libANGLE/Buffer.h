@@ -156,6 +156,7 @@ class Buffer final : public ThreadSafeRefCountObject<BufferID>,
                            GLsizeiptr length,
                            GLbitfield access);
     angle::Result unmap(const Context *context, GLboolean *result);
+    angle::Result flushMappedRange(const Context *context, GLintptr offset, GLsizeiptr length);
 
     // These are called when another operation changes Buffer data.
     void onDataChanged(const Context *context);

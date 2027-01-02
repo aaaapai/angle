@@ -11,11 +11,11 @@
 
 #include <atomic>
 #include <string>
-#include <unordered_set>
 #include <vector>
 
 #include "common/SimpleMutex.h"
 #include "libANGLE/renderer/gl/DisplayGL.h"
+#include "common/hash_containers.h"
 
 struct _CGLContextObject;
 typedef _CGLContextObject *CGLContextObj;
@@ -179,7 +179,7 @@ class DisplayCGL : public DisplayGL, public ThreadSafeDisplayGL
     CGLContextObj mContext;
 
     angle::SimpleMutex mContextFlushMutex;
-    std::unordered_set<uint64_t> mThreadsWithCurrentContext;
+    angle::HashSet<uint64_t> mThreadsWithCurrentContext;
 
     CGLPixelFormatObj mPixelFormat;
     bool mSupportsGPUSwitching;

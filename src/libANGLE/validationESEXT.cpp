@@ -619,6 +619,8 @@ bool ValidateMultiDrawElementsBaseVertexEXT(const Context *context,
         return false;
     }
 
+    bool elementsBaseValidated = false;
+    bool drawBaseValidated     = false;
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
         // Entries with a non-positive count are no-ops that are never passed to
@@ -632,8 +634,9 @@ bool ValidateMultiDrawElementsBaseVertexEXT(const Context *context,
         // Validate each draw exactly like the corresponding DrawElementsBaseVertexEXT call.  State
         // is shared by all draws, so this is only really needed for the buffer bounds checks (and
         // is skipped entirely when buffer access validation is disabled).
-        if (!ValidateDrawElementsCommon(context, entryPoint, mode, count[drawID], type,
-                                        indices[drawID], 1))
+        if (!ValidateDrawElementsCommonMulti(context, entryPoint, mode, count[drawID], type,
+                                             indices[drawID], 1, elementsBaseValidated,
+                                             drawBaseValidated))
         {
             return false;
         }
@@ -666,6 +669,7 @@ bool ValidateMultiDrawArraysEXT(const Context *context,
     // Per the extension, the function behaves as if DrawArrays was called for each (first, count)
     // pair with a positive count.  Entries with a non-positive count are therefore skipped
     // entirely, including their parameter validation; no draw state is validated for them either.
+    bool drawBaseValidated = false;
     for (GLsizei drawID = 0; drawID < primcount; ++drawID)
     {
         if (count[drawID] <= 0)
@@ -673,8 +677,8 @@ bool ValidateMultiDrawArraysEXT(const Context *context,
             continue;
         }
 
-        if (!ValidateDrawArraysCommon(context, entryPoint, modePacked, first[drawID], count[drawID],
-                                      1))
+        if (!ValidateDrawArraysCommonMulti(context, entryPoint, modePacked, first[drawID],
+                                           count[drawID], 1, drawBaseValidated))
         {
             return false;
         }
@@ -708,6 +712,8 @@ bool ValidateMultiDrawElementsEXT(const Context *context,
 
     // See ValidateMultiDrawArraysEXT(): non-positive counts turn the draw into a no-op that is
     // never passed to DrawElements, so the entry is skipped entirely.
+    bool elementsBaseValidated = false;
+    bool drawBaseValidated     = false;
     for (GLsizei drawID = 0; drawID < primcount; ++drawID)
     {
         if (count[drawID] <= 0)
@@ -715,8 +721,9 @@ bool ValidateMultiDrawElementsEXT(const Context *context,
             continue;
         }
 
-        if (!ValidateDrawElements(context, entryPoint, modePacked, count[drawID], typePacked,
-                                  indices[drawID]))
+        if (!ValidateDrawElementsCommonMulti(context, entryPoint, modePacked, count[drawID],
+                                             typePacked, indices[drawID], 1, elementsBaseValidated,
+                                             drawBaseValidated))
         {
             return false;
         }
@@ -2004,6 +2011,8 @@ bool ValidatePLSInternalformat(const Context *context,
         case GL_R32F:
         case GL_R32I:
         case GL_R32UI:
+        case GL_RG16F:
+        case GL_RG32UI:
             return true;
         default:
             ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kPLSInvalidInternalformat);

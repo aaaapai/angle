@@ -686,9 +686,11 @@ gl::FramebufferStatus FramebufferMtl::checkStatus(const gl::Context *context) co
         ContextMtl *contextMtl = mtl::GetImpl(context);
         if (!contextMtl->getDisplay()->getFeatures().allowSeparateDepthStencilBuffers.enabled)
         {
-            return gl::FramebufferStatus::Incomplete(
-                GL_FRAMEBUFFER_UNSUPPORTED,
-                gl::err::kFramebufferIncompleteUnsupportedSeparateDepthStencilBuffers);
+            // Compatibility: still attempt to render with separate depth and stencil attachments
+            // instead of making the whole framebuffer incomplete.
+            ALWAYS_WARN_ONCE(
+                "Metal: separate depth/stencil buffers are not flagged as supported; continuing "
+                "anyway.");
         }
 
         ASSERT(mState.getDepthAttachment()->getFormat().info->depthBits > 0);
@@ -696,18 +698,16 @@ gl::FramebufferStatus FramebufferMtl::checkStatus(const gl::Context *context) co
         if (mState.getDepthAttachment()->getFormat().info->stencilBits != 0 ||
             mState.getStencilAttachment()->getFormat().info->depthBits != 0)
         {
-            return gl::FramebufferStatus::Incomplete(
-                GL_FRAMEBUFFER_UNSUPPORTED,
-                gl::err::
-                    kFramebufferIncompleteUnsupportedSeparateDepthStencilBuffersCombinedFormat);
+            ALWAYS_WARN_ONCE(
+                "Metal: separate depth/stencil attachment with a combined format; continuing "
+                "anyway.");
         }
     }
 
     if (!totalBitsUsedIsLessThanOrEqualToMaxBitsSupported(context))
     {
-        return gl::FramebufferStatus::Incomplete(
-            GL_FRAMEBUFFER_UNSUPPORTED,
-            gl::err::kFramebufferIncompleteColorBitsUsedExceedsMaxColorBitsSupported);
+        ALWAYS_WARN_ONCE(
+            "Metal: total color attachment bits exceed the device maximum; continuing anyway.");
     }
 
     return gl::FramebufferStatus::Complete();

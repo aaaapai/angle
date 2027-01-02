@@ -1264,6 +1264,19 @@ GLenum Texture::getSRGBDecode() const
     return mState.mSamplerState.getSRGBDecode();
 }
 
+void Texture::setReductionMode(const Context *context, GLenum reductionMode)
+{
+    if (mState.mSamplerState.setReductionMode(reductionMode))
+    {
+        signalDirtyState(DIRTY_BIT_REDUCTION_MODE);
+    }
+}
+
+GLenum Texture::getReductionMode() const
+{
+    return mState.mSamplerState.getReductionMode();
+}
+
 void Texture::setSRGBOverride(const Context *context, GLenum sRGBOverride)
 {
     SrgbOverride oldOverride = mState.mSrgbOverride;

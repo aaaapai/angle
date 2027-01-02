@@ -72,6 +72,53 @@ namespace gl
 {
 namespace
 {
+// Compatibility: pick the closest renderable storage format when the app asks for a format that
+// the backend cannot render to. Warn once but never reject the allocation.
+GLenum GetRenderableFallbackFormat(const Context *context, GLenum internalFormat)
+{
+    const InternalFormat &info = GetInternalFormatInfo(internalFormat, GL_NONE);
+    const GLenum resolvedFormat =
+        info.sizedInternalFormat != GL_NONE ? info.sizedInternalFormat : internalFormat;
+    if (context->getTextureCaps().get(resolvedFormat).textureAttachment)
+    {
+        return resolvedFormat;
+    }
+
+    ALWAYS_WARN_ONCE("Texture storage format 0x" << std::hex << internalFormat << std::dec
+                                                 << " is not renderable; using a renderable fallback");
+    GLenum candidates[4]  = {GL_NONE, GL_NONE, GL_NONE, GL_NONE};
+    if (info.depthBits > 0 && info.stencilBits > 0)
+    {
+        candidates[0] = GL_DEPTH24_STENCIL8;
+        candidates[1] = GL_DEPTH32F_STENCIL8;
+    }
+    else if (info.depthBits > 0)
+    {
+        candidates[0] = GL_DEPTH_COMPONENT24;
+        candidates[1] = GL_DEPTH_COMPONENT16;
+        candidates[2] = GL_DEPTH_COMPONENT32F;
+    }
+    else if (info.stencilBits > 0)
+    {
+        candidates[0] = GL_STENCIL_INDEX8;
+    }
+    else
+    {
+        candidates[0] = GL_RGBA8;
+        candidates[1] = GL_RGB8;
+        candidates[2] = GL_RGBA4;
+        candidates[3] = GL_RGB565;
+    }
+    for (GLenum candidate : candidates)
+    {
+        if (candidate != GL_NONE && context->getTextureCaps().get(candidate).textureAttachment)
+        {
+            return candidate;
+        }
+    }
+    return GL_RGBA8;
+}
+
 constexpr state::DirtyObjects kDrawDirtyObjectsBase{
     state::DIRTY_OBJECT_ACTIVE_TEXTURES,
     state::DIRTY_OBJECT_DRAW_FRAMEBUFFER,
@@ -2611,6 +2658,12 @@ void Context::getIntegervImpl(GLenum pname, GLint *params) const
         case GL_MAX_LIGHTS:
             *params = mState.getCaps().maxLights;
             break;
+        case GL_MAX_VERTEX_UNITS_OES:
+            *params = mState.getCaps().maxVertexUnitsOES;
+            break;
+        case GL_MAX_PALETTE_MATRICES_OES:
+            *params = mState.getCaps().maxPaletteMatricesOES;
+            break;
 
         // case GL_MAX_CLIP_DISTANCES_EXT:  Conflict enum value
         case GL_MAX_CLIP_PLANES:
@@ -2636,6 +2689,8 @@ void Context::getIntegervImpl(GLenum pname, GLint *params) const
         case GL_COLOR_ARRAY_BUFFER_BINDING:
         case GL_POINT_SIZE_ARRAY_BUFFER_BINDING_OES:
         case GL_TEXTURE_COORD_ARRAY_BUFFER_BINDING:
+        case GL_MATRIX_INDEX_ARRAY_BUFFER_BINDING_OES:
+        case GL_WEIGHT_ARRAY_BUFFER_BINDING_OES:
             getIntegerVertexAttribImpl(pname, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, params);
             break;
         case GL_VERTEX_ARRAY_STRIDE:
@@ -2643,11 +2698,15 @@ void Context::getIntegervImpl(GLenum pname, GLint *params) const
         case GL_COLOR_ARRAY_STRIDE:
         case GL_POINT_SIZE_ARRAY_STRIDE_OES:
         case GL_TEXTURE_COORD_ARRAY_STRIDE:
+        case GL_MATRIX_INDEX_ARRAY_STRIDE_OES:
+        case GL_WEIGHT_ARRAY_STRIDE_OES:
             getIntegerVertexAttribImpl(pname, GL_VERTEX_ATTRIB_ARRAY_STRIDE, params);
             break;
         case GL_VERTEX_ARRAY_SIZE:
         case GL_COLOR_ARRAY_SIZE:
         case GL_TEXTURE_COORD_ARRAY_SIZE:
+        case GL_MATRIX_INDEX_ARRAY_SIZE_OES:
+        case GL_WEIGHT_ARRAY_SIZE_OES:
             getIntegerVertexAttribImpl(pname, GL_VERTEX_ATTRIB_ARRAY_SIZE, params);
             break;
         case GL_VERTEX_ARRAY_TYPE:
@@ -2655,6 +2714,8 @@ void Context::getIntegervImpl(GLenum pname, GLint *params) const
         case GL_NORMAL_ARRAY_TYPE:
         case GL_POINT_SIZE_ARRAY_TYPE_OES:
         case GL_TEXTURE_COORD_ARRAY_TYPE:
+        case GL_MATRIX_INDEX_ARRAY_TYPE_OES:
+        case GL_WEIGHT_ARRAY_TYPE_OES:
             getIntegerVertexAttribImpl(pname, GL_VERTEX_ATTRIB_ARRAY_TYPE, params);
             break;
 
@@ -3991,6 +4052,8 @@ Extensions Context::generateSupportedExtensions() const
         supportedExtensions.blendSubtractOES         = true;
         supportedExtensions.pointSizeArrayOES        = true;
         supportedExtensions.textureCubeMapOES        = true;
+        supportedExtensions.matrixPaletteOES         = true;
+        supportedExtensions.queryMatrixOES           = true;
         supportedExtensions.textureMirroredRepeatOES = true;
         supportedExtensions.pointSpriteOES           = true;
         supportedExtensions.drawTextureOES           = true;
@@ -4376,6 +4439,8 @@ void Context::initCaps()
 
     // GLES1 emulation: Initialize caps (Table 6.20 / 6.22 in the ES 1.1 spec)
     caps->maxMultitextureUnits          = 4;
+    caps->maxVertexUnitsOES             = 4;
+    caps->maxPaletteMatricesOES         = 16;
     caps->maxClipPlanes                 = 6;
     caps->maxLights                     = 8;
     caps->maxModelviewMatrixStackDepth  = Caps::GlobalMatrixStackDepth;
@@ -6257,11 +6322,14 @@ void *Context::mapBufferRange(BufferBinding target,
     return buffer->getMapPointer();
 }
 
-void Context::flushMappedBufferRange(BufferBinding /*target*/,
-                                     GLintptr /*offset*/,
-                                     GLsizeiptr /*length*/)
+void Context::flushMappedBufferRange(BufferBinding target, GLintptr offset, GLsizeiptr length)
 {
-    // We do not currently support a non-trivial implementation of FlushMappedBufferRange
+    Buffer *buffer = mState.getTargetBuffer(target);
+    ASSERT(buffer);
+    if (buffer->flushMappedRange(this, offset, length) == angle::Result::Stop)
+    {
+        return;
+    }
 }
 
 angle::Result Context::syncStateForReadPixels()
@@ -6742,6 +6810,7 @@ void Context::texStorage2DMultisample(TextureType target,
 {
     Extents size(width, height, 1);
     Texture *texture = getTextureByType(target);
+    internalformat    = GetRenderableFallbackFormat(this, internalformat);
     ANGLE_CONTEXT_TRY(texture->setStorageMultisample(this, target, samples, internalformat, size,
                                                      ConvertToBool(fixedsamplelocations)));
 }
@@ -6756,6 +6825,7 @@ void Context::texStorage3DMultisample(TextureType target,
 {
     Extents size(width, height, depth);
     Texture *texture = getTextureByType(target);
+    internalformat    = GetRenderableFallbackFormat(this, internalformat);
     ANGLE_CONTEXT_TRY(texture->setStorageMultisample(this, target, samples, internalformat, size,
                                                      ConvertToBool(fixedsamplelocations)));
 }
@@ -6792,6 +6862,7 @@ void Context::renderbufferStorage(GLenum target,
 {
     // Hack for the special WebGL 1 "DEPTH_STENCIL" internal format.
     GLenum convertedInternalFormat = getConvertedRenderbufferFormat(internalformat);
+    convertedInternalFormat        = GetRenderableFallbackFormat(this, convertedInternalFormat);
 
     Renderbuffer *renderbuffer = mState.getCurrentRenderbuffer();
     ANGLE_CONTEXT_TRY(renderbuffer->setStorage(this, convertedInternalFormat, width, height));
@@ -9518,7 +9589,19 @@ void Context::maxShaderCompilerThreads(GLuint count)
 
 bool Context::isGLES1() const
 {
-    return mState.isGLES1();
+    // Compatibility profile: an ES2+ context that has touched GLES1 state and has no ES2 program
+    // bound behaves as fixed-function GLES1. If an ES2 program is bound, the ES2 path wins so both
+    // styles can be mixed.
+    return mState.isGLES1() ||
+           (mState.gles1().wasUsed() && mState.getProgramExecutable() == nullptr);
+}
+
+void Context::ensureGLES1Renderer()
+{
+    if (!mGLES1Renderer)
+    {
+        mGLES1Renderer.reset(new GLES1Renderer());
+    }
 }
 
 std::shared_ptr<angle::WorkerThreadPool> Context::getShaderCompileThreadPool() const

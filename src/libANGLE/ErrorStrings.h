@@ -445,6 +445,7 @@ inline constexpr const char *kInvalidVertexAttrSize = "Vertex attribute size mus
 inline constexpr const char *kInvalidVertexPointerSize = "Size for built-in vertex attribute is outside allowed range.";
 inline constexpr const char *kInvalidVertexPointerStride = "Invalid stride for built-in vertex attribute.";
 inline constexpr const char *kInvalidVertexPointerType = "Invalid type for built-in vertex attribute.";
+inline constexpr const char *kInvalidPaletteMatrixIndex = "Palette matrix index is out of range.";
 inline constexpr const char *kInvalidWidth = "Invalid width.";
 inline constexpr const char *kInvalidWrapModeTexture = "Invalid wrap mode for texture type.";
 inline constexpr const char *kInvalidZOffset = "zoffset is larger than MAX_3D_TEXTURE_SIZE-1.";
@@ -596,7 +597,8 @@ inline constexpr const char *kPointSizeArrayExtensionNotEnabled = "GL_OES_point_
 inline constexpr const char *kProgramDoesNotExist = "Program doesn't exist.";
 inline constexpr const char *kProgramInterfaceMustBeProgramOutput = "programInterface must be set to GL_PROGRAM_OUTPUT.";
 inline constexpr const char *kProgramNotBound = "A program must be bound.";
-inline constexpr const char *kProgramNotLinked = "Program not linked.";
+inline constexpr const char *kProgramNotLinked =
+    "Program is not linked; link the program successfully before using it.";
 inline constexpr const char *kQueryActive = "Query is active.";
 inline constexpr const char *kQueryInactive = "Query is not active.";
 inline constexpr const char *kQueryTargetMismatch = "Query type does not match target.";

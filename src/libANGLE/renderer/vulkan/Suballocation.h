@@ -197,6 +197,7 @@ class BufferSuballocation final : angle::NonCopyable
     bool isMapped() const;
     uint8_t *getMappedMemory() const;
     void flush(Renderer *renderer);
+    void flush(Renderer *renderer, VkDeviceSize offset, VkDeviceSize size);
     void invalidate(Renderer *renderer);
     VkDeviceSize getOffset() const;
     bool valid() const;

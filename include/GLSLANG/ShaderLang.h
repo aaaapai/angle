@@ -93,7 +93,7 @@ struct ShCompileOptionsMetal
     int ssboBindingIndexStart = 0;
     // Dedicated buffer binding index used for the emulated atomic counter block:
     int atomicCounterBindingIndex = 0;
-    // Dedicated buffer binding index used for the SSBO length array backing array.length():
+    // Binding index for the SSBO length buffer:
     int ssboLengthBindingIndex = 0;
 
     // Emulate sample_compare with gradients in shadow textureGrad functions by converting the

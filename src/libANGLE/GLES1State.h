@@ -202,9 +202,27 @@ class GLES1State final : angle::NonCopyable
     const MatrixStack &getMatrixStack(MatrixType mode) const;
 
     const angle::Mat4 &getModelviewMatrix() const;
+    const angle::Mat4 &getCurrentMatrix() const;
 
     void loadMatrix(const angle::Mat4 &m);
     void multMatrix(const angle::Mat4 &m);
+
+    void setMatrixPaletteEnabled(bool enabled);
+    bool isMatrixPaletteEnabled() const;
+    void setCurrentPaletteMatrix(GLuint index);
+    GLuint getCurrentPaletteMatrix() const;
+    void loadPaletteFromModelViewMatrix();
+    const MatrixStack &getPaletteMatrices() const;
+
+    void setMatrixIndexSize(GLint size);
+    GLint getMatrixIndexSize() const;
+    void setWeightSize(GLint size);
+    GLint getWeightSize() const;
+
+    void setTexGenEnabled(unsigned int unit, bool enabled);
+    bool isTexGenEnabled(unsigned int unit) const;
+    void setTexGenMode(unsigned int unit, GLenum mode);
+    GLenum getTexGenMode(unsigned int unit) const;
 
     void setTextureEnabled(GLint activeSampler, TextureType type, bool enabled);
 
@@ -268,10 +286,21 @@ class GLES1State final : angle::NonCopyable
         DIRTY_GLES1_CLIP_PLANES,
         DIRTY_GLES1_HINT_SETTING,
         DIRTY_GLES1_PROGRAM,
+        DIRTY_GLES1_TEXTURE_GEN,
+        DIRTY_GLES1_MATRIX_PALETTE,
         DIRTY_GLES1_MAX,
     };
 
     void setAllDirty() { mDirtyBits.set(); }
+
+    // Compatibility profile: sticky flag set once any GLES1 state is touched. Allows ES2+ contexts
+    // to lazily activate the fixed-function path without checking state on every draw.
+    void markUsed()
+    {
+        mEverUsed = true;
+        mDirtyBits.set();
+    }
+    bool wasUsed() const { return mEverUsed; }
 
   private:
     friend class PrivateState;
@@ -282,8 +311,13 @@ class GLES1State final : angle::NonCopyable
 
     using DirtyBits = angle::BitSet<DIRTY_GLES1_MAX>;
     DirtyBits mDirtyBits;
+    bool mEverUsed = false;
 
-    void setDirty(DirtyGles1Type type) { mDirtyBits.set(type); }
+    void setDirty(DirtyGles1Type type)
+    {
+        mEverUsed = true;
+        mDirtyBits.set(type);
+    }
     void clearDirty() { mDirtyBits.reset(); }
     void clearDirtyBits(const DirtyGles1Type &bitset) { mDirtyBits &= ~bitset; }
     bool isDirty(DirtyGles1Type type) const { return mDirtyBits.test(type); }
@@ -321,11 +355,24 @@ class GLES1State final : angle::NonCopyable
     // Table 6.4
     unsigned int mClientActiveTexture;
 
+    // GL_OES_matrix_palette
+    bool mMatrixPaletteEnabled;
+    bool mMatrixIndexArrayEnabled;
+    bool mWeightArrayEnabled;
+    GLint mMatrixIndexSize;
+    GLint mWeightSize;
+    GLuint mCurrentPaletteMatrix;
+
+    // GL_OES_texture_cube_map texgen state (per texture unit)
+    std::vector<bool> mTexGenEnables;
+    std::vector<GLenum> mTexGenModes;
+
     // Table 6.7
     MatrixType mMatrixMode;
     MatrixStack mProjectionMatrices;
     MatrixStack mModelviewMatrices;
     std::vector<MatrixStack> mTextureMatrices;
+    MatrixStack mPaletteMatrices;
 
     // Table 6.15
     using TextureEnvironments = std::vector<TextureEnvironmentParameters>;

@@ -8,7 +8,6 @@
 
 #include <array>
 #include <future>
-#include <unordered_map>
 
 #include "astcenc.h"
 #include "common/SimpleMutex.h"
@@ -60,7 +59,7 @@ AstcencContextUniquePtr MakeDecoderContext(uint32_t blockWidth,
     }
 
     astcenc_context *context;
-    *error = astcenc_context_alloc(&config, MaxThreads(), &context);
+    *error = astcenc_context_alloc(&config, MaxThreads(), &context, nullptr);
     if (*error != ASTCENC_SUCCESS)
     {
         return nullptr;
@@ -137,7 +136,7 @@ class AstcDecompressorContextCache
         }
     };
 
-    std::unordered_map<Key, Value, KeyHash> mContexts;
+    angle::HashMap<Key, Value, KeyHash> mContexts;
 };
 
 struct DecompressTask : public Closure

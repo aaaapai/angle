@@ -4549,6 +4549,20 @@ angle::Result TextureGL::syncState(const gl::Context *context,
                                      GL_TEXTURE_SRGB_DECODE_EXT, mAppliedSampler.getSRGBDecode()));
                 }
                 break;
+            case gl::Texture::DIRTY_BIT_REDUCTION_MODE:
+                if (mAppliedSampler.setReductionMode(mState.getSamplerState().getReductionMode()))
+                {
+                    if (functions->hasGLExtension("GL_EXT_texture_filter_minmax") ||
+                        functions->hasGLESExtension("GL_EXT_texture_filter_minmax"))
+                    {
+                        ANGLE_GL_TRY(context,
+                                     functions->texParameteri(
+                                         nativegl::GetTextureBindingTarget(getType()),
+                                         GL_TEXTURE_REDUCTION_MODE_EXT,
+                                         mAppliedSampler.getReductionMode()));
+                    }
+                }
+                break;
             case gl::Texture::DIRTY_BIT_BORDER_COLOR:
             {
                 const LevelInfoGL &levelInfo    = getBaseLevelInfo();

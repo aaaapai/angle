@@ -71,6 +71,9 @@ class Sampler final : public RefCountObject<SamplerID>, public LabeledObject, pu
     void setSRGBDecode(const Context *context, GLenum sRGBDecode);
     GLenum getSRGBDecode() const;
 
+    void setReductionMode(const Context *context, GLenum reductionMode);
+    GLenum getReductionMode() const;
+
     void setBorderColor(const Context *context, const ColorGeneric &color);
     const ColorGeneric &getBorderColor() const;
 

@@ -1670,6 +1670,12 @@ struct FeaturesVk : FeatureSetBase
         &members,
     };
 
+    FeatureInfo supportsNativeClipCullDistance = {
+        "supportsNativeClipCullDistance",
+        FeatureCategory::VulkanFeatures,
+        &members,
+    };
+
     FeatureInfo supportsUniformBufferStandardLayout = {
         "supportsUniformBufferStandardLayout",
         FeatureCategory::VulkanFeatures,
@@ -1906,6 +1912,12 @@ struct FeaturesVk : FeatureSetBase
 
     FeatureInfo dumpSPIRV = {
         "dumpSPIRV",
+        FeatureCategory::VulkanFeatures,
+        &members,
+    };
+
+    FeatureInfo supportsSamplerFilterMinmax = {
+        "supportsSamplerFilterMinmax",
         FeatureCategory::VulkanFeatures,
         &members,
     };

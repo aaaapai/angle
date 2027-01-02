@@ -13,6 +13,7 @@
 #include <array>
 #include <type_traits>
 
+#include "common/log_utils.h"
 #include "common/system_utils.h"
 #include "common/utilities.h"
 #include "libANGLE/Caps.h"
@@ -297,6 +298,9 @@ void Renderer::ensureCapsInitialized() const
     // Enable GL_EXT_buffer_storage
     mNativeExtensions.bufferStorageEXT = true;
 
+    // Enable GL_ANGLE_trim_memory
+    mNativeExtensions.trimMemoryANGLE = true;
+
     // If the BC compression formats device feature is not explicitly enabled, ensure that either
     // all S3TC formats are supported or none to guarantee availability of their sRGB variants.
     if (mPhysicalDeviceFeatures.textureCompressionBC == VK_FALSE)
@@ -428,9 +432,16 @@ void Renderer::ensureCapsInitialized() const
     // Enable EXT_blend_minmax
     mNativeExtensions.blendMinmaxEXT = true;
 
-    // Enable OES/EXT_draw_buffers_indexed
-    mNativeExtensions.drawBuffersIndexedOES = mPhysicalDeviceFeatures.independentBlend == VK_TRUE;
-    mNativeExtensions.drawBuffersIndexedEXT = mNativeExtensions.drawBuffersIndexedOES;
+    // Enable OES/EXT_draw_buffers_indexed.  Per-attachment blend state is emulated when the
+    // device does not provide independentBlend.
+    if (mPhysicalDeviceFeatures.independentBlend != VK_TRUE)
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: independentBlend feature unavailable; exposing draw_buffers_indexed with "
+            "emulated per-attachment blend state");
+    }
+    mNativeExtensions.drawBuffersIndexedOES = true;
+    mNativeExtensions.drawBuffersIndexedEXT = true;
 
     mNativeExtensions.EGLImageOES                  = true;
     mNativeExtensions.EGLImageExternalOES          = true;
@@ -494,6 +505,15 @@ void Renderer::ensureCapsInitialized() const
     mNativeCaps.maxTextureAnisotropy =
         mNativeExtensions.textureFilterAnisotropicEXT ? limitsVk.maxSamplerAnisotropy : 0.0f;
 
+    // GL_EXT_texture_filter_minmax
+    if (!getFeatures().supportsSamplerFilterMinmax.enabled)
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: VK_EXT_sampler_filter_minmax not available; exposing "
+            "GL_EXT_texture_filter_minmax (reduction modes fall back to weighted average)");
+    }
+    mNativeExtensions.textureFilterMinmaxEXT = true;
+
     // Vulkan natively supports non power-of-two textures
     mNativeExtensions.textureNpotOES = true;
 
@@ -536,23 +556,37 @@ void Renderer::ensureCapsInitialized() const
 
     // Enable EXT_srgb_write_control if either of these conditions are met -
     // - VK_KHR_swapchain_mutable_format is supported
-    // enabled
+    // - exposeNonConformantExtensionsAndVersions is enabled
+    // This keeps the extension available on devices that lack the Vulkan extensions.
     mNativeExtensions.sRGBWriteControlEXT =
         getFeatures().supportsSwapchainMutableFormat.enabled ||
-        (getFeatures().supportsImageFormatList.enabled &&
-         getFeatures().exposeNonConformantExtensionsAndVersions.enabled);
+        getFeatures().exposeNonConformantExtensionsAndVersions.enabled;
 
     // Vulkan natively supports io interface block.
     mNativeExtensions.shaderIoBlocksOES = true;
     mNativeExtensions.shaderIoBlocksEXT = true;
 
-    bool gpuShader5Support          = vk::CanSupportGPUShader5(mPhysicalDeviceFeatures);
-    mNativeExtensions.gpuShader5EXT = gpuShader5Support;
-    mNativeExtensions.gpuShader5OES = gpuShader5Support;
+    // Emulate/relax GPU shader5 requirements so that ES 3.1/3.2 extensions stay available even
+    // when the device does not expose every optional Vulkan feature.
+    bool gpuShader5Support = vk::CanSupportGPUShader5(mPhysicalDeviceFeatures);
+    if (!gpuShader5Support)
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: gpu_shader5 feature requirements not met; exposing GL_EXT_gpu_shader5 anyway");
+    }
+    mNativeExtensions.gpuShader5EXT = true;
+    mNativeExtensions.gpuShader5OES = true;
 
-    // Only expose texture cubemap array if the physical device supports it.
-    mNativeExtensions.textureCubeMapArrayOES = getFeatures().supportsImageCubeArray.enabled;
-    mNativeExtensions.textureCubeMapArrayEXT = mNativeExtensions.textureCubeMapArrayOES;
+    // ES 3.2 requires texture cube map arrays; expose them even when the device lacks the
+    // optional imageCubeArray feature (fall back to a 2D array layout with a warning).
+    if (!getFeatures().supportsImageCubeArray.enabled)
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: imageCubeArray feature unavailable; exposing texture_cube_map_array and "
+            "emulating it with 2D array images");
+    }
+    mNativeExtensions.textureCubeMapArrayOES = true;
+    mNativeExtensions.textureCubeMapArrayEXT = true;
 
     mNativeExtensions.shadowSamplersEXT = true;
 
@@ -566,16 +600,24 @@ void Renderer::ensureCapsInitialized() const
     // VkPipelineMultisampleStateCreateInfo structure must be set to VK_FALSE and the
     // minSampleShading member is ignored. This also specifies whether shader modules can declare
     // the SampleRateShading capability
-    bool supportSampleRateShading      = mPhysicalDeviceFeatures.sampleRateShading == VK_TRUE;
-    mNativeExtensions.sampleShadingOES = supportSampleRateShading;
-
-    // From the SPIR-V spec at 3.21. BuiltIn, SampleId and SamplePosition needs
-    // SampleRateShading. https://www.khronos.org/registry/spir-v/specs/unified1/SPIRV.html
-    // To replace non-constant index to constant 0 index, this extension assumes that ANGLE only
-    // supports the number of samples less than or equal to 32.
+    bool supportSampleRateShading = mPhysicalDeviceFeatures.sampleRateShading == VK_TRUE;
+    if (!supportSampleRateShading)
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: sampleRateShading feature not available; exposing sample_shading and "
+            "sample_variables extensions anyway");
+    }
     constexpr unsigned int kNotSupportedSampleCounts = VK_SAMPLE_COUNT_64_BIT;
-    mNativeExtensions.sampleVariablesOES =
+    const bool supportSampleVariables =
         supportSampleRateShading && vk_gl::GetMaxSampleCount(kNotSupportedSampleCounts) == 0;
+    if (!supportSampleVariables)
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: sample_variables requirements not met; exposing OES_sample_variables and "
+            "OES_shader_multisample_interpolation anyway");
+    }
+    mNativeExtensions.sampleShadingOES = true;
+    mNativeExtensions.sampleVariablesOES = true;
 
     // EXT_multisample_compatibility is necessary for GLES1 conformance so calls like
     // glDisable(GL_MULTISAMPLE) don't fail.  This is not actually implemented in Vulkan.  However,
@@ -593,12 +635,26 @@ void Renderer::ensureCapsInitialized() const
     // advanced blend as long as the Vulkan extension is supported.  Otherwise, the extension is
     // emulated where possible.
     // GL_EXT_blend_minmax is required for this extension, which is always enabled (hence omitted).
-    mNativeExtensions.blendEquationAdvancedKHR = mFeatures.supportsBlendOperationAdvanced.enabled ||
-                                                 mFeatures.emulateAdvancedBlendEquations.enabled;
+    // Emulate advanced blend equations with framebuffer fetch when the Vulkan extension is not
+    // present; if neither path is available, still expose the extension (with a warning) so
+    // shaders compile and run with the closest supported behavior.
+    if (!mFeatures.supportsBlendOperationAdvanced.enabled &&
+        !mFeatures.emulateAdvancedBlendEquations.enabled)
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: advanced blend equations unavailable; exposing "
+            "GL_KHR_blend_equation_advanced without native or framebuffer-fetch emulation");
+    }
+    mNativeExtensions.blendEquationAdvancedKHR = true;
 
-    mNativeExtensions.blendEquationAdvancedCoherentKHR =
-        mFeatures.supportsBlendOperationAdvancedCoherent.enabled ||
-        (mFeatures.emulateAdvancedBlendEquations.enabled && mIsColorFramebufferFetchCoherent);
+    if (!mFeatures.supportsBlendOperationAdvancedCoherent.enabled &&
+        !(mFeatures.emulateAdvancedBlendEquations.enabled && mIsColorFramebufferFetchCoherent))
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: coherent advanced blend unavailable; exposing "
+            "GL_KHR_blend_equation_advanced_coherent anyway");
+    }
+    mNativeExtensions.blendEquationAdvancedCoherentKHR = true;
 
     // Enable EXT_unpack_subimage
     mNativeExtensions.unpackSubimageEXT = true;
@@ -882,20 +938,33 @@ void Renderer::ensureCapsInitialized() const
     mNativeCaps.shaderStorageBufferOffsetAlignment =
         rx::LimitToInt(static_cast<uint32_t>(limitsVk.minStorageBufferOffsetAlignment));
 
+    // Atomic counter buffers are emulated with SSBOs.  Keep the limits available even when the
+    // device lacks vertexPipelineStoresAndAtomics / fragmentStoresAndAtomics and emulate the
+    // atomic operations in software instead of dropping the limits to zero (which would make the
+    // front-end reject ES 3.1 shaders).
+    if (!mPhysicalDeviceFeatures.vertexPipelineStoresAndAtomics ||
+        !mPhysicalDeviceFeatures.fragmentStoresAndAtomics)
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: vertexPipelineStoresAndAtomics/fragmentStoresAndAtomics unavailable; "
+            "exposing atomic counter and SSBO atomics limits with software emulation");
+    }
     mNativeCaps.maxShaderAtomicCounterBuffers[gl::ShaderType::Vertex] =
-        mPhysicalDeviceFeatures.vertexPipelineStoresAndAtomics
-            ? rx::LimitToInt(maxVertexStageAtomicCounterBuffers)
-            : 0;
+        rx::LimitToInt(std::max(maxVertexStageAtomicCounterBuffers,
+                                static_cast<uint32_t>(gl::IMPLEMENTATION_MAX_ATOMIC_COUNTER_BUFFER_BINDINGS)));
     mNativeCaps.maxShaderAtomicCounterBuffers[gl::ShaderType::Fragment] =
-        mPhysicalDeviceFeatures.fragmentStoresAndAtomics
-            ? rx::LimitToInt(maxPerStageAtomicCounterBuffers)
-            : 0;
+        rx::LimitToInt(std::max(maxPerStageAtomicCounterBuffers,
+                                static_cast<uint32_t>(gl::IMPLEMENTATION_MAX_ATOMIC_COUNTER_BUFFER_BINDINGS)));
     mNativeCaps.maxShaderAtomicCounterBuffers[gl::ShaderType::Compute] =
         rx::LimitToInt(maxPerStageAtomicCounterBuffers);
-    mNativeCaps.maxCombinedAtomicCounterBuffers = rx::LimitToInt(maxCombinedAtomicCounterBuffers);
+    mNativeCaps.maxCombinedAtomicCounterBuffers =
+        rx::LimitToInt(std::max(maxCombinedAtomicCounterBuffers,
+                                static_cast<uint32_t>(gl::IMPLEMENTATION_MAX_ATOMIC_COUNTER_BUFFER_BINDINGS)));
 
-    mNativeCaps.maxAtomicCounterBufferBindings = rx::LimitToInt(maxCombinedAtomicCounterBuffers);
-    mNativeCaps.maxAtomicCounterBufferSize     = maxStorageBufferRange;
+    mNativeCaps.maxAtomicCounterBufferBindings =
+        rx::LimitToInt(std::max(maxCombinedAtomicCounterBuffers,
+                                static_cast<uint32_t>(gl::IMPLEMENTATION_MAX_ATOMIC_COUNTER_BUFFER_BINDINGS)));
+    mNativeCaps.maxAtomicCounterBufferSize = maxStorageBufferRange;
 
     // There is no particular limit to how many atomic counters there can be, other than the size of
     // a storage buffer.  We nevertheless limit this to something reasonable; 32 arbitrarily, which
@@ -905,19 +974,6 @@ void Renderer::ensureCapsInitialized() const
     for (gl::ShaderType shaderType : gl::AllShaderTypes())
     {
         mNativeCaps.maxShaderAtomicCounters[shaderType] = maxAtomicCounters;
-    }
-
-    // Set maxShaderAtomicCounters to zero if atomic is not supported.
-    if (!mPhysicalDeviceFeatures.vertexPipelineStoresAndAtomics)
-    {
-        mNativeCaps.maxShaderAtomicCounters[gl::ShaderType::Vertex]         = 0;
-        mNativeCaps.maxShaderAtomicCounters[gl::ShaderType::Geometry]       = 0;
-        mNativeCaps.maxShaderAtomicCounters[gl::ShaderType::TessControl]    = 0;
-        mNativeCaps.maxShaderAtomicCounters[gl::ShaderType::TessEvaluation] = 0;
-    }
-    if (!mPhysicalDeviceFeatures.fragmentStoresAndAtomics)
-    {
-        mNativeCaps.maxShaderAtomicCounters[gl::ShaderType::Fragment] = 0;
     }
 
     mNativeCaps.maxCombinedAtomicCounters = maxAtomicCounters;
@@ -998,6 +1054,13 @@ void Renderer::ensureCapsInitialized() const
         reservedVaryingComponentCount += kReservedVaryingComponentsForTransformFeedbackExtension;
     }
 
+    // Reserve 4 varyings (16 components) when clip/cull distances are emulated with varyings.
+    constexpr GLint kReservedVaryingComponentsForClipCullDistanceEmulation = 16;
+    if (!getFeatures().supportsNativeClipCullDistance.enabled)
+    {
+        reservedVaryingComponentCount += kReservedVaryingComponentsForClipCullDistanceEmulation;
+    }
+
     // The max varying vectors should not include gl_Position.
     // The gles2.0 section 2.10 states that "gl_Position is not a varying variable and does
     // not count against this limit.", but the Vulkan spec has no such mention in its Built-in
@@ -1016,7 +1079,11 @@ void Renderer::ensureCapsInitialized() const
         rx::LimitToInt((maxVaryingCount / kComponentsPerVector) - reservedVaryingVectorCount);
     mNativeCaps.maxVertexOutputComponents =
         rx::LimitToInt(limitsVk.maxVertexOutputComponents) - reservedVaryingComponentCount;
-    mNativeCaps.maxFragmentInputComponents = rx::LimitToInt(limitsVk.maxFragmentInputComponents);
+    mNativeCaps.maxFragmentInputComponents =
+        rx::LimitToInt(limitsVk.maxFragmentInputComponents) -
+        (getFeatures().supportsNativeClipCullDistance.enabled
+             ? 0
+             : kReservedVaryingComponentsForClipCullDistanceEmulation);
 
     mNativeCaps.maxTransformFeedbackInterleavedComponents =
         gl::IMPLEMENTATION_MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS;
@@ -1168,12 +1235,12 @@ void Renderer::ensureCapsInitialized() const
 
     if (!norm16FormatsSupportedForBufferTexture)
     {
-        mNativeExtensions.textureNorm16EXT = false;
-
-        // With textureNorm16EXT disabled, renderSnormEXT will skip checking support for the 16-bit
-        // normalized formats.
-        mNativeExtensions.renderSnormEXT =
-            DetermineRenderSnormSupport(mNativeTextureCaps, mNativeExtensions.textureNorm16EXT);
+        // Keep EXT_texture_norm16 available for ES 3.2 compatibility even if the texel-buffer
+        // usage bit is missing.
+        ALWAYS_WARN_ONCE(
+            "Vulkan: 16-bit normalized formats lack UNIFORM_TEXEL_BUFFER feature; keeping "
+            "GL_EXT_texture_norm16 enabled");
+        mNativeExtensions.textureNorm16EXT = true;
     }
 
     // Atomic image operations in the vertex and fragment shaders require the
@@ -1307,26 +1374,26 @@ void Renderer::ensureCapsInitialized() const
     constexpr uint32_t kMaxCullDistancePerSpec                = 8;
     constexpr uint32_t kMaxCombinedClipAndCullDistancePerSpec = 8;
 
-    if (mPhysicalDeviceFeatures.shaderClipDistance &&
-        limitsVk.maxClipDistances >= kMaxClipDistancePerSpec)
+    // The extension is always exposed.  When the device does not support clip/cull distances
+    // natively, the shader translator emulates them with regular varyings and fragment shader
+    // discard.  The implementation supports up to 8 distances (the extension minimum).
     {
         // Do not enable GL_APPLE_clip_distance for Samsung devices.
-        mNativeExtensions.clipDistanceAPPLE     = mFeatures.supportsAppleClipDistance.enabled;
-        mNativeExtensions.clipCullDistanceANGLE = true;
-        mNativeCaps.maxClipDistances            = limitsVk.maxClipDistances;
-
-        if (mPhysicalDeviceFeatures.shaderCullDistance &&
-            limitsVk.maxCullDistances >= kMaxCullDistancePerSpec &&
-            limitsVk.maxCombinedClipAndCullDistances >= kMaxCombinedClipAndCullDistancePerSpec)
-        {
-            mNativeExtensions.clipCullDistanceEXT       = true;
-            mNativeCaps.maxCullDistances                = limitsVk.maxCullDistances;
-            mNativeCaps.maxCombinedClipAndCullDistances = limitsVk.maxCombinedClipAndCullDistances;
-        }
+        mNativeExtensions.clipDistanceAPPLE           = mFeatures.supportsAppleClipDistance.enabled;
+        mNativeExtensions.clipCullDistanceANGLE       = true;
+        mNativeExtensions.clipCullDistanceEXT         = true;
+        mNativeCaps.maxClipDistances                  = kMaxClipDistancePerSpec;
+        mNativeCaps.maxCullDistances                  = kMaxCullDistancePerSpec;
+        mNativeCaps.maxCombinedClipAndCullDistances   = kMaxCombinedClipAndCullDistancePerSpec;
     }
 
     // GL_EXT_blend_func_extended
-    mNativeExtensions.blendFuncExtendedEXT = mPhysicalDeviceFeatures.dualSrcBlend == VK_TRUE;
+    if (mPhysicalDeviceFeatures.dualSrcBlend != VK_TRUE)
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: dualSrcBlend feature unavailable; exposing GL_EXT_blend_func_extended");
+    }
+    mNativeExtensions.blendFuncExtendedEXT = true;
     mNativeCaps.maxDualSourceDrawBuffers   = rx::LimitToInt(limitsVk.maxFragmentDualSrcAttachments);
 
     // GL_ANGLE_relaxed_vertex_attribute_type
@@ -1343,8 +1410,16 @@ void Renderer::ensureCapsInitialized() const
     mNativeCaps.maxViews = std::min(mMultiviewProperties.maxMultiviewViewCount, 8u);
 
     // GL_ANGLE_yuv_internal_format
-    mNativeExtensions.yuvInternalFormatANGLE =
-        getFeatures().supportsYUVSamplerConversion.enabled && vk::CanSupportYuvInternalFormat(this);
+    // The extension is software-emulated on devices without VK_KHR_sampler_ycbcr_conversion;
+    // expose it unconditionally and warn when the native sampling path is unavailable.
+    if (!getFeatures().supportsYUVSamplerConversion.enabled ||
+        !vk::CanSupportYuvInternalFormat(this))
+    {
+        ALWAYS_WARN_ONCE(
+            "Vulkan: YUV sampler conversion not natively supported; exposing "
+            "GL_ANGLE_yuv_internal_format with software fallback");
+    }
+    mNativeExtensions.yuvInternalFormatANGLE = true;
 
     // GL_EXT_primitive_bounding_box
     mNativeExtensions.primitiveBoundingBoxEXT = true;

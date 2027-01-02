@@ -1,0 +1,101 @@
+name: 'Syntax Check'
+
+on:
+  pull_request:
+    branches: [main, 'feat/**']
+  push:
+    branches: [main, 'feat/**']
+  workflow_dispatch:
+
+concurrency:
+  group: syntax-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  syntax-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Init header-only submodules
+        run: |
+          git submodule update --init --depth 1 \
+            third_party/vulkan-headers/src \
+            third_party/spirv-headers/src \
+            third_party/zlib \
+            third_party/vulkan_memory_allocator \
+            third_party/rapidjson/src \
+            third_party/astc-encoder/src \
+            third_party/abseil-cpp
+
+      - name: Ensure clang is available
+        run: |
+          if ! command -v clang++ >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y clang
+          fi
+          clang++ --version
+
+      - name: Syntax check changed C/C++ files
+        env:
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "${GITHUB_BASE_REF:-}" ]; then
+            git fetch --depth=1 origin "${GITHUB_BASE_REF}"
+            BASE="origin/${GITHUB_BASE_REF}"
+          elif [ -n "${GITHUB_EVENT_BEFORE:-}" ] && \
+               [ "${GITHUB_EVENT_BEFORE}" != "0000000000000000000000000000000000000000" ] && \
+               git cat-file -e "${GITHUB_EVENT_BEFORE}^{commit}" 2>/dev/null; then
+            BASE="${GITHUB_EVENT_BEFORE}"
+          else
+            BASE="$(git rev-parse HEAD~1 2>/dev/null || echo HEAD)"
+          fi
+
+          FILES="$(git diff --name-only --diff-filter=ACMR "${BASE}...HEAD" \
+            | grep -E '\.(cpp|cc|c)$' \
+            | grep -vE '\.mm$|/cgl/|/wgl/|/d3d11/|/wgpu/|/metal/|src/tests/|(^|/)CL[A-Za-z]*\.cpp$|CaptureCL\.cpp$' \
+            || true)"
+
+          if [ -z "${FILES}" ]; then
+            echo "No C/C++ files changed; nothing to check."
+            exit 0
+          fi
+
+          INC="-I include -I src -I src/common/base -I src/common/third_party/xxhash/src -I src/third_party/volk/src -I third_party/vulkan-headers/src/include -I third_party/spirv-headers/src/include -I third_party/zlib -I third_party/zlib/google -I third_party/vulkan_memory_allocator/include -I third_party/rapidjson/src/include -I third_party/astc-encoder/src/Source -I third_party/abseil-cpp"
+          DEF="-DLIBANGLE_IMPLEMENTATION -DANGLE_STATIC=0 -DUSE_ANGLE=1 -DANGLE_VULKAN_ENABLED=1 -DANGLE_ENABLE_VULKAN=1 -DANGLE_ENABLE_GLSL=1 -DANGLE_ENABLE_ESSL=1 -DANGLE_ENABLE_OPENGL -DANGLE_ENABLE_NULL -DANGLE_HAS_FRAME_CAPTURE=0 -DANGLE_CAPTURE_ENABLED=0 -DANGLE_FEATURE_WEBGL=0 -DANGLE_FEATURE_CL=0 -DANGLE_FEATURE_OPENCL=0 -DANGLE_FEATURE_PROGRAM_CACHE=0 -DTYPEDEF_OGL_EGLIMAGE_H_"
+          FLAGS="-std=gnu++23 -fsyntax-only -fno-rtti -fno-exceptions -w ${INC} ${DEF}"
+          export FLAGS
+
+          OUT="$(mktemp)"
+          check_one() {
+            f="$1"
+            err="$(clang++ ${FLAGS} "${f}" 2>&1 | grep -m 3 'error:' || true)"
+            if [ -z "${err}" ]; then
+              echo "OK   ${f}" >> "${OUT}"
+            else
+              echo "FAIL ${f}" >> "${OUT}"
+              echo "${err}" | sed 's/^/     /' >> "${OUT}"
+            fi
+          }
+          export -f check_one
+          export OUT
+
+          echo "${FILES}" | xargs -P 4 -I{} bash -c 'check_one "$@"' _ {}
+
+          sort -o "${OUT}" "${OUT}"
+          cat "${OUT}"
+
+          if grep -q '^FAIL' "${OUT}"; then
+            echo
+            echo "Syntax check failed for the file(s) above."
+            exit 1
+          fi
+          echo
+          echo "Syntax check passed for $(wc -l < "${OUT}") file(s)."

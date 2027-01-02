@@ -456,6 +456,10 @@ class SamplerState final
 
     bool setSRGBDecode(GLenum sRGBDecode);
 
+    GLenum getReductionMode() const { return mReductionMode; }
+
+    bool setReductionMode(GLenum reductionMode);
+
     bool setBorderColor(const ColorGeneric &color);
 
     const ColorGeneric &getBorderColor() const { return mBorderColor; }
@@ -486,6 +490,9 @@ class SamplerState final
     GLenum mCompareFunc;
 
     GLenum mSRGBDecode;
+
+    // From EXT_texture_filter_minmax
+    GLenum mReductionMode;
 
     ColorGeneric mBorderColor;
 

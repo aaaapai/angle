@@ -1438,6 +1438,11 @@ void PrivateState::setEnableFeature(GLenum feature, bool enabled)
 {
     switch (feature)
     {
+        // ES2 always has these enabled; emulate point size/seamless in the backends and ignore
+        // toggles so getCap and behavior stay consistent.
+        case GL_PROGRAM_POINT_SIZE:
+        case GL_TEXTURE_CUBE_MAP_SEAMLESS:
+            return;
         case GL_MULTISAMPLE_EXT:
             setMultisampling(enabled);
             return;
@@ -1542,6 +1547,7 @@ void PrivateState::setEnableFeature(GLenum feature, bool enabled)
 
     // GLES1 emulation. Need to separate from main switch due to conflict enum between
     // GL_CLIP_DISTANCE0_EXT & GL_CLIP_PLANE0
+    bool gles1Feature = true;
     switch (feature)
     {
         case GL_ALPHA_TEST:
@@ -1598,9 +1604,26 @@ void PrivateState::setEnableFeature(GLenum feature, bool enabled)
         case GL_COLOR_LOGIC_OP:
             mGLES1State.setLogicOpEnabled(enabled);
             break;
-        default:
-            //UNREACHABLE();
+        case GL_MATRIX_PALETTE_OES:
+            mGLES1State.setMatrixPaletteEnabled(enabled);
             break;
+        case GL_MATRIX_INDEX_ARRAY_OES:
+            mGLES1State.setClientStateEnabled(ClientVertexArrayType::MatrixIndex, enabled);
+            break;
+        case GL_WEIGHT_ARRAY_OES:
+            mGLES1State.setClientStateEnabled(ClientVertexArrayType::Weight, enabled);
+            break;
+        case GL_TEXTURE_GEN_STR_OES:
+            mGLES1State.setTexGenEnabled(mActiveSampler, enabled);
+            break;
+        default:
+            gles1Feature = false;
+            WARN() << "Unhandled feature in setEnableFeature: 0x" << std::hex << feature << std::dec;
+            break;
+    }
+    if (gles1Feature)
+    {
+        mGLES1State.markUsed();
     }
 }
 
@@ -1621,6 +1644,9 @@ bool PrivateState::getEnableFeature(GLenum feature) const
 {
     switch (feature)
     {
+        case GL_PROGRAM_POINT_SIZE:
+        case GL_TEXTURE_CUBE_MAP_SEAMLESS:
+            return true;
         case GL_MULTISAMPLE_EXT:
             return isMultisamplingEnabled();
         case GL_SAMPLE_ALPHA_TO_ONE_EXT:
@@ -1759,6 +1785,14 @@ bool PrivateState::getEnableFeature(GLenum feature) const
             return mGLES1State.mPointSpriteEnabled;
         case GL_COLOR_LOGIC_OP:
             return mGLES1State.mLogicOpEnabled;
+        case GL_MATRIX_PALETTE_OES:
+            return mGLES1State.isMatrixPaletteEnabled();
+        case GL_MATRIX_INDEX_ARRAY_OES:
+            return mGLES1State.isClientStateEnabled(ClientVertexArrayType::MatrixIndex);
+        case GL_WEIGHT_ARRAY_OES:
+            return mGLES1State.isClientStateEnabled(ClientVertexArrayType::Weight);
+        case GL_TEXTURE_GEN_STR_OES:
+            return mGLES1State.isTexGenEnabled(getActiveSampler());
         default:
             UNREACHABLE();
             return false;
@@ -1926,7 +1960,7 @@ void PrivateState::getBooleanv(GLenum pname, GLboolean *params) const
     }
 }
 
-void PrivateState::getFloatv(GLenum pname, GLfloat *params) const
+void PrivateState::getFloatv(GLenum pname, GLfloat *params, unsigned int numParams) const
 {
     switch (pname)
     {
@@ -2047,13 +2081,15 @@ void PrivateState::getFloatv(GLenum pname, GLfloat *params) const
             break;
         default:
         {
-            // Fallback to integer query for pnames not handled as float.
+            // Fallback to integer query for pnames not handled as float. Only write the actual
+            // number of components to avoid overflowing scalar caller buffers.
             GLint intValues[4] = {};
             getIntegerv(pname, intValues);
-            params[0] = static_cast<GLfloat>(intValues[0]);
-            params[1] = static_cast<GLfloat>(intValues[1]);
-            params[2] = static_cast<GLfloat>(intValues[2]);
-            params[3] = static_cast<GLfloat>(intValues[3]);
+            const unsigned int count = std::min<unsigned int>(numParams, 4);
+            for (unsigned int i = 0; i < count; ++i)
+            {
+                params[i] = static_cast<GLfloat>(intValues[i]);
+            }
             break;
         }
     }
@@ -2213,6 +2249,9 @@ void PrivateState::getIntegerv(GLenum pname, GLint *params) const
             break;
         case GL_MATRIX_MODE:
             *params = ToGLenum(mGLES1State.mMatrixMode);
+            break;
+        case GL_CURRENT_PALETTE_MATRIX_OES:
+            *params = static_cast<GLint>(mGLES1State.getCurrentPaletteMatrix());
             break;
         case GL_SHADE_MODEL:
             *params = ToGLenum(mGLES1State.mShadeModel);
@@ -3378,6 +3417,17 @@ const void *State::getVertexAttribPointer(unsigned int attribNum) const
     return getVertexArray()->getVertexAttribute(attribNum).pointer;
 }
 
+void State::getFloatv(GLenum pname, GLfloat *params) const
+{
+    unsigned int numParams = 1;
+    GLenum nativeType    = GL_NONE;
+    if (!GetQueryParameterInfo(*this, pname, &nativeType, &numParams))
+    {
+        numParams = 1;
+    }
+    mPrivateState.getFloatv(pname, params, numParams);
+}
+
 void State::getBooleanv(GLenum pname, GLboolean *params) const
 {
     switch (pname)
@@ -3672,6 +3722,8 @@ void State::getPointerv(const Context *context, GLenum pname, void **params) con
         case GL_COLOR_ARRAY_POINTER:
         case GL_TEXTURE_COORD_ARRAY_POINTER:
         case GL_POINT_SIZE_ARRAY_POINTER_OES:
+        case GL_MATRIX_INDEX_ARRAY_POINTER_OES:
+        case GL_WEIGHT_ARRAY_POINTER_OES:
         {
             const int index = context->vertexArrayIndex(ParamToVertexArrayType(pname));
             *params = const_cast<void *>(getVertexArray()->getVertexAttribute(index).pointer);

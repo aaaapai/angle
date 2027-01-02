@@ -24,8 +24,8 @@
 #include "compiler/translator/SymbolTable.h"
 #include "compiler/translator/tree_util/IntermNode_util.h"
 #include "compiler/translator/tree_util/IntermTraverse.h"
+#include "common/hash_containers.h"
 
-#include <unordered_set>
 
 namespace sh
 {
@@ -119,7 +119,7 @@ class ReplaceShadowingVariablesTraverser : public TIntermTraverser
     }
 
   private:
-    std::unordered_set<std::string> mParameterNames;
+    angle::HashSet<std::string> mParameterNames;
     TIntermBlock *mFunctionBody;
     std::vector<DeferredReplacementBlock> mReplacements;
 };

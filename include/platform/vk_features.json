@@ -2212,6 +2212,13 @@
             "issue": "https://anglebug.com/386749841"
         },
         {
+            "name": "supports_native_clip_cull_distance",
+            "category": "Features",
+            "description": [
+                "VkPhysicalDevice supports shaderClipDistance and shaderCullDistance with at least 8 clip/cull distances.  When false, GL_EXT_clip_cull_distance is emulated with varyings"
+            ]
+        },
+        {
             "name": "supports_uniform_buffer_standard_layout",
             "category": "Features",
             "description": [
@@ -2521,6 +2528,13 @@
             "category": "Features",
             "description": [
                 "Dump the SPIR-V passed to vkCreateShaderModule as binary files in the shader dump directory"
+            ]
+        },
+        {
+            "name": "supports_sampler_filter_minmax",
+            "category": "Features",
+            "description": [
+                "Enable sampler min/max reduction modes via VK_EXT_sampler_filter_minmax"
             ]
         }
     ]

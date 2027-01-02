@@ -119,9 +119,11 @@ enum class ClientVertexArrayType : uint8_t
     PointSize    = 2,
     TextureCoord = 3,
     Vertex       = 4,
+    MatrixIndex  = 5,
+    Weight       = 6,
 
-    InvalidEnum = 5,
-    EnumCount   = 5,
+    InvalidEnum = 7,
+    EnumCount   = 7,
 };
 
 template <>
@@ -380,12 +382,13 @@ std::ostream &operator<<(std::ostream &os, MaterialParameter value);
 
 enum class MatrixType : uint8_t
 {
-    Modelview  = 0,
-    Projection = 1,
-    Texture    = 2,
+    Modelview     = 0,
+    Projection    = 1,
+    Texture       = 2,
+    MatrixPalette = 3,
 
-    InvalidEnum = 3,
-    EnumCount   = 3,
+    InvalidEnum = 4,
+    EnumCount   = 4,
 };
 
 template <>
@@ -534,9 +537,10 @@ enum class SamplerParameter : uint8_t
     MaxAnisotropy = 10,
     SrgbDecode    = 11,
     LodBiasQCOM   = 12,
+    ReductionMode = 13,
 
-    InvalidEnum = 13,
-    EnumCount   = 13,
+    InvalidEnum = 14,
+    EnumCount   = 14,
 };
 
 template <>

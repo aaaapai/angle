@@ -418,6 +418,7 @@ void PixelLocalStoragePlane::issueClearCommand(ClearCommands *clearCommands,
     {
         case GL_RGBA8:
         case GL_R32F:
+        case GL_RG16F:
         {
             std::array<GLfloat, 4> clearValue = {0, 0, 0, 0};
             if (loadop == GL_LOAD_OP_CLEAR_ANGLE)
@@ -448,6 +449,7 @@ void PixelLocalStoragePlane::issueClearCommand(ClearCommands *clearCommands,
         }
         case GL_RGBA8UI:
         case GL_R32UI:
+        case GL_RG32UI:
         {
             std::array<GLuint, 4> clearValue = {0, 0, 0, 0};
             if (loadop == GL_LOAD_OP_CLEAR_ANGLE)

@@ -69,6 +69,7 @@ precision highp float;
 
 #define kMaxTexUnits 4u
 #define kMaxLights   8u
+#define kMaxPaletteMatrices 16u
 )";
 
 constexpr char kGLES1DrawVShader[] = R"(
@@ -89,11 +90,14 @@ in mediump vec4 texcoord2;
 #if kTexUnits >= 4u
 in mediump vec4 texcoord3;
 #endif
+in vec4 matrix_index;
+in vec4 weight;
 
 uniform mat4 projection;
 uniform mat4 modelview;
 uniform mat4 modelview_invtr;
 uniform mat4 texture_matrix[kMaxTexUnits];
+uniform mat4 palette_matrices[kMaxPaletteMatrices];
 
 // Point rasterization//////////////////////////////////////////////////////////
 
@@ -134,6 +138,8 @@ out vec4 pos_varying;
 out vec3 normal_varying;
 out mediump vec4 color_varying;
 flat out mediump vec4 color_varying_flat;
+out mediump vec4 color_varying_back;
+flat out mediump vec4 color_varying_back_flat;
 #if kTexUnits >= 1u
 out mediump vec3 texcoord0_varying;
 #endif
@@ -152,7 +158,7 @@ float posDot(vec3 a, vec3 b)
     return max(dot(a, b), 0.0);
 }
 
-mediump vec4 doLighting(mediump vec4 vertexColor)
+mediump vec4 doLighting(mediump vec4 vertexColor, vec3 normalInput)
 {
     mediump vec4 materialAmbientActual = material_ambient;
     mediump vec4 materialDiffuseActual = material_diffuse;
@@ -195,8 +201,8 @@ mediump vec4 doLighting(mediump vec4 vertexColor)
         float lightDist = length(toLight);
         vec3 toLightNormalized = normalize(toLight);
         vec3 h                 = toLightNormalized + vec3(0.0, 0.0, 1.0);
-        float ndotL            = posDot(normal_varying, toLightNormalized);
-        float ndoth            = posDot(normal_varying, normalize(h));
+        float ndotL            = posDot(normalInput, toLightNormalized);
+        float ndoth            = posDot(normalInput, normalize(h));
 
         float specAtt;
 
@@ -292,7 +298,28 @@ mediump vec3 drawTextureTexCoord(int vertexId, uint textureUnit)
 
 vec4 calcWorldPosition(vec4 posInput)
 {
+    if (enable_matrix_palette)
+    {
+        vec4 result = vec4(0.0);
+        for (uint i = 0u; i < skin_unit_count; i++)
+        {
+            int idx = int(matrix_index[i] + 0.5);
+            result += weight[i] * (palette_matrices[idx] * posInput);
+        }
+        return result;
+    }
     return modelview * posInput;
+}
+
+vec3 calcTexGen(vec3 eyeNormal, vec4 eyePosition, uint mode)
+{
+    // GL_NORMAL_MAP_OES == 0x8511, GL_REFLECTION_MAP_OES == 0x8512
+    if (mode == 0x8511u)
+    {
+        return eyeNormal;
+    }
+    vec3 incident = normalize(eyePosition.xyz);
+    return reflect(incident, normalize(eyeNormal));
 }
 
 vec4 calcNdcFromWorldPosition(vec4 worldPos)
@@ -314,6 +341,21 @@ float calcPointSize(vec4 ndcPos)
 
 vec3 calcNormal(vec3 normalInput)
 {
+    if (enable_matrix_palette)
+    {
+        vec3 result = vec3(0.0);
+        for (uint i = 0u; i < skin_unit_count; i++)
+        {
+            int idx = int(matrix_index[i] + 0.5);
+            result += weight[i] * (mat3(palette_matrices[idx]) * normalInput);
+        }
+        if (enable_normalize)
+        {
+            result = normalize(result);
+        }
+        return result;
+    }
+
     mat3 mvInvTr3 = mat3(modelview_invtr);
     vec3 result   = mvInvTr3 * normalInput;
 
@@ -386,16 +428,32 @@ void main()
         }
 
 #if kTexUnits >= 1u
-        texcoord0_varying = (texture_matrix[0] * texcoord0).xyz;
+        if (texgen_enables[0])
+            texcoord0_varying =
+                (texture_matrix[0] * vec4(calcTexGen(normal_varying, worldPos, texgen_modes[0]), 1.0)).xyz;
+        else
+            texcoord0_varying = (texture_matrix[0] * texcoord0).xyz;
 #endif
 #if kTexUnits >= 2u
-        texcoord1_varying = (texture_matrix[1] * texcoord1).xyz;
+        if (texgen_enables[1])
+            texcoord1_varying =
+                (texture_matrix[1] * vec4(calcTexGen(normal_varying, worldPos, texgen_modes[1]), 1.0)).xyz;
+        else
+            texcoord1_varying = (texture_matrix[1] * texcoord1).xyz;
 #endif
 #if kTexUnits >= 3u
-        texcoord2_varying = (texture_matrix[2] * texcoord2).xyz;
+        if (texgen_enables[2])
+            texcoord2_varying =
+                (texture_matrix[2] * vec4(calcTexGen(normal_varying, worldPos, texgen_modes[2]), 1.0)).xyz;
+        else
+            texcoord2_varying = (texture_matrix[2] * texcoord2).xyz;
 #endif
 #if kTexUnits >= 4u
-        texcoord3_varying = (texture_matrix[3] * texcoord3).xyz;
+        if (texgen_enables[3])
+            texcoord3_varying =
+                (texture_matrix[3] * vec4(calcTexGen(normal_varying, worldPos, texgen_modes[3]), 1.0)).xyz;
+        else
+            texcoord3_varying = (texture_matrix[3] * texcoord3).xyz;
 #endif
     }
 
@@ -403,13 +461,21 @@ void main()
 
     if (enable_lighting)
     {
-        vertex_color = doLighting(color);
+        vertex_color = doLighting(color, normal_varying);
     }
 
     vertex_color = clamp(vertex_color, vec4(0), vec4(1));
 
-    color_varying      = vertex_color;
-    color_varying_flat = vertex_color;
+    mediump vec4 vertex_color_back = vertex_color;
+    if (enable_lighting && light_model_two_sided)
+    {
+        vertex_color_back = clamp(doLighting(color, -normal_varying), vec4(0), vec4(1));
+    }
+
+    color_varying           = vertex_color;
+    color_varying_flat      = vertex_color;
+    color_varying_back      = vertex_color_back;
+    color_varying_back_flat = vertex_color_back;
 }
 )";
 
@@ -514,6 +580,8 @@ in vec4 pos_varying;
 in vec3 normal_varying;
 in mediump vec4 color_varying;
 flat in mediump vec4 color_varying_flat;
+in mediump vec4 color_varying_back;
+flat in mediump vec4 color_varying_back_flat;
 #if kTexUnits >= 1u
 in mediump vec3 texcoord0_varying;
 #endif
@@ -1233,11 +1301,11 @@ void main()
 
     if (shade_model_flat)
     {
-        vertex_color = color_varying_flat;
+        vertex_color = gl_FrontFacing ? color_varying_flat : color_varying_back_flat;
     }
     else
     {
-        vertex_color = color_varying;
+        vertex_color = gl_FrontFacing ? color_varying : color_varying_back;
     }
 
     mediump vec4 currentFragment = vertex_color;

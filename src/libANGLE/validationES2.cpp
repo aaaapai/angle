@@ -762,6 +762,16 @@ bool ValidCapUncommon(const PrivateState &state, ErrorSet *errors, GLenum cap, b
                    state.getExtensions().textureCubeMapOES;
         case GL_POINT_SPRITE_OES:
             return state.getClientVersion() < Version(2, 0) && state.getExtensions().pointSpriteOES;
+        case GL_MATRIX_PALETTE_OES:
+            return state.getClientVersion() < Version(2, 0) &&
+                   state.getExtensions().matrixPaletteOES;
+        case GL_MATRIX_INDEX_ARRAY_OES:
+        case GL_WEIGHT_ARRAY_OES:
+            return state.getClientVersion() < Version(2, 0) &&
+                   state.getExtensions().matrixPaletteOES;
+        case GL_TEXTURE_GEN_STR_OES:
+            return state.getClientVersion() < Version(2, 0) &&
+                   state.getExtensions().textureCubeMapOES;
         default:
             return false;
     }
@@ -1754,8 +1764,9 @@ bool ValidateES2TexImageParameters(const Context *context,
         if (!ValidImageAllocationSize(context, entryPoint, texType, width, height, 1, 0,
                                       internalFormatInfo.sizedInternalFormat))
         {
-            // Error already generated
-            //return false;
+            // Compatibility: keep going; the backend clamps the allocation and warns.
+            ALWAYS_WARN_ONCE("ValidateES2TexImageParameters: image allocation size out of range; "
+                             "continuing with clamped size");
         }
 
         // No need to take disallowNonZeroBaseLevelAndIncompatibleLevelsOnHardenedContexts into
@@ -5119,8 +5130,9 @@ bool ValidateGetUniformLocation(const Context *context,
         return false;
     }
 
-    if (!programObject->isLinked() && !std::getenv("ANGLE_IGNORE_PROGEAMNOTLINKED"))
+    if (!programObject->isLinked())
     {
+        WARN() << "Program not linked: program=" << program.value;
         ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kProgramNotLinked);
         return false;
     }
@@ -5809,8 +5821,9 @@ bool ValidateUseProgram(const Context *context,
                 return false;
             }
         }
-        if (!programObject->isLinked() && !std::getenv("ANGLE_IGNORE_PROGEAMNOTLINKED"))
+        if (!programObject->isLinked())
         {
+            WARN() << "UseProgram on unlinked program: program=" << program.value;
             ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kProgramNotLinked);
             return false;
         }
@@ -6073,9 +6086,11 @@ bool ValidateMultiDrawArraysANGLE(const Context *context,
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeDrawcount);
         return false;
     }
+    bool drawBaseValidated = false;
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
-        if (!ValidateDrawArraysCommon(context, entryPoint, mode, firsts[drawID], counts[drawID], 1))
+        if (!ValidateDrawArraysCommonMulti(context, entryPoint, mode, firsts[drawID],
+                                           counts[drawID], 1, drawBaseValidated))
         {
             return false;
         }
@@ -6103,9 +6118,13 @@ bool ValidateMultiDrawElementsANGLE(const Context *context,
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeDrawcount);
         return false;
     }
+    bool elementsBaseValidated = false;
+    bool drawBaseValidated     = false;
     for (GLsizei drawID = 0; drawID < drawcount; ++drawID)
     {
-        if (!ValidateDrawElements(context, entryPoint, mode, counts[drawID], type, indices[drawID]))
+        if (!ValidateDrawElementsCommonMulti(context, entryPoint, mode, counts[drawID], type,
+                                             indices[drawID], 1, elementsBaseValidated,
+                                             drawBaseValidated))
         {
             return false;
         }

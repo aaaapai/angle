@@ -1117,9 +1117,14 @@ void Builder::generatePreamble(TIntermBlock *blendBlock)
     TIntermTyped *oneMinusAs        = new TIntermBinary(EOpSub, Float(1), srcAlpha->deepCopy());
     TIntermTyped *AdTimesOneMinusAs = new TIntermBinary(EOpMul, dstAlpha->deepCopy(), oneMinusAs);
 
-    mP0 = MakeVariable(mSymbolTable, "ANGLE_blend_p0", &srcAlpha->getType());
-    mP1 = MakeVariable(mSymbolTable, "ANGLE_blend_p1", &srcAlpha->getType());
-    mP2 = MakeVariable(mSymbolTable, "ANGLE_blend_p2", &srcAlpha->getType());
+    // The temporary must not inherit the fragment output qualifier from |srcAlpha|.
+    TType *pType = new TType(srcAlpha->getType());
+    pType->setQualifier(EvqTemporary);
+    pType->setInterfaceBlock(nullptr);
+
+    mP0 = MakeVariable(mSymbolTable, "ANGLE_blend_p0", pType);
+    mP1 = MakeVariable(mSymbolTable, "ANGLE_blend_p1", pType);
+    mP2 = MakeVariable(mSymbolTable, "ANGLE_blend_p2", pType);
 
     blendBlock->appendStatement(CreateTempInitDeclarationNode(&mP0->variable(), AsTimesAd));
     blendBlock->appendStatement(CreateTempInitDeclarationNode(&mP1->variable(), AsTimesOneMinusAd));

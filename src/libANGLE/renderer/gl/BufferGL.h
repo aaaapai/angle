@@ -60,6 +60,9 @@ class BufferGL : public BufferImpl
     angle::Result unmap(const gl::Context *context,
                         GLboolean *result,
                         BufferFeedback *feedback) override;
+    angle::Result flushMappedRange(const gl::Context *context,
+                                   size_t offset,
+                                   size_t length) override;
 
     angle::Result getIndexRange(const gl::Context *context,
                                 gl::DrawElementsType type,
