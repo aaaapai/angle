@@ -3825,17 +3825,11 @@ void GraphicsPipelineDesc::initializePipelineShadersState(
         const VkPhysicalDeviceFeatures &pdf =
             context->getRenderer()->getPhysicalDeviceFeatures();
         bool depthClampEnable = mShaders.shaders.bits.depthClampEnable && pdf.depthClamp == VK_TRUE;
-        if (mShaders.shaders.bits.depthClampEnable && pdf.depthClamp != VK_TRUE)
-        {
-            ALWAYS_WARN_ONCE("Vulkan: depthClamp unavailable; ignoring depth clamp state");
-        }
         VkPolygonMode polygonMode =
             static_cast<VkPolygonMode>(mShaders.shaders.bits.polygonMode);
         if (polygonMode != VK_POLYGON_MODE_FILL && pdf.fillModeNonSolid != VK_TRUE)
         {
-            ALWAYS_WARN_ONCE(
-                "Vulkan: fillModeNonSolid unavailable; emulating LINE/POINT polygon mode with "
-                "FILL");
+            // Defensive guard: polygon_mode extensions are gated on fillModeNonSolid in caps.
             polygonMode = VK_POLYGON_MODE_FILL;
         }
         stateOut->rasterState.depthClampEnable =
@@ -4052,17 +4046,8 @@ void GraphicsPipelineDesc::initializePipelineSharedNonVertexInputState(
             context->getRenderer()->getPhysicalDeviceFeatures();
         bool sampleShadingEnable =
             multisample.bits.sampleShadingEnable && pdf.sampleRateShading == VK_TRUE;
-        if (multisample.bits.sampleShadingEnable && pdf.sampleRateShading != VK_TRUE)
-        {
-            ALWAYS_WARN_ONCE(
-                "Vulkan: sampleRateShading unavailable; disabling pipeline sample shading");
-        }
         bool alphaToOneEnable =
             multisample.bits.alphaToOneEnable && pdf.alphaToOne == VK_TRUE;
-        if (multisample.bits.alphaToOneEnable && pdf.alphaToOne != VK_TRUE)
-        {
-            ALWAYS_WARN_ONCE("Vulkan: alphaToOne unavailable; disabling alpha-to-one state");
-        }
         stateOut->multisampleState.sampleShadingEnable =
             static_cast<VkBool32>(sampleShadingEnable);
         stateOut->multisampleState.minSampleShading =
@@ -4104,10 +4089,6 @@ void GraphicsPipelineDesc::initializePipelineFragmentOutputState(
             context->getRenderer()->getPhysicalDeviceFeatures();
         bool logicOpEnable =
             mFragmentOutput.blendMaskAndLogic.bits.logicOpEnable && pdf.logicOp == VK_TRUE;
-        if (mFragmentOutput.blendMaskAndLogic.bits.logicOpEnable && pdf.logicOp != VK_TRUE)
-        {
-            ALWAYS_WARN_ONCE("Vulkan: logicOp unavailable; disabling pipeline logic op state");
-        }
         stateOut->blendState.logicOpEnable = static_cast<VkBool32>(logicOpEnable);
         stateOut->blendState.logicOp =
             static_cast<VkLogicOp>(mFragmentOutput.blendMaskAndLogic.bits.logicOp);

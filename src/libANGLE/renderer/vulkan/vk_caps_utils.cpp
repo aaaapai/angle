@@ -305,6 +305,11 @@ void Renderer::ensureCapsInitialized() const
 
     const VkPhysicalDeviceLimits &limitsVk = mPhysicalDeviceProperties.limits;
 
+    // Collect the missing Vulkan features that are emulated (or gated where no legal emulation
+    // exists) so the compatibility state is reported in a single release-visible warning instead
+    // of one line per feature.
+    std::vector<const char *> emulatedFeatures;
+
     mNativeExtensions.setTextureExtensionSupport(mNativeTextureCaps);
 
     // Enable GL_EXT_buffer_storage
@@ -401,34 +406,31 @@ void Renderer::ensureCapsInitialized() const
     mNativeExtensions.discardFramebufferEXT         = true;
     mNativeExtensions.stencilTexturingANGLE         = true;
     mNativeExtensions.packReverseRowOrderANGLE      = true;
-    // Expose on all Vulkan 1.1 devices.  Missing VK_EXT_custom_border_color is approached with a
-    // CLAMP_TO_EDGE sampler fallback (see SamplerDesc::init); the remaining optional rasterization
-    // features fall back in pipeline creation (see GraphicsPipelineDesc).
+    // Expose emulated rasterization/sampler extensions on Vulkan 1.1 devices.  Core built-in
+    // border colors emulate CLAMP_TO_BORDER when VK_EXT_custom_border_color is missing (see
+    // SamplerDesc::init); polygon_mode has no legal core emulation without fillModeNonSolid, so it
+    // is gated on the spec hard limit instead of pretending LINE/POINT is FILL.
     if (!getFeatures().supportsCustomBorderColor.enabled)
     {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: VK_EXT_custom_border_color unavailable; exposing border clamp with "
-            "CLAMP_TO_EDGE fallback");
+        emulatedFeatures.push_back(
+            "custom_border_color: built-in border colors (arbitrary colors use CLAMP_TO_EDGE)");
     }
     if (mPhysicalDeviceFeatures.fillModeNonSolid != VK_TRUE)
     {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: fillModeNonSolid unavailable; exposing polygon_mode with FILL fallback");
+        emulatedFeatures.push_back("fillModeNonSolid: polygon_mode gated out (no core emulation)");
     }
     if (mPhysicalDeviceFeatures.depthBiasClamp != VK_TRUE)
     {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: depthBiasClamp unavailable; exposing polygon_offset_clamp with zero clamp");
+        emulatedFeatures.push_back("depthBiasClamp: polygon_offset_clamp with zero clamp");
     }
     if (mPhysicalDeviceFeatures.depthClamp != VK_TRUE)
     {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: depthClamp unavailable; exposing depth_clamp with clip fallback");
+        emulatedFeatures.push_back("depthClamp: depth_clamp ignored (Vulkan clips)");
     }
     mNativeExtensions.textureBorderClampOES = true;
     mNativeExtensions.textureBorderClampEXT = true;
-    mNativeExtensions.polygonModeNV         = true;
-    mNativeExtensions.polygonModeANGLE      = true;
+    mNativeExtensions.polygonModeNV         = mPhysicalDeviceFeatures.fillModeNonSolid == VK_TRUE;
+    mNativeExtensions.polygonModeANGLE      = mNativeExtensions.polygonModeNV;
     mNativeExtensions.polygonOffsetClampEXT = true;
     mNativeExtensions.depthClampEXT         = true;
     // Enable EXT_texture_type_2_10_10_10_REV
@@ -439,9 +441,7 @@ void Renderer::ensureCapsInitialized() const
     // is unavailable (see SamplerDesc::init).
     if (!getFeatures().supportsSamplerMirrorClampToEdge.enabled)
     {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: VK_KHR_sampler_mirror_clamp_to_edge unavailable; exposing "
-            "texture_mirror_clamp_to_edge with CLAMP_TO_EDGE fallback");
+        emulatedFeatures.push_back("sampler_mirror_clamp_to_edge: emulated with CLAMP_TO_EDGE");
     }
     mNativeExtensions.textureMirrorClampToEdgeEXT = true;
 
@@ -482,9 +482,8 @@ void Renderer::ensureCapsInitialized() const
     // GraphicsPipelineDesc::setBlendEquations).
     if (mPhysicalDeviceFeatures.independentBlend != VK_TRUE)
     {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: independentBlend feature unavailable; exposing draw_buffers_indexed with "
-            "per-draw-buffer blend functions unified onto draw buffer 0");
+        emulatedFeatures.push_back(
+            "independentBlend: per-draw-buffer blend functions unified onto draw buffer 0");
     }
     mNativeExtensions.drawBuffersIndexedOES = true;
     mNativeExtensions.drawBuffersIndexedEXT = true;
@@ -517,9 +516,7 @@ void Renderer::ensureCapsInitialized() const
     // practice, so keep the extension available instead of hiding it.
     if (mPhysicalDeviceFeatures.robustBufferAccess != VK_TRUE)
     {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: robustBufferAccess unavailable; exposing robust_buffer_access_behavior "
-            "without native bounds checking");
+        emulatedFeatures.push_back("robustBufferAccess: exposed without native bounds checking");
     }
     mNativeExtensions.robustBufferAccessBehaviorKHR = true;
 
@@ -542,31 +539,32 @@ void Renderer::ensureCapsInitialized() const
     // We use secondary command buffers almost everywhere and they require a feature to be
     // able to execute in the presence of queries.  As a result, we won't support timestamp queries
     // unless that feature is available.
-    // Exposed on all Vulkan 1.1 devices; missing queue timestamp support is reported as 32-bit
-    // counters instead of hiding the extension.
+    // Timestamp queries require a queue with timestampValidBits > 0 and query support in both
+    // primary and secondary command buffers.  Without them ContextVk cannot even create the
+    // timestamp query pools, so pretending 32-bit counters exist would issue invalid Vulkan
+    // commands; gate the extension on the spec hard limit instead.
     {
         const uint32_t timestampValidBits =
             vk::GetTimestampValidBits(mQueueFamilyProperties2, mCurrentQueueFamilyIndex);
-        if (timestampValidBits == 0 ||
-            !vk::OutsideRenderPassCommandBuffer::SupportsQueries(mPhysicalDeviceFeatures) ||
-            !vk::RenderPassCommandBuffer::SupportsQueries(mPhysicalDeviceFeatures))
+        const bool supportsTimestampQueries =
+            timestampValidBits > 0 &&
+            vk::OutsideRenderPassCommandBuffer::SupportsQueries(mPhysicalDeviceFeatures) &&
+            vk::RenderPassCommandBuffer::SupportsQueries(mPhysicalDeviceFeatures);
+        if (!supportsTimestampQueries)
         {
-            ALWAYS_WARN_ONCE(
-                "Vulkan: timestamp/query support missing; exposing disjoint_timer_query with "
-                "32-bit counters");
+            emulatedFeatures.push_back("timestamp queries: gated out (no device timestamp support)");
         }
-        mNativeExtensions.disjointTimerQueryEXT = true;
-        mNativeCaps.queryCounterBitsTimeElapsed = timestampValidBits > 0 ? timestampValidBits : 32;
-        mNativeCaps.queryCounterBitsTimestamp   = mNativeCaps.queryCounterBitsTimeElapsed;
+        mNativeExtensions.disjointTimerQueryEXT = supportsTimestampQueries;
+        mNativeCaps.queryCounterBitsTimeElapsed = timestampValidBits;
+        mNativeCaps.queryCounterBitsTimestamp   = timestampValidBits;
     }
 
-    // Exposed on all Vulkan 1.1 devices; the sampler falls back to trilinear filtering when the
-    // samplerAnisotropy feature is unavailable.
+    // Exposed on all Vulkan 1.1 devices; the sampler emulates anisotropy with trilinear filtering
+    // when the samplerAnisotropy feature is unavailable.
     if (mPhysicalDeviceFeatures.samplerAnisotropy != VK_TRUE || limitsVk.maxSamplerAnisotropy <= 1.0f)
     {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: samplerAnisotropy unavailable; exposing texture_filter_anisotropic with "
-            "trilinear fallback");
+        emulatedFeatures.push_back("samplerAnisotropy: texture_filter_anisotropic emulated with "
+                                   "trilinear filtering");
     }
     mNativeExtensions.textureFilterAnisotropicEXT = true;
     mNativeCaps.maxTextureAnisotropy =
@@ -652,9 +650,8 @@ void Renderer::ensureCapsInitialized() const
     // sampleRateShading feature is missing (see initializePipelineSharedNonVertexInputState).
     if (mPhysicalDeviceFeatures.sampleRateShading != VK_TRUE)
     {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: sampleRateShading unavailable; exposing sample_shading/sample_variables "
-            "with pipeline fallback");
+        emulatedFeatures.push_back("sampleRateShading: sample_shading/sample_variables emulated "
+                                   "with pipeline shading disabled");
     }
     mNativeExtensions.sampleShadingOES    = true;
     mNativeExtensions.sampleVariablesOES  = true;
@@ -666,9 +663,8 @@ void Renderer::ensureCapsInitialized() const
     // Exposed on all Vulkan 1.1 devices; alphaToOne is ignored in pipeline state when missing.
     if (mPhysicalDeviceFeatures.alphaToOne != VK_TRUE)
     {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: alphaToOne unavailable; exposing multisample_compatibility without "
-            "alpha-to-one");
+        emulatedFeatures.push_back("alphaToOne: multisample_compatibility with alpha-to-one "
+                                   "ignored");
     }
     mNativeExtensions.multisampleCompatibilityEXT = true;
 
@@ -1454,8 +1450,7 @@ void Renderer::ensureCapsInitialized() const
     // Vulkan 1.1 devices.
     if (!mFeatures.supportsMultiview.enabled)
     {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: multiview feature unavailable; exposing OVR_multiview via 1.1 core fallback");
+        emulatedFeatures.push_back("multiview: OVR_multiview exposed via Vulkan 1.1 core");
     }
     mNativeExtensions.multiviewOVR  = true;
     mNativeExtensions.multiview2OVR = true;
@@ -1623,9 +1618,7 @@ void Renderer::ensureCapsInitialized() const
     // missing (see initializePipelineFragmentOutputState).
     if (mPhysicalDeviceFeatures.logicOp != VK_TRUE)
     {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: logicOp dynamic state unavailable; exposing logic_op_angle with disabled "
-            "logic op fallback");
+        emulatedFeatures.push_back("logicOp: logic_op_angle with logic op state ignored");
     }
     mNativeExtensions.logicOpANGLE = true;
 
@@ -1662,6 +1655,22 @@ void Renderer::ensureCapsInitialized() const
     // reasons to cap the limit and finally gl::IMPLEMENTATION_MAX_DRAW_BUFFERS (also enforced by
     // the front-end) to make sure it has at most as many bits as this mask.
     mValidDrawBuffers = gl::DrawBufferMask::Mask(mNativeCaps.maxDrawBuffers);
+
+    if (!emulatedFeatures.empty())
+    {
+        std::ostringstream warnStream;
+        warnStream << "Vulkan: emulating missing device features (" << emulatedFeatures.size()
+                   << "): ";
+        for (size_t i = 0; i < emulatedFeatures.size(); ++i)
+        {
+            if (i != 0)
+            {
+                warnStream << "; ";
+            }
+            warnStream << emulatedFeatures[i];
+        }
+        ALWAYS_WARN_ONCE(warnStream.str());
+    }
 }
 
 bool CanSupportGLES32(const gl::Extensions &nativeExtensions)

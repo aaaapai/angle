@@ -3484,7 +3484,6 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicDepthBias(DirtyBits::Iterator
     if (depthBiasClamp != 0.0f &&
         getRenderer()->getPhysicalDeviceFeatures().depthBiasClamp != VK_TRUE)
     {
-        ALWAYS_WARN_ONCE("Vulkan: depthBiasClamp unavailable; clamping depth bias clamp to 0");
         depthBiasClamp = 0.0f;
     }
     mRenderPassCommandBuffer->setDepthBias(depthBiasConstantFactor, depthBiasClamp,
