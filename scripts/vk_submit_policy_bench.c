@@ -41,6 +41,13 @@ static const Policy kPolicies[] = {
     {"main", 80, 32, 32, 21ull * 1024 * 1024, 0.08f},
 };
 
+typedef struct GhostEntry
+{
+    VkBuffer buffer;
+    VkDeviceMemory memory;
+    int cbIndex;
+} GhostEntry;
+
 typedef struct Stats
 {
     double msPerFrame;
@@ -361,6 +368,211 @@ int main(int argc, char **argv)
     VkDeviceMemory mem;
     VK_CHECK(vkAllocateMemory(device, &mai, NULL, &mem));
     VK_CHECK(vkBindBufferMemory(device, buf, mem, 0));
+
+    // ghost mode: measure the TextureVk-style overwrite/ghost pattern, comparing
+    // "finish on excess garbage" (blocking, current main behavior) vs
+    // "submit on excess garbage" (non-blocking, proposed change).
+    //   /tmp/vk_submit_policy_bench ghost [iters=3000] [buf_kb=64] [limit_mb=2] [reps=3]
+    if (argc > 1 && strcmp(argv[1], "ghost") == 0)
+    {
+        const int iters      = argc > 2 ? atoi(argv[2]) : 3000;
+        const int bufKB      = argc > 3 ? atoi(argv[3]) : 64;
+        const double limitMB = argc > 4 ? atof(argv[4]) : 2.0;
+        const int reps       = argc > 5 ? atoi(argv[5]) : 3;
+        const int warmup     = 200;
+        const uint64_t limitBytes  = (uint64_t)(limitMB * 1024.0 * 1024.0);
+        const uint64_t hardCapBytes = limitBytes * 2;  // non-blocking policy still drains here
+
+        printf("ghost mode: iters=%d buf=%dKB garbageLimit=%.1fMB reps=%d\n", iters, bufKB,
+               limitMB, reps);
+
+        for (int pol = 0; pol < 2; ++pol)
+        {
+            const char *polName     = pol == 0 ? "finish" : "submit";
+            double samples[16]      = {0};
+            int nsamp               = reps < 16 ? reps : 16;
+            double lastPeakMB       = 0;
+            uint64_t lastCleanups   = 0;
+            uint64_t lastHardWaits  = 0;
+
+            for (int r = 0; r < nsamp; ++r)
+            {
+                VkCommandBuffer cbs[8] = {0};
+                VkCommandBufferAllocateInfo cbai = {0};
+                cbai.sType                       = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+                cbai.commandPool                 = pool;
+                cbai.level                       = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+                cbai.commandBufferCount          = 8;
+                VK_CHECK(vkAllocateCommandBuffers(device, &cbai, cbs));
+                VkFence fences[8];
+                VkFenceCreateInfo fci = {0};
+                fci.sType             = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+                fci.flags             = VK_FENCE_CREATE_SIGNALED_BIT;
+                for (int i = 0; i < 8; ++i)
+                    VK_CHECK(vkCreateFence(device, &fci, NULL, &fences[i]));
+
+                GhostEntry *ring = calloc(65536, sizeof(*ring));
+                size_t head = 0, tail = 0;  // [head, tail)
+                uint64_t liveGarbageBytes = 0, maxLiveGarbageBytes = 0;
+                uint64_t totalCleanups = 0, totalHardWaits = 0, totalSubmits = 0;
+                int cbIndex = 0, cbRecording = 0;
+                VkCommandBuffer cb = cbs[0];
+                VkCommandBufferBeginInfo bi = {0};
+                bi.sType                    = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+                bi.flags                    = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+
+                double t0 = 0.0;
+                uint64_t submitsAtStart = 0;
+                const int total = warmup + iters;
+
+                for (int i = 0; i < total; ++i)
+                {
+                    if (i == warmup)
+                    {
+                        submitsAtStart = totalSubmits;
+                        maxLiveGarbageBytes = liveGarbageBytes;
+                        t0 = now_ms();
+                    }
+
+                    // Allocate a fresh src buffer (the "ghosted" new image/buffer).
+                    VkBufferCreateInfo sbci = {0};
+                    sbci.sType              = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+                    sbci.size               = (VkDeviceSize)bufKB * 1024;
+                    sbci.usage              = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+                    VkBuffer src;
+                    VK_CHECK(vkCreateBuffer(device, &sbci, NULL, &src));
+                    VkMemoryRequirements sreq;
+                    vkGetBufferMemoryRequirements(device, src, &sreq);
+                    uint32_t smt = UINT32_MAX;
+                    for (uint32_t t = 0; t < memProps.memoryTypeCount; ++t)
+                    {
+                        if ((sreq.memoryTypeBits & (1u << t)) &&
+                            (memProps.memoryTypes[t].propertyFlags &
+                             (VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)))
+                        {
+                            smt = t;
+                            break;
+                        }
+                    }
+                    if (smt == UINT32_MAX)
+                        smt = memType;
+                    VkMemoryAllocateInfo smai = {0};
+                    smai.sType                = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+                    smai.allocationSize       = sreq.size;
+                    smai.memoryTypeIndex      = smt;
+                    VkDeviceMemory smem;
+                    VK_CHECK(vkAllocateMemory(device, &smai, NULL, &smem));
+                    VK_CHECK(vkBindBufferMemory(device, src, smem, 0));
+
+                    if (!cbRecording)
+                    {
+                        VK_CHECK(vkWaitForFences(device, 1, &fences[cbIndex], VK_TRUE, UINT64_MAX));
+                        VK_CHECK(vkResetFences(device, 1, &fences[cbIndex]));
+                        VK_CHECK(vkResetCommandBuffer(cb, 0));
+                        VK_CHECK(vkBeginCommandBuffer(cb, &bi));
+                        cbRecording = 1;
+                    }
+                    VkBufferCopy region = {0, 0, (VkDeviceSize)bufKB * 1024};
+                    vkCmdCopyBuffer(cb, src, buf, 1, &region);
+                    VK_CHECK(vkEndCommandBuffer(cb));
+                    VkSubmitInfo si       = {0};
+                    si.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+                    si.commandBufferCount = 1;
+                    si.pCommandBuffers    = &cb;
+                    VK_CHECK(vkQueueSubmit(queue, 1, &si, fences[cbIndex]));
+                    totalSubmits++;
+                    cbRecording = 0;
+
+                    // Old buffer becomes garbage; it stays alive until GPU use completes.
+                    ring[tail].buffer  = src;
+                    ring[tail].memory  = smem;
+                    ring[tail].cbIndex = cbIndex;
+                    tail = (tail + 1) % 65536;
+                    liveGarbageBytes += (uint64_t)bufKB * 1024;
+                    if (i >= warmup && liveGarbageBytes > maxLiveGarbageBytes)
+                        maxLiveGarbageBytes = liveGarbageBytes;
+
+                    if (liveGarbageBytes >= limitBytes)
+                    {
+                        if (pol == 0)
+                        {
+                            // finish policy: blocking drain frees everything immediately.
+                            VK_CHECK(vkDeviceWaitIdle(device));
+                            while (head != tail)
+                            {
+                                vkDestroyBuffer(device, ring[head].buffer, NULL);
+                                vkFreeMemory(device, ring[head].memory, NULL);
+                                head = (head + 1) % 65536;
+                            }
+                            liveGarbageBytes = 0;
+                            totalCleanups++;
+                            totalHardWaits++;
+                        }
+                        else
+                        {
+                            // submit policy: non-blocking sweep of completed batches only.
+                            while (head != tail &&
+                                   vkGetFenceStatus(device, fences[ring[head].cbIndex]) == VK_SUCCESS)
+                            {
+                                vkDestroyBuffer(device, ring[head].buffer, NULL);
+                                vkFreeMemory(device, ring[head].memory, NULL);
+                                head = (head + 1) % 65536;
+                                liveGarbageBytes -= (uint64_t)bufKB * 1024;
+                            }
+                            if (liveGarbageBytes >= hardCapBytes)
+                            {
+                                VK_CHECK(vkDeviceWaitIdle(device));
+                                while (head != tail)
+                                {
+                                    vkDestroyBuffer(device, ring[head].buffer, NULL);
+                                    vkFreeMemory(device, ring[head].memory, NULL);
+                                    head = (head + 1) % 65536;
+                                }
+                                liveGarbageBytes = 0;
+                                totalHardWaits++;
+                            }
+                            totalCleanups++;
+                        }
+                    }
+                }
+
+                VK_CHECK(vkDeviceWaitIdle(device));
+                double elapsed = now_ms() - t0;
+                while (head != tail)
+                {
+                    vkDestroyBuffer(device, ring[head].buffer, NULL);
+                    vkFreeMemory(device, ring[head].memory, NULL);
+                    head = (head + 1) % 65536;
+                }
+                free(ring);
+                samples[r]  = elapsed / iters;
+                lastPeakMB  = (double)maxLiveGarbageBytes / (1024.0 * 1024.0);
+                lastCleanups  = totalCleanups;
+                lastHardWaits = totalHardWaits;
+                (void)submitsAtStart;
+
+                for (int i = 0; i < 8; ++i)
+                    vkDestroyFence(device, fences[i], NULL);
+                vkFreeCommandBuffers(device, pool, 8, cbs);
+            }
+
+            qsort(samples, (size_t)nsamp, sizeof(*samples), cmp_double);
+            double median = (nsamp % 2) ? samples[nsamp / 2]
+                                        : 0.5 * (samples[nsamp / 2 - 1] + samples[nsamp / 2]);
+            printf("[%-8s] %9.4f ms/iter  %9.1f iters/s  hardWaits/iter=%7.4f  flushes/iter=%6.3f  "
+                   "peakGarbage=%7.1f MB\n",
+                   polName, median, 1000.0 / median, (double)lastHardWaits / iters,
+                   (double)lastCleanups / iters, lastPeakMB);
+        }
+        vkDestroyBuffer(device, buf, NULL);
+        vkFreeMemory(device, mem, NULL);
+        vkDestroyCommandPool(device, pool, NULL);
+        vkDestroyDevice(device, NULL);
+        free(qfs);
+        free(devs);
+        vkDestroyInstance(instance, NULL);
+        return 0;
+    }
 
     printf("device=%s api=%u.%u frames=%d warmup=%d reps=%d cmds/frame=%d garbage/cmd=%dKB "
            "heap=%lluMB\n",
