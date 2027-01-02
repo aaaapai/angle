@@ -69,14 +69,13 @@ GLint GetSampleCount(const egl::Config *config)
 }
 
 vk::PresentMode GetDesiredPresentMode(const std::vector<vk::PresentMode> &presentModes,
-                                      EGLint interval,
-                                      bool explicitInterval)
+                                      EGLint interval)
 {
     ASSERT(!presentModes.empty());
 
     // If v-sync is enabled, use FIFO, which throttles you to the display rate and is guaranteed to
     // always be supported.
-    if (interval > 0 && explicitInterval)
+    if (interval > 0)
     {
         return vk::PresentMode::FifoKHR;
     }
@@ -1429,11 +1428,7 @@ angle::Result WindowSurfaceVk::initializeImpl(ThreadSafeDisplayVk *displayVk, bo
 
     // Select appropriate present mode based on vsync parameter. Default to 1 (FIFO), though it
     // will get clamped to the min/max values specified at display creation time.
-    mSwapIntervalExplicitlySet.store(
-        mState.attributes.getAsInt(EGL_SWAP_INTERVAL_ANGLE, EGL_DONT_CARE) != EGL_DONT_CARE,
-        std::memory_order_relaxed);
     setDesiredSwapInterval(mState.swapInterval);
-    mSwapchainPresentMode = getDesiredSwapchainPresentMode();
 
     if (!updateColorSpace(displayVk))
     {
@@ -3450,8 +3445,7 @@ void WindowSurfaceVk::setDesiredSwapInterval(EGLint interval)
 
     interval = gl::clamp(interval, minSwapInterval, maxSwapInterval);
 
-    setDesiredSwapchainPresentMode(GetDesiredPresentMode(
-        mPresentModes, interval, mSwapIntervalExplicitlySet.load(std::memory_order_relaxed)));
+    setDesiredSwapchainPresentMode(GetDesiredPresentMode(mPresentModes, interval));
 
     // On the next swap, if the desired present mode is different from the current one, the
     // swapchain will be recreated.
@@ -3459,7 +3453,6 @@ void WindowSurfaceVk::setDesiredSwapInterval(EGLint interval)
 
 void WindowSurfaceVk::setSwapInterval(const egl::ThreadSafeDisplay *display, EGLint interval)
 {
-    mSwapIntervalExplicitlySet.store(true, std::memory_order_relaxed);
     // Don't let setSwapInterval change presentation mode if using SHARED present.
     if (!isSharedPresentModeDesired())
     {

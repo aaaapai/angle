@@ -600,8 +600,8 @@ angle::Result CommandPoolAccess::collectPrimaryCommandBuffer(ErrorContext *conte
 // CommandQueue public API implementation. These must be thread safe and never called from
 // CommandQueue class itself.
 CommandQueue::CommandQueue()
-    : mInFlightCommands(kDefaultInFlightCommandsLimit),
-      mFinishedCommandBatches(kDefaultMaxFinishedCommandsLimit),
+    : mInFlightCommands(kInFlightCommandsLimit),
+      mFinishedCommandBatches(kMaxFinishedCommandsLimit),
       mNumAllCommands(0),
       mPerfCounters{}
 {}

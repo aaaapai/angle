@@ -328,10 +328,6 @@ class Renderer : angle::NonCopyable
     {
         return mCommandQueue.isInFlightCommandsEmpty();
     }
-    ANGLE_INLINE bool isInFlightCommandsFull() const
-    {
-        return mCommandQueue.isInFlightCommandsFull();
-    }
 
     uint32_t getDefaultUniformBufferSize() const { return mDefaultUniformBufferSize; }
 
