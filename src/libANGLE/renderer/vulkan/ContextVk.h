@@ -1797,6 +1797,10 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     // The number of render passes since the last submission of all commands.
     VkDeviceSize mRenderPassCountSinceSubmit;
 
+    // Adaptive per-frame render-pass submission budget (starts at 1, doubles up to
+    // kMaxRenderPassBatchBudget).
+    uint32_t mRenderPassBatchBudget;
+
     // A mix of per-frame and per-run counters.
     angle::PerfMonitorCounterGroupsInfo mPerfMonitorCountersInfo;
     angle::PerfMonitorCounterGroups mPerfMonitorCounters;
