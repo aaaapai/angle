@@ -4152,6 +4152,13 @@ void GraphicsPipelineDesc::initializePipelineFragmentOutputState(
             ? gl::DrawBufferMask().set()
             : gl::DrawBufferMask(mFragmentOutput.blendMaskAndLogic.bits.blendEnableMask);
 
+    // Without independentBlend, Vulkan ignores pAttachments[1..] and uses attachment 0's blend
+    // state for every color attachment.  Exposing OES/EXT_draw_buffers_indexed on such devices
+    // therefore requires unifying the advertised per-attachment state onto draw buffer 0, so the
+    // pipeline state matches what the hardware actually applies (e.g. Minecraft 26.3 OIT passes).
+    const bool independentBlend =
+        context->getRenderer()->getPhysicalDeviceFeatures().independentBlend == VK_TRUE;
+
     // Zero-init all states.
     stateOut->blendAttachmentState = {};
 
@@ -4164,8 +4171,9 @@ void GraphicsPipelineDesc::initializePipelineFragmentOutputState(
          ++colorIndexGL)
     {
         VkPipelineColorBlendAttachmentState &state = stateOut->blendAttachmentState[colorIndexGL];
+        const uint32_t blendIndex = independentBlend ? colorIndexGL : 0;
 
-        if (staticBlendMask[colorIndexGL])
+        if (staticBlendMask[blendIndex])
         {
             ASSERT(!isBlendEquationDynamic);
 
@@ -4183,7 +4191,7 @@ void GraphicsPipelineDesc::initializePipelineFragmentOutputState(
                 // when the Vulkan extension is present.  When emulating advanced blend in the
                 // shader, the blend fixed-function must be disabled.
                 const PackedColorBlendAttachmentState &packedBlendState =
-                    colorBlend.attachments[colorIndexGL];
+                    colorBlend.attachments[blendIndex];
                 if (packedBlendState.colorBlendOp <= static_cast<uint8_t>(VK_BLEND_OP_MAX) ||
                     context->getFeatures().supportsBlendOperationAdvanced.enabled)
                 {
@@ -5601,11 +5609,11 @@ angle::Result SamplerDesc::init(ContextVk *contextVk, Sampler *sampler) const
     }
 
     VkSamplerCustomBorderColorCreateInfoEXT customBorderColorInfo = {};
-    if (supportsCustomBorderColor && createInfo.addressModeU == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
-        createInfo.addressModeV == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
-        createInfo.addressModeW == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER)
+    if (supportsCustomBorderColor &&
+        (createInfo.addressModeU == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
+         createInfo.addressModeV == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
+         createInfo.addressModeW == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER))
     {
-        ASSERT(contextVk->getFeatures().supportsCustomBorderColor.enabled);
         customBorderColorInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT;
 
         // Currently it is not required to set the format in customBorderColorInfo, because the
@@ -8369,9 +8377,9 @@ angle::Result DescriptorSetLayoutCache::getDescriptorSetLayout(
     // Bindings flagged update-after-bind require a VkDescriptorSetLayoutBindingFlagsCreateInfo
     // extension struct describing the per-binding flags.
     bool hasUpdateAfterBind = false;
-    for (VkDescriptorBindingFlags flags : bindingFlags)
+    for (size_t bindingIndex = 0; bindingIndex < bindingFlags.size(); ++bindingIndex)
     {
-        if ((flags & VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT) != 0)
+        if ((bindingFlags[bindingIndex] & VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT) != 0)
         {
             hasUpdateAfterBind = true;
             break;
@@ -8381,6 +8389,10 @@ angle::Result DescriptorSetLayoutCache::getDescriptorSetLayout(
     VkDescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsInfo = {};
     if (hasUpdateAfterBind)
     {
+        // VUID-VkDescriptorSetLayoutCreateInfo-flags-03000: any binding with
+        // VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT requires this layout creation flag, and the
+        // descriptor pools are already created with VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT.
+        createInfo.flags |= VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
         bindingFlagsInfo.sType =
             VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
         bindingFlagsInfo.bindingCount = static_cast<uint32_t>(bindingFlags.size());
