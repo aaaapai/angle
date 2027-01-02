@@ -473,8 +473,7 @@ void Renderer::ensureCapsInitialized() const
     // unifying every attachment onto the blend state of draw buffer 0, which is exactly the
     // behaviour the Vulkan specification permits (see GraphicsPipelineDesc::setBlendFuncs and
     // GraphicsPipelineDesc::setBlendEquations).
-    mNativeCaps.supportsIndependentBlend = true;
-    if (!mNativeCaps.supportsIndependentBlend)
+    if (mPhysicalDeviceFeatures.independentBlend != VK_TRUE)
     {
         ALWAYS_WARN_ONCE(
             "Vulkan: independentBlend feature unavailable; exposing draw_buffers_indexed with "
@@ -627,7 +626,6 @@ void Renderer::ensureCapsInitialized() const
     // error instead of producing SPIR-V that the driver cannot execute.
     // Open to all Vulkan 1.1 devices: CanSupportGPUShader5 is always true, and missing optional
     // features are tolerated by the backend/translator.
-    mNativeCaps.supportsGPUShader5 = vk::CanSupportGPUShader5(mPhysicalDeviceFeatures);
     if (!(mPhysicalDeviceFeatures.shaderImageGatherExtended &&
           mPhysicalDeviceFeatures.shaderSampledImageArrayDynamicIndexing &&
           mPhysicalDeviceFeatures.shaderUniformBufferArrayDynamicIndexing))
@@ -663,8 +661,6 @@ void Renderer::ensureCapsInitialized() const
             "Vulkan: sampleRateShading unavailable; exposing sample_shading/sample_variables "
             "with pipeline fallback");
     }
-    mNativeCaps.supportsSampleRateShading = true;
-    mNativeCaps.supportsSampleVariables   = true;
     mNativeExtensions.sampleShadingOES    = true;
     mNativeExtensions.sampleVariablesOES  = true;
 
