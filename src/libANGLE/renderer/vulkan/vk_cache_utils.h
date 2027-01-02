@@ -31,11 +31,14 @@
 namespace gl
 {
 class ProgramExecutable;
+class Sampler;
 }  // namespace gl
 
 namespace rx
 {
+class ContextVk;
 class ShaderInterfaceVariableInfoMap;
+class TextureVk;
 class UpdateDescriptorSetsBuilder;
 
 // Some descriptor set and pipeline layout constants.
@@ -1962,11 +1965,12 @@ class DescriptorSetDescBuilder final
                                          gl::AttachmentsMask *currentMaskOut);
 
     // Specialized update for textures.
-    void updatePreCacheActiveTextures(Context *context,
-                                      const gl::ProgramExecutable &executable,
-                                      const gl::ActiveTextureArray<TextureVk *> &textures,
-                                      const gl::SamplerBindingVector &samplers,
-                                      const WriteDescriptorDescs &writeDescriptorDescs);
+    angle::Result updatePreCacheActiveTextures(
+        ContextVk *contextVk,
+        const gl::ProgramExecutable &executable,
+        const gl::ActiveTextureArray<TextureVk *> &textures,
+        const gl::SamplerBindingVector &samplers,
+        const WriteDescriptorDescs &writeDescriptorDescs);
 
     const uint32_t *getDynamicOffsets() const { return mDynamicOffsets.data(); }
 
@@ -2150,6 +2154,17 @@ class SamplerHelper final : angle::NonCopyable
 };
 
 using SharedSamplerPtr = SharedPtr<SamplerHelper>;
+
+// Returns the sampler helper used for a texture unit.  Non-point depth/stencil samplers with
+// compare mode NONE are remapped to a cached nearest sampler so Vulkan never requests unsupported
+// depth filtering (matching Mesa desktop GL depth-texture completeness behavior).
+angle::Result GetTextureSamplerHelper(ContextVk *contextVk,
+                                      TextureVk *textureVk,
+                                      const gl::Sampler *sampler,
+                                      const gl::SamplerState &samplerState,
+                                      bool isSamplerExternalY2Y,
+                                      const SamplerHelper **samplerHelperOut,
+                                      SharedSamplerPtr *keepAliveOut);
 
 class RenderPassHelper final : angle::NonCopyable
 {

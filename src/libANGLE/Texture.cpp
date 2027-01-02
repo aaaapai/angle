@@ -9,6 +9,7 @@
 #include "libANGLE/Texture.h"
 #include "common/unsafe_buffers.h"
 
+#include "common/log_utils.h"
 #include "common/mathutil.h"
 #include "common/utilities.h"
 #include "libANGLE/Config.h"
@@ -443,38 +444,16 @@ bool TextureState::computeSamplerCompleteness(const SamplerState &samplerState,
         return info->filterSupport(state.getClientVersion(), state.getExtensions());
     }
 
-    // The effective internal format specified for the texture images
-    // is a sized internal depth or depth and stencil format (see table 8.11),
-    // and the value of TEXTURE_COMPARE_MODE is NONE.
-    if (info->depthBits > 0 && samplerState.getCompareMode() == GL_NONE)
+    // Follow Mesa's desktop OpenGL compatibility behavior (GL 4.6 section 8.17,
+    // _mesa_is_texture_complete): depth textures, including the depth aspect of
+    // depth/stencil textures, may use linear/mipmap filtering when compare mode is NONE.
+    // Only stencil sampling keeps the point-sampling filter restriction.
+    const bool isStencilSampling =
+        info->stencilBits > 0 &&
+        (info->depthBits == 0 || mDepthStencilTextureMode == GL_STENCIL_INDEX);
+    if (isStencilSampling)
     {
-        // Note: we restrict this validation to sized types. For the OES_depth_textures
-        // extension, due to some underspecification problems, we must allow linear filtering
-        // for legacy compatibility with WebGL 1.0.
-        // See http://crbug.com/649200
-        if (state.getClientVersion() >= ES_3_0 && info->sized)
-        {
-            return false;
-        }
-    }
-
-    if (info->stencilBits > 0)
-    {
-        if (info->depthBits > 0)
-        {
-            // The internal format of the texture is DEPTH_STENCIL,
-            // and the value of DEPTH_STENCIL_TEXTURE_MODE for the
-            // texture is STENCIL_INDEX.
-            if (mDepthStencilTextureMode == GL_STENCIL_INDEX)
-            {
-                return false;
-            }
-        }
-        else
-        {
-            // The internal format is STENCIL_INDEX.
-            return false;
-        }
+        return false;
     }
 
     return true;
@@ -1999,7 +1978,18 @@ angle::Result Texture::setStorageMultisample(Context *context,
 
     // Potentially adjust "samples" to a supported value
     const TextureCaps &formatCaps = context->getTextureCaps().get(internalFormat);
-    GLsizei samples               = formatCaps.sampleCounts.getNearestSamples(samplesIn);
+    GLsizei samples               = static_cast<GLsizei>(
+        formatCaps.sampleCounts.getNearestSamples(static_cast<GLuint>(samplesIn)));
+    if (samples == 0 && samplesIn > 0)
+    {
+        // Adreno compatibility: fall back to the largest supported sample count instead of
+        // leaving a multisample texture with zero samples when the requested count is unsupported.
+        const GLuint maxSamples = formatCaps.sampleCounts.getMaxSamples();
+        samples = maxSamples > 0 ? static_cast<GLsizei>(maxSamples) : 1;
+        ALWAYS_WARN_ONCE("Texture::setStorageMultisample: requested samples "
+                         << samplesIn << " is unsupported for format 0x" << std::hex
+                         << internalFormat << std::dec << "; clamping to " << samples);
+    }
 
     mState.mImmutableFormat = true;
     mState.mImmutableLevels = static_cast<GLuint>(1);
