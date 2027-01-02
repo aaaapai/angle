@@ -197,11 +197,16 @@ uint32_t GetTimestampValidBits(const std::vector<VkQueueFamilyProperties2> &queu
 
 bool CanSupportGPUShader5(const VkPhysicalDeviceFeatures &features)
 {
-    // Open to all Vulkan 1.1 devices.  The optional features historically required here
-    // (shaderImageGatherExtended and dynamic sampler/UBO array indexing) are relaxed/emulated in
-    // the backend and translator instead of hiding EXT_gpu_shader5 / OES_gpu_shader5.
-    (void)features;
-    return true;
+    // We use the following Vulkan features to implement EXT_gpu_shader5 and OES_gpu_shader5:
+    // - shaderImageGatherExtended: textureGatherOffset with non-constant offset and
+    //   textureGatherOffsets family of functions.
+    // - shaderSampledImageArrayDynamicIndexing and shaderUniformBufferArrayDynamicIndexing:
+    //   dynamically uniform indices for samplers and uniform buffers.
+    // The backend only enables these features when the device supports them, and the translator
+    // generates SPIR-V using the corresponding capabilities whenever the extension is exposed.
+    // Exposing it without them yields invalid SPIR-V (VUID / driver crash).
+    return features.shaderImageGatherExtended && features.shaderSampledImageArrayDynamicIndexing &&
+           features.shaderUniformBufferArrayDynamicIndexing;
 }
 
 ANGLE_INLINE std::vector<bool> GetRequiredGLES32ExtensionList(
@@ -619,25 +624,13 @@ void Renderer::ensureCapsInitialized() const
     mNativeExtensions.shaderIoBlocksOES = true;
     mNativeExtensions.shaderIoBlocksEXT = true;
 
-    // Emulate/relax GPU shader5 requirements so that ES 3.1/3.2 extensions stay available even
-    // when the device does not expose every optional Vulkan feature.
-    //
-    // The extension is still exposed, but the shader translator is only told about it when the
-    // device supports every SPIR-V capability it requires (see Compiler.cpp).  Shaders that use
-    // the missing functionality then fail to compile with a clear "extension is not supported"
-    // error instead of producing SPIR-V that the driver cannot execute.
-    // Open to all Vulkan 1.1 devices: CanSupportGPUShader5 is always true, and missing optional
-    // features are tolerated by the backend/translator.
-    if (!(mPhysicalDeviceFeatures.shaderImageGatherExtended &&
-          mPhysicalDeviceFeatures.shaderSampledImageArrayDynamicIndexing &&
-          mPhysicalDeviceFeatures.shaderUniformBufferArrayDynamicIndexing))
-    {
-        ALWAYS_WARN_ONCE(
-            "Vulkan: optional gpu_shader5 features missing; exposing GL_EXT/OES_gpu_shader5 "
-            "with relaxed emulation");
-    }
-    mNativeExtensions.gpuShader5EXT = true;
-    mNativeExtensions.gpuShader5OES = true;
+    // The translator emits SPIR-V capabilities for EXT/OES_gpu_shader5 (image gather extended,
+    // dynamic sampler/UBO array indexing) whenever the extension is exposed, and the backend only
+    // enables the corresponding Vulkan features when the device supports them.  Keep the extension
+    // gated on those features to avoid generating SPIR-V the driver cannot execute.
+    const bool gpuShader5Support = CanSupportGPUShader5(mPhysicalDeviceFeatures);
+    mNativeExtensions.gpuShader5EXT = gpuShader5Support;
+    mNativeExtensions.gpuShader5OES = gpuShader5Support;
 
     // Only expose texture cubemap array if the physical device supports it.
     mNativeExtensions.textureCubeMapArrayOES = getFeatures().supportsImageCubeArray.enabled;
@@ -1697,10 +1690,11 @@ bool CanSupportTransformFeedbackExtension(
 
 bool CanSupportTransformFeedbackEmulation(const VkPhysicalDeviceFeatures &features)
 {
-    // Open to all Vulkan 1.1 devices: emulate transform feedback through storage buffers even
-    // when vertexPipelineStoresAndAtomics is absent from the device feature list.
-    (void)features;
-    return true;
+    // Transform feedback emulation writes vertex outputs through storage buffers from the
+    // vertex pipeline, which requires vertexPipelineStoresAndAtomics to be enabled on the
+    // device (see vk_renderer.cpp).  Claiming support without it produces SPIR-V that stores
+    // to SSBOs in the vertex stage without the required feature, violating Vulkan valid usage.
+    return features.vertexPipelineStoresAndAtomics == VK_TRUE;
 }
 
 }  // namespace vk
