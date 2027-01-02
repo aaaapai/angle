@@ -60,7 +60,7 @@ jobs:
 
           FILES="$(git diff --name-only --diff-filter=ACMR "${BASE}...HEAD" \
             | grep -E '\.(cpp|cc|c)$' \
-            | grep -vE '\.mm$|/cgl/|/wgl/|/d3d11/|/wgpu/|src/tests/|(^|/)CL[A-Za-z]*\.cpp$|CaptureCL\.cpp$' \
+            | grep -vE '\.mm$|/cgl/|/wgl/|/d3d11/|/wgpu/|/metal/|src/tests/|(^|/)CL[A-Za-z]*\.cpp$|CaptureCL\.cpp$' \
             || true)"
 
           if [ -z "${FILES}" ]; then
