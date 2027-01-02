@@ -425,7 +425,8 @@ angle::Result InitDynamicDescriptorPool(ErrorContext *context,
     if (!descriptorPoolSizes.empty())
     {
         ANGLE_TRY(poolToInit->init(context, descriptorPoolSizes.data(), descriptorPoolSizes.size(),
-                                   descriptorSetLayout));
+                                   descriptorSetLayout,
+                                   descriptorSetLayoutDesc.hasUpdateAfterBind()));
     }
 
     return angle::Result::Continue;
@@ -3723,7 +3724,8 @@ DescriptorPoolHelper::~DescriptorPoolHelper()
 
 angle::Result DescriptorPoolHelper::init(ErrorContext *context,
                                          const std::vector<VkDescriptorPoolSize> &poolSizesIn,
-                                         uint32_t maxSets)
+                                         uint32_t maxSets,
+                                         bool updateAfterBind)
 {
     Renderer *renderer = context->getRenderer();
 
@@ -3746,8 +3748,11 @@ angle::Result DescriptorPoolHelper::init(ErrorContext *context,
     VkDescriptorPoolCreateInfo descriptorPoolInfo = {};
     descriptorPoolInfo.sType                      = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     descriptorPoolInfo.flags                      = 0;
-    // Pools allocating sets from layouts with update-after-bind bindings must opt in.
-    if (renderer->getFeatures().supportsUpdateAfterBindCombinedImageSampler.enabled)
+    // Pools allocating sets from layouts with update-after-bind bindings must opt in.  Only set
+    // the pool flag when the layout actually has such a binding: sets from layouts without
+    // VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT must not be allocated from a
+    // pool created with VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT.
+    if (updateAfterBind)
     {
         descriptorPoolInfo.flags |= VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
     }
@@ -3913,7 +3918,8 @@ DynamicDescriptorPool &DynamicDescriptorPool::operator=(DynamicDescriptorPool &&
 angle::Result DynamicDescriptorPool::init(ErrorContext *context,
                                           const VkDescriptorPoolSize *setSizes,
                                           size_t setSizeCount,
-                                          const DescriptorSetLayout &descriptorSetLayout)
+                                          const DescriptorSetLayout &descriptorSetLayout,
+                                          bool updateAfterBind)
 {
     ASSERT(setSizes);
     ASSERT(setSizeCount);
@@ -3923,9 +3929,10 @@ angle::Result DynamicDescriptorPool::init(ErrorContext *context,
     mPoolSizes.assign(setSizes, ANGLE_UNSAFE_TODO(setSizes + setSizeCount));
     mCachedDescriptorSetLayout = descriptorSetLayout.getHandle();
     mMaxSetsPerPool            = mDefaultMaxSetsPerPool;
+    mUpdateAfterBind           = updateAfterBind;
 
     DescriptorPoolPointer newPool = DescriptorPoolPointer::MakeShared(context->getDevice());
-    ANGLE_TRY(newPool->init(context, mPoolSizes, mMaxSetsPerPool));
+    ANGLE_TRY(newPool->init(context, mPoolSizes, mMaxSetsPerPool, mUpdateAfterBind));
 
     mDescriptorPools.emplace_back(std::move(newPool));
 
@@ -4174,7 +4181,7 @@ angle::Result DynamicDescriptorPool::allocateNewPool(ErrorContext *context)
         mMaxSetsPerPool = std::min(mMaxSetsPerPool * mMaxSetsPerPoolMultiplier, kMaxSetsPerPoolMax);
     }
     DescriptorPoolPointer newPool = DescriptorPoolPointer::MakeShared(context->getDevice());
-    ANGLE_TRY(newPool->init(context, mPoolSizes, mMaxSetsPerPool));
+    ANGLE_TRY(newPool->init(context, mPoolSizes, mMaxSetsPerPool, mUpdateAfterBind));
     mDescriptorPools.emplace_back(std::move(newPool));
 
     return angle::Result::Continue;

@@ -2813,7 +2813,12 @@ void SPIRVBuilder::writeExecutionModes(spirv::Blob *blob)
 
         case gl::ShaderType::Compute:
         {
-            const sh::WorkGroupSize &localSize = mCompiler->getComputeShaderLocalSize();
+            sh::WorkGroupSize localSize = mCompiler->getComputeShaderLocalSize();
+            if (!mCompiler->isComputeShaderLocalSizeDeclared())
+            {
+                // Desktop GL-style shaders may omit the declaration; default to (1, 1, 1).
+                localSize.fill(1);
+            }
             spirv::WriteExecutionMode(
                 blob, entryPointId, spv::ExecutionModeLocalSize,
                 {spirv::LiteralInteger(localSize[0]), spirv::LiteralInteger(localSize[1]),

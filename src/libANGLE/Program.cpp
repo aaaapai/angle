@@ -1874,6 +1874,14 @@ bool Program::linkValidateShaders()
     {
         ASSERT(shaders[ShaderType::Compute]->shaderType == ShaderType::Compute);
 
+        // The loop above only validates graphics stages; a compute shader that failed to compile
+        // must not reach the backend (it would otherwise initialize with an empty SPIR-V blob).
+        if (!successfullyCompiledShaders.test(ShaderType::Compute))
+        {
+            mState.mInfoLog << "Compute shader is not compiled.";
+            return false;
+        }
+
         // GLSL ES 3.10, 4.4.1.1 Compute Shader Inputs requires a link error when the work group
         // size is not specified, but desktop GL-style shader packs rely on a default.  Keep
         // linking with a default of (1,1,1) for compatibility.

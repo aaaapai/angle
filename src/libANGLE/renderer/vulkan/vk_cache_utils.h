@@ -1148,6 +1148,18 @@ class DescriptorSetLayoutDesc final
 
     bool empty() const { return mDescriptorSetLayoutBindings.empty(); }
 
+    bool hasUpdateAfterBind() const
+    {
+        for (const PackedDescriptorSetBinding &binding : mDescriptorSetLayoutBindings)
+        {
+            if (binding.type != PackedDescriptorSetBinding::kInvalidType && binding.updateAfterBind)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
   private:
     // There is a small risk of an issue if the sampler cache is evicted but not the descriptor
     // cache we would have an invalid handle here. Thus propose follow-up work:

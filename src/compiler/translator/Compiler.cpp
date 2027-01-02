@@ -645,7 +645,11 @@ void TCompiler::setShaderMetadata(const TParseContext &parseContext)
         parseContext.isSampleQualifierSpecified();
 
     mComputeShaderLocalSizeDeclared = parseContext.isComputeShaderLocalSizeDeclared();
-    mComputeShaderLocalSize         = parseContext.getComputeShaderLocalSize();
+    // Preserve the undeclared (-1) sentinel when the shader omitted the declaration so that
+    // ANGLE's frontend can warn and default the effective work group size to (1, 1, 1).
+    mComputeShaderLocalSize = mComputeShaderLocalSizeDeclared
+                                  ? parseContext.getComputeShaderLocalSize()
+                                  : sh::WorkGroupSize(-1);
 
     mNumViews = parseContext.getNumViews();
 

@@ -3968,8 +3968,10 @@ sh::WorkGroupSize TParseContext::getComputeShaderLocalSize() const
     sh::WorkGroupSize result(-1);
     for (size_t i = 0u; i < result.size(); ++i)
     {
-        if (mComputeShaderLocalSizeDeclared && mComputeShaderLocalSize[i] == -1)
+        if (mComputeShaderLocalSize[i] == -1)
         {
+            // Unspecified dimensions default to 1 (desktop GL-style shader packs may omit the
+            // local size declaration entirely).
             result[i] = 1;
         }
         else
@@ -4019,14 +4021,9 @@ const TVariable *TParseContext::getNamedVariable(const TSourceLoc &location,
         checkCanUseOneOfExtensions(location, variable->extensions());
     }
 
-    // GLSL ES 3.1 Revision 4, 7.1.3 Compute Shader Special Variables
-    if (getShaderType() == GL_COMPUTE_SHADER && !mComputeShaderLocalSizeDeclared &&
-        variable->getType().getQualifier() == EvqWorkGroupSize)
-    {
-        error(location,
-              "It is an error to use gl_WorkGroupSize before declaring the local group size",
-              "gl_WorkGroupSize");
-    }
+    // GLSL ES 3.1 Revision 4, 7.1.3 Compute Shader Special Variables requires a compile error
+    // when gl_WorkGroupSize is used before declaring the local group size, but desktop GL-style
+    // shader packs may omit the declaration entirely.  Treat the undeclared size as (1, 1, 1).
 
     // If EXT_shader_framebuffer_fetch_non_coherent is used, gl_LastFragData should be decorated
     // with 'layout(noncoherent)' EXT_shader_framebuffer_fetch_non_coherent spec: "Unless the
@@ -4218,7 +4215,7 @@ TIntermTyped *TParseContext::parseVariableIdentifier(const TSourceLoc &location,
         const TConstantUnion *constArray = variable->getConstPointer();
         node                             = new TIntermConstantUnion(constArray, variableType);
     }
-    else if (variableType.getQualifier() == EvqWorkGroupSize && mComputeShaderLocalSizeDeclared)
+    else if (variableType.getQualifier() == EvqWorkGroupSize)
     {
         // gl_WorkGroupSize can be used to size arrays according to the ESSL 3.10.4 spec, so it
         // needs to be added to the AST as a constant and not as a symbol.
@@ -6520,7 +6517,11 @@ void TParseContext::parseGlobalLayoutQualifier(const TTypeQualifierBuilder &type
 
         if (!layoutQualifier.localSize.isAnyValueSet())
         {
-            error(typeQualifier.line, "No local work group size specified", "layout");
+            // GLSL ES requires an explicit local work group size, but desktop GL-style shader
+            // packs may omit it.  Keep the undeclared state so ANGLE's frontend warns and
+            // defaults the effective size to (1, 1, 1), and give the IR the matching default.
+            warning(typeQualifier.line, "No local work group size specified", "layout");
+            mIRBuilder.setComputeLocalSize(1, 1, 1);
             return;
         }
 

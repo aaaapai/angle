@@ -275,7 +275,8 @@ class DescriptorPoolHelper final : angle::NonCopyable
 
     angle::Result init(ErrorContext *context,
                        const std::vector<VkDescriptorPoolSize> &poolSizesIn,
-                       uint32_t maxSets);
+                       uint32_t maxSets,
+                       bool updateAfterBind);
     void destroy(VkDevice device);
 
     bool allocateDescriptorSet(ErrorContext *context,
@@ -344,7 +345,8 @@ class DynamicDescriptorPool final : angle::NonCopyable
     angle::Result init(ErrorContext *context,
                        const VkDescriptorPoolSize *setSizes,
                        size_t setSizeCount,
-                       const DescriptorSetLayout &descriptorSetLayout);
+                       const DescriptorSetLayout &descriptorSetLayout,
+                       bool updateAfterBind);
 
     void destroy(VkDevice device);
 
@@ -403,6 +405,10 @@ class DynamicDescriptorPool final : angle::NonCopyable
     static uint32_t mDefaultMaxSetsPerPool;
     static uint32_t mMaxSetsPerPoolMultiplier;
     uint32_t mMaxSetsPerPool;
+    // Whether the layout this pool allocates sets for has any update-after-bind binding.  Pools
+    // created with VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT may only allocate sets from
+    // layouts created with VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT.
+    bool mUpdateAfterBind = false;
     std::vector<DescriptorPoolPointer> mDescriptorPools;
     std::vector<VkDescriptorPoolSize> mPoolSizes;
     // This cached handle is used for verifying the layout being used to allocate descriptor sets
