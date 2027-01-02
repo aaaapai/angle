@@ -2192,8 +2192,6 @@ def gen_cmake(argv):
                     "EGL_NO_X11",
                     "ANGLE_FEATURE_ANGLE_PACKED_DEPTH_STENCIL=1",
                     "VK_USE_PLATFORM_METAL_EXT=1"]
-        if ARCH == "arm64e":
-            defines.append("ANGLE_USE_STD_THREAD_LOCAL=1")
     if ARCH in ("arm64", "arm64e"):
         defines.append("__ARM_NEON__=1")
 

@@ -32,15 +32,13 @@ namespace egl
 class Debug;
 class Thread;
 
-#if (defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
+#if (defined(ANGLE_PLATFORM_APPLE) && !defined(__arm64e__)) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
 extern Thread *GetCurrentThreadTLS();
 extern void SetCurrentThreadTLS(Thread *thread);
-#else
-#if defined(ANGLE_USE_STD_THREAD_LOCAL)
+#elif defined(__arm64e__)
 extern Thread *gCurrentThread;
 #else
 extern thread_local Thread *gCurrentThread;
-#endif
 #endif
 
 gl::Context *GetGlobalLastContext();
@@ -119,7 +117,7 @@ namespace gl
 {
 ANGLE_INLINE Context *GetGlobalContext()
 {
-#if (defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
+#if (defined(ANGLE_PLATFORM_APPLE) && !defined(__arm64e__)) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
     egl::Thread *currentThread = egl::GetCurrentThreadTLS();
 #else
     egl::Thread *currentThread = egl::gCurrentThread;
@@ -138,7 +136,7 @@ ANGLE_INLINE Context *GetValidGlobalContext()
     }
 #endif
 
-#if (defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
+#if (defined(ANGLE_PLATFORM_APPLE) && !defined(__arm64e__)) || defined(ANGLE_USE_STATIC_THREAD_LOCAL_VARIABLES)
     return GetCurrentValidContextTLS();
 #else
     return gCurrentValidContext;

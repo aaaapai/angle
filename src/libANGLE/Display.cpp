@@ -157,10 +157,10 @@ struct TLSData
 
 TLSData::TLSData() : errorScratchSpace(0) {}
 
-// VFL: ANGLE_USE_STD_THREAD_LOCAL 绕过 Apple pthread TLS 兼容路径并去掉 thread_local
-// （VMM/VFL hook 环境 pthread_getspecific 不可靠，GetDisplayTLS() 会返回 NULL），
-// 改用非 static 全局变量，与 extern 声明保持一致。
-#if defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)
+// VFL: arm64e（VMM/VFL hook 环境 pthread_getspecific 不可靠，GetDisplayTLS() 会返回 NULL）
+// 绕过 Apple pthread TLS 兼容路径并去掉 thread_local，改用非 static 全局变量，
+// 与 extern 声明保持一致。
+#if defined(ANGLE_PLATFORM_APPLE) && !defined(__arm64e__)
 // TODO(http://anglebug.com/42264979): Due to a bug in Apple's dyld loader, `thread_local` will
 // cause excessive memory use. Temporarily avoid it by using pthread's thread local storage instead.
 static angle::TLSIndex GetDisplayTLSIndex()
@@ -185,22 +185,20 @@ void SetDisplayTLS(TLSData *tlsData)
     ASSERT(DisplayIndex != TLS_INVALID_INDEX);
     angle::SetTLSValue(DisplayIndex, tlsData);
 }
-#else
-// Tail calls generated during execution of the entry point, to be run at the end of the entry
-// point.  gTLSData->unlockedTailCall.run() is called at the end of any EGL entry point that is
-// expected to generate such calls.  At the end of every other call, it is asserted that this is
-// empty.
-#if defined(ANGLE_USE_STD_THREAD_LOCAL)
+#elif defined(__arm64e__)
 TLSData *gDisplayTLS = nullptr;
 #else
 thread_local TLSData *gDisplayTLS = nullptr;
 #endif
+// Tail calls generated during execution of the entry point, to be run at the end of the entry
+// point.  gTLSData->unlockedTailCall.run() is called at the end of any EGL entry point that is
+// expected to generate such calls.  At the end of every other call, it is asserted that this is
+// empty.
 
 TLSData *GetDisplayTLS()
 {
     return gDisplayTLS;
 }
-#endif
 
 constexpr angle::SubjectIndex kGPUSwitchedSubjectIndex = 0;
 
@@ -3195,7 +3193,7 @@ void Display::InitTLS()
 {
     TLSData *tlsData = new TLSData;
 
-#if defined(ANGLE_PLATFORM_APPLE) && !defined(ANGLE_USE_STD_THREAD_LOCAL)
+#if defined(ANGLE_PLATFORM_APPLE) && !defined(__arm64e__)
     SetDisplayTLS(tlsData);
 #else
     gDisplayTLS = tlsData;
