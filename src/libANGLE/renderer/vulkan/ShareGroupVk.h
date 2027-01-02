@@ -18,7 +18,7 @@
 
 namespace rx
 {
-constexpr VkDeviceSize kMaxTotalEmptyBufferBytes = 16 * 1024 * 1024;
+constexpr VkDeviceSize kMaxTotalEmptyBufferBytes = 12 * 1024 * 1024;
 
 class TextureUpload
 {

@@ -5315,7 +5315,7 @@ void Renderer::calculatePendingGarbageSizeLimit()
     }
 
     // We set the limit to a portion of the heap size we found.
-    constexpr float kGarbageSizeLimitCoefficient = 0.08f;
+    constexpr float kGarbageSizeLimitCoefficient = 0.15f;
     mPendingGarbageSizeLimit =
         static_cast<VkDeviceSize>(maxHeapSize * kGarbageSizeLimitCoefficient);
 }
@@ -6581,7 +6581,7 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
 
     // The number of minimum write commands in the command buffer to trigger one submission of
     // pending commands at draw call time
-    mMinRPWriteCommandCountToEarlySubmit = 32;
+    mMinRPWriteCommandCountToEarlySubmit = 96;
 
     // In order to support immutable samplers tied to external formats, we need to overallocate
     // descriptor counts for such immutable samplers

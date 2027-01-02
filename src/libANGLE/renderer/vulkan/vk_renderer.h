@@ -736,6 +736,11 @@ class Renderer : angle::NonCopyable
 
     VkDeviceSize getPendingGarbageSizeLimit() const { return mPendingGarbageSizeLimit; }
 
+    uint32_t getMinRenderPassWriteCommandCountToEarlySubmit() const
+    {
+        return mMinRPWriteCommandCountToEarlySubmit;
+    }
+
     void requestAsyncCommandsAndGarbageCleanup(vk::ErrorContext *context);
 
     VkDeviceSize getMaxMemoryAllocationSize() const { return mMaxMemoryAllocationSize; }
@@ -783,11 +788,6 @@ class Renderer : angle::NonCopyable
     bool supportsAstcHdr() const;
 
     angle::Result onFrameBoundary(const gl::Context *contextGL);
-
-    uint32_t getMinRenderPassWriteCommandCountToEarlySubmit() const
-    {
-        return mMinRPWriteCommandCountToEarlySubmit;
-    }
 
     void logFeatures() const;
 
@@ -1222,13 +1222,11 @@ class Renderer : angle::NonCopyable
 
     // Cached value for the buffer memory size limit.
     VkDeviceSize mMaxBufferMemorySizeLimit;
+    uint32_t mMinRPWriteCommandCountToEarlySubmit;
 
     // Record submitted queue serials not belongs to any context.
     vk::ResourceUse mSubmittedResourceUse;
 
-    // The number of minimum write commands in the command buffer to trigger one submission of
-    // pending commands at draw call time
-    uint32_t mMinRPWriteCommandCountToEarlySubmit;
 };
 
 ANGLE_INLINE Serial Renderer::generateQueueSerial(SerialIndex index)
