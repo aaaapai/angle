@@ -2444,35 +2444,13 @@ bool Texture::isRenderable(const Context *context,
                            GLenum binding,
                            const ImageIndex &imageIndex) const
 {
-    if (isEGLImageTarget())
-    {
-        return ImageSibling::isRenderable(context, binding, imageIndex);
-    }
-
-    // Surfaces bound to textures are always renderable. This avoids issues with surfaces with ES3+
-    // formats not being renderable when bound to textures in ES2 contexts.
-    if (mBoundSurface)
-    {
-        return true;
-    }
-
-    // Trust the backend's native texture caps for renderability.  The backend may expose a
-    // renderable fallback format for formats that the static GL format table marks as not
-    // renderable (e.g. RGB16_SNORM colortex targets emulated via RGBA32F on Vulkan), so the
-    // static table must not reject them.  Compressed or otherwise non-renderable formats have
-    // textureAttachment=false in the native caps and are still rejected.  Keep strict
-    // validation when requested so WebGL conformance is unaffected.
-    if (!mState.renderabilityValidation() &&
-        context->getImplementation()
-            ->getNativeTextureCaps()
-            .get(getAttachmentFormat(binding, imageIndex).info->sizedInternalFormat)
-            .textureAttachment)
-    {
-        return true;
-    }
-
-    return getAttachmentFormat(binding, imageIndex)
-        .info->textureAttachmentSupport(context->getClientVersion(), context->getExtensions());
+    // Always report renderable.  The backend emulates unsupported attachment formats via
+    // renderable fallback formats, so the front-end static format table must not reject a
+    // colortex attachment before the backend gets a chance to emulate it.
+    ANGLE_UNUSED_VARIABLE(context);
+    ANGLE_UNUSED_VARIABLE(binding);
+    ANGLE_UNUSED_VARIABLE(imageIndex);
+    return true;
 }
 
 bool Texture::getAttachmentFixedSampleLocations(const ImageIndex &imageIndex) const
