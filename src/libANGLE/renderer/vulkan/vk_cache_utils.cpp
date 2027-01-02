@@ -8393,6 +8393,22 @@ angle::Result DescriptorSetLayoutCache::getDescriptorSetLayout(
         // VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT requires this layout creation flag, and the
         // descriptor pools are already created with VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT.
         createInfo.flags |= VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+        // Mark UAB bindings as partially bound so that descriptors never written by ANGLE (e.g.
+        // unused texture units) are not dereferenced by the driver when a shader dynamically
+        // indexes them.  Requires descriptorBindingPartiallyBound, which is enabled together with
+        // the descriptor indexing feature set.
+        if (context->getRenderer()
+                ->getPhysicalDeviceDescriptorIndexingFeatures()
+                .descriptorBindingPartiallyBound == VK_TRUE)
+        {
+            for (VkDescriptorBindingFlags &flags : bindingFlags)
+            {
+                if ((flags & VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT) != 0)
+                {
+                    flags |= VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
+                }
+            }
+        }
         bindingFlagsInfo.sType =
             VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
         bindingFlagsInfo.bindingCount = static_cast<uint32_t>(bindingFlags.size());

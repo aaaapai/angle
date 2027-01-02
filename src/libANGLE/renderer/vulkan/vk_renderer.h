@@ -258,6 +258,11 @@ class Renderer : angle::NonCopyable
         return mPhysicalDeviceFeatures;
     }
     const VkPhysicalDeviceFeatures2KHR &getEnabledFeatures() const { return mEnabledFeatures; }
+    const VkPhysicalDeviceDescriptorIndexingFeatures &
+    getPhysicalDeviceDescriptorIndexingFeatures() const
+    {
+        return mDescriptorIndexingFeatures;
+    }
     VkDevice getDevice() const { return mDevice; }
 
     const vk::Allocator &getAllocator() const { return mAllocator; }
