@@ -454,6 +454,18 @@ bool TextureState::computeSamplerCompleteness(const SamplerState &samplerState,
         // See http://crbug.com/649200
         if (state.getClientVersion() >= ES_3_0 && info->sized)
         {
+            // Minecraft 26.x Improved Transparency maps a GL_NEAREST depth sampler to
+            // GL_NEAREST_MIPMAP_LINEAR.  On a single-mip depth texture sampling is still point
+            // sampling, but the strict GLES rule marks the texture incomplete (sampling 0.0,
+            // i.e. infinitely far in reversed-Z) and clouds render through blocks.  Accept only
+            // this exact single-mip case; all other non-point depth/stencil filters stay
+            // incomplete as required by GLES.
+            if (samplerState.getMagFilter() == GL_NEAREST &&
+                samplerState.getMinFilter() == GL_NEAREST_MIPMAP_LINEAR &&
+                getEffectiveBaseLevel() == getEffectiveMaxLevel())
+            {
+                return true;
+            }
             return false;
         }
     }

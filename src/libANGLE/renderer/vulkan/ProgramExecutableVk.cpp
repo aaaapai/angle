@@ -241,7 +241,7 @@ vk::GraphicsPipelineSubset GetWarmUpSubset(const angle::FeaturesVk &features)
                                                             : vk::GraphicsPipelineSubset::Complete;
 }
 
-angle::Result UpdateFullTexturesDescriptorSet(vk::ErrorContext *context,
+angle::Result UpdateFullTexturesDescriptorSet(ContextVk *context,
                                               const ShaderInterfaceVariableInfoMap &variableInfoMap,
                                               const vk::WriteDescriptorDescs &writeDescriptorDescs,
                                               UpdateDescriptorSetsBuilder *updateBuilder,
@@ -322,13 +322,16 @@ angle::Result UpdateFullTexturesDescriptorSet(vk::ErrorContext *context,
                 ASSERT(writeSet.descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
                 bool isSamplerExternalY2Y =
                     samplerBinding.samplerType == GL_SAMPLER_EXTERNAL_2D_Y2Y_EXT;
-                gl::Sampler *sampler       = samplers[textureUnit].get();
-                const SamplerVk *samplerVk = sampler ? vk::GetImpl(sampler) : nullptr;
-                const vk::SamplerHelper &samplerHelper =
-                    samplerVk ? samplerVk->getSampler()
-                              : textureVk->getSampler(isSamplerExternalY2Y);
+                gl::Sampler *sampler = samplers[textureUnit].get();
                 const gl::SamplerState &samplerState =
                     sampler ? sampler->getSamplerState() : textureVk->getState().getSamplerState();
+
+                const vk::SamplerHelper *samplerHelper = nullptr;
+                vk::SharedSamplerPtr depthSampler;
+                ANGLE_TRY(vk::GetTextureSamplerHelper(context, textureVk, sampler, samplerState,
+                                                      isSamplerExternalY2Y, &samplerHelper,
+                                                      &depthSampler));
+                ASSERT(samplerHelper != nullptr);
 
                 vk::ImageAccess imageAccess    = textureVk->getImage().getCurrentImageAccess();
                 const vk::ImageView &imageView = textureVk->getReadImageView(
@@ -340,7 +343,7 @@ angle::Result UpdateFullTexturesDescriptorSet(vk::ErrorContext *context,
                         writeSet.pImageInfo[arrayElement + samplerUniform.getOuterArrayOffset()]));
                 imageInfo->imageLayout = renderer->getVkImageLayout(imageAccess);
                 imageInfo->imageView   = imageView.getHandle();
-                imageInfo->sampler     = samplerHelper.get().getHandle();
+                imageInfo->sampler     = samplerHelper->get().getHandle();
             }
         }
     }
@@ -2090,7 +2093,7 @@ angle::Result ProgramExecutableVk::updateUniformsAndXfbDescriptorSet(
 }
 
 angle::Result ProgramExecutableVk::updateTexturesDescriptorSet(
-    vk::Context *context,
+    ContextVk *context,
     uint32_t currentFrame,
     const gl::ActiveTextureArray<TextureVk *> &textures,
     const gl::SamplerBindingVector &samplers,
@@ -2105,8 +2108,8 @@ angle::Result ProgramExecutableVk::updateTexturesDescriptorSet(
         // {VkImage/VkSampler} generates a unique serial. These object ids are combined to form a
         // unique signature for each descriptor set. This allows us to keep a cache of descriptor
         // sets and avoid calling vkAllocateDesctiporSets each texture update.
-        mTextureDescriptorDescBuilder.updatePreCacheActiveTextures(
-            context, *mExecutable, textures, samplers, mTextureWriteDescriptorDescs);
+        ANGLE_TRY(mTextureDescriptorDescBuilder.updatePreCacheActiveTextures(
+            context, *mExecutable, textures, samplers, mTextureWriteDescriptorDescs));
 
         ANGLE_TRY(mDynamicDescriptorPools[DescriptorSetIndex::Texture]->getOrAllocateDescriptorSet(
             context, currentFrame, mTextureDescriptorDescBuilder.getDesc(),

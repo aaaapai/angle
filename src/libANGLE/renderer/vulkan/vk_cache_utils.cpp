@@ -19,9 +19,11 @@
 #include "common/system_utils.h"
 #include "libANGLE/BlobCache.h"
 #include "libANGLE/VertexAttribute.h"
+#include "libANGLE/renderer/vulkan/ContextVk.h"
 #include "libANGLE/renderer/vulkan/DisplayVk.h"
 #include "libANGLE/renderer/vulkan/FramebufferVk.h"
 #include "libANGLE/renderer/vulkan/ProgramVk.h"
+#include "libANGLE/renderer/vulkan/SamplerVk.h"
 #include "libANGLE/renderer/vulkan/TextureVk.h"
 #include "libANGLE/renderer/vulkan/VertexArrayVk.h"
 #include "libANGLE/renderer/vulkan/vk_format_utils.h"
@@ -6068,8 +6070,55 @@ void DescriptorSetDescBuilder::updateUniformsAndXfb(
     }
 }
 
-void DescriptorSetDescBuilder::updatePreCacheActiveTextures(
-    Context *context,
+angle::Result GetTextureSamplerHelper(ContextVk *contextVk,
+                                      TextureVk *textureVk,
+                                      const gl::Sampler *sampler,
+                                      const gl::SamplerState &samplerState,
+                                      bool isSamplerExternalY2Y,
+                                      const SamplerHelper **samplerHelperOut,
+                                      SharedSamplerPtr *keepAliveOut)
+{
+    *samplerHelperOut = nullptr;
+
+    const VkImageAspectFlags aspects = textureVk->getImage().getAspectFlags();
+    const bool isDepthStencil =
+        (aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
+    const gl::TextureState &textureState = textureVk->getState();
+
+    // Only the exact sampler that Minecraft's Improved Transparency uses on single-mip depth
+    // textures is remapped (matching the narrow completeness exception in Texture.cpp).  Vulkan
+    // depth formats generally do not support linear/mipmap filtering, so bind a cached
+    // nearest-filtered sampler for that case and leave every other sampler untouched.
+    if (isDepthStencil && samplerState.getCompareMode() == GL_NONE &&
+        samplerState.getMagFilter() == GL_NEAREST &&
+        samplerState.getMinFilter() == GL_NEAREST_MIPMAP_LINEAR &&
+        textureState.getEffectiveBaseLevel() == textureState.getEffectiveMaxLevel())
+    {
+        gl::SamplerState nearestState = samplerState;
+        nearestState.setMinFilter(GL_NEAREST);
+        nearestState.setMagFilter(GL_NEAREST);
+
+        const vk::SamplerDesc desc(contextVk, nearestState, textureState.isStencilMode(), nullptr,
+                                   textureVk->getImage().getIntendedFormatID());
+        ANGLE_TRY(contextVk->getSamplerCache().getSampler(contextVk, desc, keepAliveOut));
+        *samplerHelperOut = keepAliveOut->get();
+        return angle::Result::Continue;
+    }
+
+    if (sampler != nullptr)
+    {
+        const SamplerVk *samplerVk = vk::GetImpl(sampler);
+        *samplerHelperOut          = &samplerVk->getSampler();
+    }
+    else
+    {
+        *samplerHelperOut = &textureVk->getSampler(isSamplerExternalY2Y);
+    }
+    return angle::Result::Continue;
+}
+
+angle::Result DescriptorSetDescBuilder::updatePreCacheActiveTextures(
+    ContextVk *context,
     const gl::ProgramExecutable &executable,
     const gl::ActiveTextureArray<TextureVk *> &textures,
     const gl::SamplerBindingVector &samplers,
@@ -6126,14 +6175,16 @@ void DescriptorSetDescBuilder::updatePreCacheActiveTextures(
             }
             else
             {
-                gl::Sampler *sampler       = samplers[textureUnit].get();
-                const SamplerVk *samplerVk = sampler ? vk::GetImpl(sampler) : nullptr;
-
-                const SamplerHelper &samplerHelper =
-                    samplerVk ? samplerVk->getSampler()
-                              : textureVk->getSampler(isSamplerExternalY2Y);
+                gl::Sampler *sampler = samplers[textureUnit].get();
                 const gl::SamplerState &samplerState =
                     sampler ? sampler->getSamplerState() : textureVk->getState().getSamplerState();
+
+                const SamplerHelper *samplerHelper = nullptr;
+                SharedSamplerPtr depthSampler;
+                ANGLE_TRY(GetTextureSamplerHelper(context, textureVk, sampler, samplerState,
+                                                  isSamplerExternalY2Y, &samplerHelper,
+                                                  &depthSampler));
+                ASSERT(samplerHelper != nullptr);
 
                 ImageOrBufferViewSubresourceSerial imageViewSerial =
                     textureVk->getImageViewSubresourceSerial(
@@ -6143,12 +6194,13 @@ void DescriptorSetDescBuilder::updatePreCacheActiveTextures(
                 SetBitField(infoDesc.imageLayoutOrRange, imageLayout);
                 infoDesc.imageViewSerialOrOffset = imageViewSerial.viewSerial.getValue();
                 infoDesc.samplerOrBufferSerialOrStorageFormat =
-                    samplerHelper.getSamplerSerial().getValue();
+                    samplerHelper->getSamplerSerial().getValue();
                 memcpy(&infoDesc.imageSubresourceRange, &imageViewSerial.subresource,
                        sizeof(uint32_t));
             }
         }
     }
+    return angle::Result::Continue;
 }
 
 void DescriptorSetDescBuilder::setEmptyBuffer(uint32_t infoDescIndex,
