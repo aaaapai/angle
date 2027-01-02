@@ -1942,6 +1942,9 @@ def add_flags():
     if PLATFORM == "android" and ARCH == "arm64" and MODE == "release":
         gn_default_cflags += [
             "-march=armv8-a+simd+crc+fp16+dotprod+lse",
+            # 对齐 GN/Chromium Android release 的 LLVM 内联阈值（默认 225/325 偏保守）。
+            "-mllvm=-inline-threshold=350",
+            "-mllvm=-inlinehint-threshold=500",
             "-fomit-frame-pointer",
             "-fno-semantic-interposition",
             "-ftree-vectorize",
